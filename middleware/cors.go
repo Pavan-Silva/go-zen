@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/Pavan-Silva/go-zen/v2"
-	"github.com/Pavan-Silva/go-zen/v2/internal/bytesconv"
 )
 
 // CORSConfig holds CORS middleware configuration.
@@ -64,9 +63,7 @@ func CORS(config CORSConfig) zen.HandlerFunc {
 		if !allowAll {
 			if _, allowed := allowedOriginsMap[origin]; !allowed {
 				// Abort with forbidden status.
-				c.Response.WriteHeader(http.StatusForbidden)
-				_, _ = c.Response.Write(bytesconv.StringToBytes("CORS: Origin Disallowed"))
-				return nil
+				return zen.Forbidden("CORS: Origin Disallowed")
 			}
 		}
 

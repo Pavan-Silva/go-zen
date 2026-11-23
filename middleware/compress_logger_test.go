@@ -23,7 +23,7 @@ func TestCompress_PanicBeforeCommit_Clean500(t *testing.T) {
 			t.Fatal(err)
 		}
 		panic("kaboom")
-		return nil
+
 	})
 
 	req := httptest.NewRequest("GET", "/boom", nil)
@@ -51,7 +51,7 @@ func TestCompress_PanicAfterCommit_StreamClosedAndPanicPropagates(t *testing.T) 
 			t.Fatal(err)
 		}
 		panic("kaboom")
-		return nil
+
 	})
 
 	req := httptest.NewRequest("GET", "/boom", nil)
@@ -198,7 +198,7 @@ func TestLogger_LogsPanickingRequests(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Recover)
 	r.Use(Logger)
-	r.GET("/boom", func(c *zen.Ctx) error { panic("kaboom"); return nil })
+	r.GET("/boom", func(c *zen.Ctx) error { panic("kaboom") })
 
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))

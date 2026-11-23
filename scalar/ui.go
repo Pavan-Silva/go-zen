@@ -6,9 +6,12 @@ package scalar
 
 import (
 	"embed"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"io/fs"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/Pavan-Silva/go-zen/v2/internal/log"
@@ -74,8 +77,9 @@ func swaggerUIOptionsString(opts map[string]any) string {
 	}
 	var b strings.Builder
 	first := true
-	for k, v := range opts {
-		j, err := json.Marshal(v)
+	for _, k := range slices.Sorted(maps.Keys(opts)) {
+		v := opts[k]
+		j, err := jsonv2.Marshal(v, jsonv1.DefaultOptionsV1())
 		if err != nil {
 			log.Debug("scalar: skipping UI option %q: %v", k, err)
 			continue

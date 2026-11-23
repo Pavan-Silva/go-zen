@@ -2,7 +2,6 @@ package zen
 
 import (
 	"reflect"
-	"strings"
 
 	"github.com/go-playground/validator/v10"
 )
@@ -54,14 +53,7 @@ func newValidator() *validator.Validate {
 	inst.SetTagName("validate")
 
 	inst.RegisterTagNameFunc(func(fld reflect.StructField) string {
-		tag := fld.Tag.Get("json")
-		if tag == "" || tag == "-" {
-			return ""
-		}
-		if i := strings.IndexByte(tag, ','); i != -1 {
-			tag = tag[:i]
-		}
-		return tag
+		return jsonTagName(fld.Tag)
 	})
 
 	return inst

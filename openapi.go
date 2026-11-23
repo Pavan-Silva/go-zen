@@ -1,6 +1,7 @@
 package zen
 
 import (
+	json "encoding/json/v2"
 	"fmt"
 	"net/http"
 	"sync"
@@ -83,7 +84,12 @@ func (o *OpenAPI) writeSpec(w http.ResponseWriter, _ *http.Request) {
 	data, err := o.SpecJSON()
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = w.Write(fmt.Appendf(nil, `{"error":%q}`+"\n", err.Error()))
+		body, marshalErr := json.Marshal(map[string]string{"error": err.Error()})
+		if marshalErr != nil {
+			_, _ = w.Write([]byte(`{"error":"unavailable"}`))
+			return
+		}
+		_, _ = w.Write(body)
 		return
 	}
 

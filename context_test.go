@@ -155,10 +155,9 @@ func TestContext_GetNilStore(t *testing.T) {
 func TestContext_ConcurrentAccess(t *testing.T) {
 	c := &Ctx{}
 	var wg sync.WaitGroup
-	for i := 0; i < 20; i++ {
-		wg.Add(1)
-		go func(n int) {
-			defer wg.Done()
+	for i := range 20 {
+		wg.Go(func() {
+			n := i
 			key := "goroutine_" + itoa(n)
 			c.Set(key, n)
 			val, ok := c.Get(key)
@@ -169,7 +168,7 @@ func TestContext_ConcurrentAccess(t *testing.T) {
 			if val.(int) != n {
 				t.Errorf("goroutine %d: val = %d, want %d", n, val, n)
 			}
-		}(i)
+		})
 	}
 	wg.Wait()
 }

@@ -3,6 +3,7 @@ package zen
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -26,9 +27,7 @@ func (g *RouterGroup) Use(middleware ...HandlerFunc) {
 // Group creates a child group with an additional path prefix and optional middleware.
 // The child group inherits all parent middleware and appends the new middleware after it.
 func (g *RouterGroup) Group(prefix string, middleware ...HandlerFunc) *RouterGroup {
-	combined := make([]HandlerFunc, 0, len(g.middleware)+len(middleware))
-	combined = append(combined, g.middleware...)
-	combined = append(combined, middleware...)
+	combined := slices.Concat(g.middleware, middleware)
 
 	return &RouterGroup{
 		prefix:     g.prefix + ensureLeadingSlash(prefix),

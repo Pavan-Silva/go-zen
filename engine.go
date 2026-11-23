@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -246,9 +247,7 @@ func (e *Engine) rebuildNoRouteChains() {
 // override handlers. When no override handlers are provided, the fallback
 // handler (the default 404/405/redirect) is appended as the terminal element.
 func compileChainWithFallback(base, extra []HandlerFunc, fallback HandlerFunc) HandlerFunc {
-	chain := make([]HandlerFunc, 0, len(base)+len(extra)+1)
-	chain = append(chain, base...)
-	chain = append(chain, extra...)
+	chain := slices.Concat(base, extra)
 	if len(extra) == 0 {
 		chain = append(chain, fallback)
 	}

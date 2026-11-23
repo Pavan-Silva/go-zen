@@ -1,7 +1,9 @@
 package auth
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -49,7 +51,8 @@ func fetchJSON(client *http.Client, req *http.Request, out any) (err error) {
 		return fmt.Errorf("request failed with status %d", resp.StatusCode)
 	}
 
-	return json.NewDecoder(resp.Body).Decode(out)
+	dec := jsontext.NewDecoder(resp.Body)
+	return jsonv2.UnmarshalDecode(dec, out, jsonv1.DefaultOptionsV1())
 }
 
 // userFromClaims maps JWT claims to a User using the optional claims function.

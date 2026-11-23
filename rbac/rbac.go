@@ -6,7 +6,8 @@
 package rbac
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
 	"os"
@@ -161,7 +162,7 @@ func loadConfig(path string) (*config, error) {
 	}
 
 	var cfg config
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	if err := jsonv2.Unmarshal(data, &cfg, jsonv1.DefaultOptionsV1()); err != nil {
 		return nil, fmt.Errorf("rbac: parse config %s: %w", path, err)
 	}
 

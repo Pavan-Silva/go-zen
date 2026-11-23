@@ -176,7 +176,7 @@ func TestRecover(t *testing.T) {
 	r.Use(Recover)
 	r.GET("/panic", func(c *zen.Ctx) error {
 		panic("test panic")
-		return nil
+
 	})
 
 	req := httptest.NewRequest("GET", "/panic", nil)
@@ -310,7 +310,7 @@ func TestCompress_RecoverPanic(t *testing.T) {
 	r.Use(Recover, Compress())
 	r.GET("/boom", func(c *zen.Ctx) error {
 		panic("kaboom")
-		return nil
+
 	})
 
 	req := httptest.NewRequest("GET", "/boom", nil)

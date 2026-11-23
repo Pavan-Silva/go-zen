@@ -328,15 +328,10 @@ func bindDataValue(
 // comma-separated options (e.g. "name,omitempty" returns "name") and
 // returns an empty string when the tag is empty or set to "-".
 func jsonTagName(tag reflect.StructTag) string {
-	name := tag.Get("json")
+	name, _, _ := strings.Cut(tag.Get("json"), ",")
 	if name == "" || name == "-" {
 		return ""
 	}
-
-	if idx := strings.IndexByte(name, ','); idx != -1 {
-		name = name[:idx]
-	}
-
 	return name
 }
 

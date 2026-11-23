@@ -2,11 +2,11 @@ package zen
 
 import (
 	"bytes"
-	"encoding/json"
+	json "encoding/json/v2"
 	"errors"
+	"io"
 	"net/http"
-
-	"github.com/Pavan-Silva/go-zen/v2/internal/bytesconv"
+	"strings"
 )
 
 const sseContentType = "text/event-stream; charset=utf-8"
@@ -80,7 +80,7 @@ func (c *Ctx) SSEvent(event string, data any) error {
 func (c *Ctx) writeSSEData(w http.ResponseWriter, data any) error {
 	switch value := data.(type) {
 	case string:
-		return writeBytesSSE(w, bytesconv.StringToBytes(value))
+		return writeStringSSE(w, value)
 	case []byte:
 		return writeBytesSSE(w, value)
 	default:
@@ -102,6 +102,37 @@ func (c *Ctx) writeSSEData(w http.ResponseWriter, data any) error {
 		}
 	}
 	return nil
+}
+
+// writeStringSSE streams a string payload without an unsafe string-to-byte conversion.
+func writeStringSSE(w http.ResponseWriter, s string) error {
+	if s == "" {
+		_, err := w.Write(tokenDoubleNL)
+		return err
+	}
+
+	for {
+		if _, err := w.Write(prefixData); err != nil {
+			return err
+		}
+		idx := strings.IndexByte(s, '\n')
+		if idx < 0 {
+			_, err := io.WriteString(w, strings.TrimSuffix(s, "\r"))
+			if err != nil {
+				return err
+			}
+			_, err = w.Write(tokenDoubleNL)
+			return err
+		}
+		clean := strings.TrimSuffix(s[:idx], "\r")
+		if _, err := io.WriteString(w, clean); err != nil {
+			return err
+		}
+		if _, err := w.Write(tokenNL); err != nil {
+			return err
+		}
+		s = s[idx+1:]
+	}
 }
 
 // writeBytesSSE processes multi-line data blocks smoothly using direct byte segment spans.
