@@ -21,12 +21,13 @@ import (
 // Config holds server-level timeout and header size settings.
 // Use DefaultConfig to obtain sensible defaults, then override fields as needed.
 type Config struct {
-	ReadTimeout       time.Duration
-	WriteTimeout      time.Duration
-	IdleTimeout       time.Duration
-	ReadHeaderTimeout time.Duration
-	MaxHeaderBytes    int
-	ShutdownTimeout   time.Duration
+	ReadTimeout         time.Duration
+	WriteTimeout        time.Duration
+	IdleTimeout         time.Duration
+	ReadHeaderTimeout   time.Duration
+	MaxHeaderBytes      int
+	MaxRequestBodyBytes int64 // 0 leaves request bodies unlimited.
+	ShutdownTimeout     time.Duration
 }
 
 // DefaultConfig returns a Config with standard timeout and buffer values.
@@ -48,6 +49,7 @@ type Engine struct {
 	probePool          sync.Pool
 	server             *http.Server
 	shutdownTimeout    time.Duration
+	maxRequestBody     int64
 	validator          Validator
 	autoValidate       bool
 	JSONSerializer     JSONSerializer
@@ -74,6 +76,7 @@ func New(addr string, config ...Config) *Engine {
 		mirror:             http.NewServeMux(),
 		mirrorPaths:        make(map[string]struct{}),
 		shutdownTimeout:    cfg.ShutdownTimeout,
+		maxRequestBody:     cfg.MaxRequestBodyBytes,
 		JSONSerializer:     jsonSerializer{},
 		XMLSerializer:      xmlSerializer{},
 		MaxMultipartMemory: defaultMultipartMemory,
@@ -122,20 +125,28 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	req := r.WithContext(context.WithValue(r.Context(), requestStateKey{}, state))
 	req = req.WithContext(context.WithValue(req.Context(), zenCtxKey{}, c))
 
-	kind, allow := e.classify(req, probe)
-	switch kind {
-	case routeKindNoRoute:
-		c.reset(tw, req, e)
-		handlerErr = e.noRouteChain(c)
-	case routeKindNoMethod:
-		c.reset(tw, req, e)
-		tw.Header().Set("Allow", allow)
-		handlerErr = e.noMethodChain(c)
-	case routeKindTSR:
-		c.reset(tw, req, e)
-		handlerErr = e.tsrChain(c)
-	default:
-		e.router.ServeHTTP(tw, req)
+	if e.maxRequestBody > 0 && req.ContentLength > e.maxRequestBody {
+		handlerErr = &HTTPError{Status: http.StatusRequestEntityTooLarge, Message: http.StatusText(http.StatusRequestEntityTooLarge)}
+	} else {
+		if e.maxRequestBody > 0 && req.Body != nil {
+			req.Body = http.MaxBytesReader(tw, req.Body, e.maxRequestBody)
+		}
+
+		kind, allow := e.classify(req, probe)
+		switch kind {
+		case routeKindNoRoute:
+			c.reset(tw, req, e)
+			handlerErr = e.noRouteChain(c)
+		case routeKindNoMethod:
+			c.reset(tw, req, e)
+			tw.Header().Set("Allow", allow)
+			handlerErr = e.noMethodChain(c)
+		case routeKindTSR:
+			c.reset(tw, req, e)
+			handlerErr = e.tsrChain(c)
+		default:
+			e.router.ServeHTTP(tw, req)
+		}
 	}
 
 	if handlerErr != nil {
@@ -159,6 +170,10 @@ func (e *Engine) handleError(w *trackedWriter, r *http.Request, err error) {
 	}
 
 	httpErr := NewHTTPError(err)
+	var maxBytesErr *http.MaxBytesError
+	if errors.As(err, &maxBytesErr) {
+		httpErr = &HTTPError{Status: http.StatusRequestEntityTooLarge, Message: http.StatusText(http.StatusRequestEntityTooLarge)}
+	}
 	if httpErr.Status < 400 {
 		httpErr.Status = http.StatusInternalServerError
 	}
