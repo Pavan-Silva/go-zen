@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -53,6 +54,15 @@ type Engine struct {
 	JSONSerializer     JSONSerializer
 	XMLSerializer      XMLSerializer
 	MaxMultipartMemory int64
+
+	// ErrorHandler, when set, handles errors returned by handlers and
+	// engine-level errors (such as body-limit rejections). When nil, errors
+	// are written as JSON. Configure before serving requests.
+	ErrorHandler func(Ctx, error)
+
+	shutdownOnce  sync.Once
+	shutdownErr   error
+	shutdownHooks []func()
 }
 
 // New creates an Engine with the given listen address and optional custom Config.
@@ -117,6 +127,12 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // handleError writes a single consistent error response for errors returned by
 // handlers.
 func (e *Engine) handleError(w http.ResponseWriter, r *http.Request, err error) {
+	c := Ctx{Response: w, Request: r, engine: e}
+	if e.ErrorHandler != nil {
+		e.ErrorHandler(c, err)
+		return
+	}
+
 	httpErr := NewHTTPError(err)
 	var maxBytesErr *http.MaxBytesError
 	if errors.As(err, &maxBytesErr) {
@@ -131,7 +147,6 @@ func (e *Engine) handleError(w http.ResponseWriter, r *http.Request, err error) 
 		log.Error("HTTP handler error: method=%s path=%s error=%v", r.Method, r.URL.Path, err)
 		response.Message = http.StatusText(http.StatusInternalServerError)
 	}
-	c := Ctx{Response: w, Request: r, engine: e}
 	if err := c.JSON(response.Status, &response); err != nil {
 		log.Error("HTTP error response failed: method=%s path=%s error=%v", r.Method, r.URL.Path, err)
 	}
@@ -224,6 +239,30 @@ func (e *Engine) RunTLS(certFile, keyFile string) {
 	}, true)
 }
 
+// OnShutdown registers hooks that run when the engine shuts down: after the
+// server stops accepting connections and in-flight requests have drained.
+// Hooks run synchronously in registration order on the goroutine performing
+// shutdown. Register them before starting the server; hooks must not call
+// Shutdown themselves.
+func (e *Engine) OnShutdown(hooks ...func()) {
+	e.shutdownHooks = append(e.shutdownHooks, hooks...)
+}
+
+// Shutdown gracefully stops the server without interrupting active requests.
+// It blocks until connections are idle or ctx expires. The shutdown and its
+// hooks run exactly once: later calls return the first call's error without
+// running hooks again. A context timeout leaves the server in shutdown state;
+// the error is returned so the caller can decide how to handle it.
+func (e *Engine) Shutdown(ctx context.Context) error {
+	e.shutdownOnce.Do(func() {
+		e.shutdownErr = e.server.Shutdown(ctx)
+		for _, hook := range e.shutdownHooks {
+			hook()
+		}
+	})
+	return e.shutdownErr
+}
+
 // Internal execution runner for handling system interrupts and process execution loops.
 func (e *Engine) runServer(listen func() error, secure bool) {
 	fmt.Print(system.Banner(e.server.Addr, secure))
@@ -242,20 +281,21 @@ func (e *Engine) runServer(listen func() error, secure bool) {
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("Server error: %v", err)
 		}
-		return
 	case <-quit:
 	}
 
-	e.gracefulShutdown()
+	// No-op when Shutdown was already called externally; the sync.Once also
+	// guarantees hooks run on startup failures and signal-driven exits alike.
+	e.shutdownWithTimeout()
 }
 
-// gracefulShutdown shuts down the HTTP server with the configured timeout.
-// Called after a signal is received by runServer.
-func (e *Engine) gracefulShutdown() {
+// shutdownWithTimeout applies the configured shutdown deadline when Run drives
+// the shutdown; explicit Shutdown callers supply their own context.
+func (e *Engine) shutdownWithTimeout() {
 	ctx, cancel := context.WithTimeout(context.Background(), e.shutdownTimeout)
 	defer cancel()
 
-	if err := e.server.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := e.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Error("Server shutdown error: %v", err)
 	}
 }

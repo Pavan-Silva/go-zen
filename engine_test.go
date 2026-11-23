@@ -563,6 +563,9 @@ func TestEngine_Run_StartsAndServes(t *testing.T) {
 	e.GET("/a", func(c Ctx) error { return c.String(200, "a") })
 	e.GET("/b", func(c Ctx) error { return c.String(200, "b") })
 
+	hookCalled := false
+	e.OnShutdown(func() { hookCalled = true })
+
 	errCh := make(chan error, 1)
 	go func() {
 		defer func() {
@@ -603,6 +606,9 @@ func TestEngine_Run_StartsAndServes(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("server did not shut down")
+	}
+	if !hookCalled {
+		t.Fatal("OnShutdown hook did not run on signal-driven shutdown")
 	}
 }
 

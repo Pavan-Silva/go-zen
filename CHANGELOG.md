@@ -48,6 +48,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- **engine lifecycle**: `Engine.Shutdown(ctx)` stops the server programmatically and is idempotent; `Engine.OnShutdown(hooks...)` registers cleanup callbacks that run once after connections drain, on signal-driven, explicit, or failed-start exits
+- **errors**: `Engine.ErrorHandler func(Ctx, error)` overrides the default JSON error response for handler and engine-level errors
+- **interop**: `zen.WrapMiddleware(func(http.Handler) http.Handler)` adapts standard-library and third-party middleware onto zen chains, forwarding writer/request replacements to downstream handlers
+- **middleware**: `middleware.SlogLogger(logger...)` emits one structured `log/slog` record per request with method, path, status, duration, client IP, response size, and request ID when available
 - **openapi → zen**: OpenAPI documentation serving moved into the root `zen` package — `Engine.EnableAPIDocs(opts ...any)` serves the generated OpenAPI spec (`/openapi.json`) and Scalar documentation UI (`/docs`) with no import side effects. Options are an optional `OpenAPIConfig` and/or `func(*OpenAPIConfig)`; the addon constructor is `zen.NewOpenAPI(OpenAPIConfig{})`, whose `RegisterRoutes(*RouterGroup)` mounts the routes on the engine's root group or any subgroup. The embedded UI assets stay in the `scalar` package (`scalar/assets/`) for `//go:embed`
 - **engine**: `Engine.EnableAuth(authenticator, ...SkipFunc)` installs authentication middleware in one call, equivalent to `r.Use(zen.EnableAuth(...))`
 - **auth**: `User.HasRole`/`HasAnyRole`/`HasAllRoles` and `User.HasPermission`/`HasAnyPermission`/`HasAllPermissions` boolean checks

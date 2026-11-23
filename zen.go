@@ -49,6 +49,13 @@
 // c.Request before calling c.Next to affect downstream handlers. Raw
 // http.Handler routes remain available for interop.
 //
+// # Errors, shutdown, and interop
+//
+// Engine.ErrorHandler customizes error responses. Engine.Shutdown stops the
+// server programmatically and Engine.OnShutdown registers cleanup hooks that
+// run once after in-flight requests drain. WrapMiddleware adapts standard
+// net/http middleware, and HandleRaw mounts raw http.Handler routes.
+//
 // # Performance
 //
 // The matched-request path does no request copying, context wrapping, or
