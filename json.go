@@ -75,6 +75,11 @@ func (c *Ctx) writeJSON(status int, data any, indent string) error {
 		return err
 	}
 
+	// Custom serializers may set headers (e.g. a vendor Content-Type).
+	for k, values := range tmp.Response.Header() {
+		c.Response.Header()[k] = values
+	}
+
 	c.setContentType(contentTypeJSON)
 	c.Response.WriteHeader(status)
 	_, err := c.Response.Write(buf.Bytes())

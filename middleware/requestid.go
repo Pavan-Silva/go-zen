@@ -51,8 +51,8 @@ func RequestIDWithConfig(config RequestIDConfig) zen.HandlerFunc {
 	}
 
 	return func(c *zen.Ctx) error {
-		if skipIfSkipped(c, config.Skipper) {
-			return nil
+		if skipped, err := skipIfSkipped(c, config.Skipper); skipped {
+			return err
 		}
 
 		id := c.Request.Header.Get(config.Header)

@@ -15,7 +15,9 @@ const (
 )
 
 // classify uses the real mux for method matching and a method-less mirror mux
-// to distinguish 404 from 405 and to recover ServeMux's redirect intent.
+// to answer "does any route exist for this path?" without running user code.
+// That answer separates 404 (no path) from 405 (path exists, method differs)
+// and lets zen keep its bidirectional trailing-slash redirects.
 func (e *Engine) classify(r *http.Request, probe *probeWriter) (routeKind, string) {
 	_, mirrorPattern := e.mirror.Handler(r)
 	if mirrorPattern == "" {
@@ -39,21 +41,15 @@ func (e *Engine) classify(r *http.Request, probe *probeWriter) (routeKind, strin
 		return routeKindNoRoute, ""
 	}
 
-	probe.reset()
-	h, _ := e.mirror.Handler(r)
-	h.ServeHTTP(probe, r)
-	if probe.status == http.StatusMovedPermanently && isTSRedirect(r.URL.Path, probe.header.Get("Location")) {
-		return routeKindTSR, ""
-	}
-
-	_, pattern := e.router.Handler(r)
+	routerHandler, pattern := e.router.Handler(r)
 	if pattern != "" {
 		return routeKindMatched, ""
 	}
 
+	// The path exists in the mirror but the real mux rejected the method.
+	// Probe the synthetic 405 handler to recover the Allow header.
 	probe.reset()
-	h, _ = e.router.Handler(r)
-	h.ServeHTTP(probe, r)
+	routerHandler.ServeHTTP(probe, r)
 	if probe.status == http.StatusMethodNotAllowed {
 		return routeKindNoMethod, probe.header.Get("Allow")
 	}
@@ -69,18 +65,6 @@ func toggleTrailingSlash(path string) string {
 		return strings.TrimSuffix(path, "/")
 	}
 	return path + "/"
-}
-
-// isTSRedirect reports whether location is the request path with only its
-// trailing slash toggled (ServeMux also redirects for path cleaning).
-func isTSRedirect(path, location string) bool {
-	if path == "" || location == "" {
-		return false
-	}
-	if strings.HasSuffix(path, "/") {
-		return strings.TrimSuffix(location, "/") == strings.TrimSuffix(path, "/")
-	}
-	return location == path+"/"
 }
 
 // pathParamNames extracts wildcard names from the pattern ServeMux recorded on

@@ -26,12 +26,14 @@ func (w *trackedWriter) Write(b []byte) (int, error) {
 func (w *trackedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *trackedWriter) Flush() {
+	w.committed = true
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
 }
 
 func (w *trackedWriter) FlushError() error {
+	w.committed = true
 	if rc, ok := w.ResponseWriter.(interface{ FlushError() error }); ok {
 		return rc.FlushError()
 	}
@@ -43,6 +45,7 @@ func (w *trackedWriter) FlushError() error {
 }
 
 func (w *trackedWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	w.committed = true
 	if h, ok := w.ResponseWriter.(http.Hijacker); ok {
 		return h.Hijack()
 	}

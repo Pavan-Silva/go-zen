@@ -17,11 +17,18 @@ type RouterGroup struct {
 
 // Use appends middleware to the group. Middleware runs for every route registered on this group.
 func (g *RouterGroup) Use(middleware ...HandlerFunc) {
-	g.middleware = append(g.middleware, middleware...)
-	if g.engine != nil && g.prefix == "" {
-		// Root-group middleware also feeds the 404/405/TSR chains.
-		g.engine.rebuildNoRouteChains()
+	if g.engine == nil {
+		g.middleware = append(g.middleware, middleware...)
+		return
 	}
+
+	g.engine.mu.Lock()
+	g.middleware = append(g.middleware, middleware...)
+	if g.prefix == "" {
+		// Root-group middleware also feeds the 404/405/TSR chains.
+		g.engine.rebuildNoRouteChainsLocked()
+	}
+	g.engine.mu.Unlock()
 }
 
 // Group creates a child group with an additional path prefix and optional middleware.
@@ -102,16 +109,16 @@ func (g *RouterGroup) registerRoute(method, fullPath string, handlers []HandlerF
 	handler := handlers[len(handlers)-1]
 	routeMiddleware := handlers[:len(handlers)-1]
 
-	chain := make([]HandlerFunc, 0, len(g.middleware)+len(routeMiddleware)+1)
-	chain = append(chain, g.middleware...)
-	chain = append(chain, routeMiddleware...)
-	chain = append(chain, handler)
+	g.engine.mu.Lock()
+	chain := slices.Concat(g.middleware, routeMiddleware, []HandlerFunc{handler})
+	compiled := compileChain(chain)
 
 	path := normalizeRoutePath(fullPath)
 	if _, exists := g.engine.mirrorPaths[path]; !exists {
 		g.engine.mirror.Handle(path, http.NotFoundHandler())
 		g.engine.mirrorPaths[path] = struct{}{}
 	}
+	g.engine.mu.Unlock()
 
 	pattern := method + " " + path
 	g.engine.router.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -119,12 +126,12 @@ func (g *RouterGroup) registerRoute(method, fullPath string, handlers []HandlerF
 		if state == nil || state.c == nil {
 			c := &Ctx{}
 			c.reset(w, r, g.engine)
-			_ = compileChain(chain)(c)
+			_ = compiled(c)
 			return
 		}
 		c := state.c
 		c.reset(w, r, g.engine)
-		*state.err = compileChain(chain)(c)
+		*state.err = compiled(c)
 	}))
 }
 

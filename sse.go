@@ -136,6 +136,7 @@ func writeStringSSE(w http.ResponseWriter, s string) error {
 }
 
 // writeBytesSSE processes multi-line data blocks smoothly using direct byte segment spans.
+// It mirrors writeStringSSE so string and []byte payloads produce identical frames.
 func writeBytesSSE(w http.ResponseWriter, b []byte) error {
 	if len(b) == 0 {
 		_, err := w.Write(tokenDoubleNL)
@@ -143,27 +144,20 @@ func writeBytesSSE(w http.ResponseWriter, b []byte) error {
 	}
 
 	remaining := b
-	wroteTerm := false
-	for len(remaining) > 0 {
+	for {
 		if _, err := w.Write(prefixData); err != nil {
 			return err
 		}
 
-		// Look for standard newline boundaries across the remaining raw bytes
 		idx := bytes.IndexByte(remaining, '\n')
-		if idx == -1 {
-			// Write the final chunk
+		if idx < 0 {
 			if err := cleanWrite(w, remaining); err != nil {
 				return err
 			}
-			if _, err := w.Write(tokenDoubleNL); err != nil {
-				return err
-			}
-			wroteTerm = true
-			break
+			_, err := w.Write(tokenDoubleNL)
+			return err
 		}
 
-		// Write up to the newline token slice bounds
 		if err := cleanWrite(w, remaining[:idx]); err != nil {
 			return err
 		}
@@ -172,12 +166,6 @@ func writeBytesSSE(w http.ResponseWriter, b []byte) error {
 		}
 		remaining = remaining[idx+1:]
 	}
-
-	if !wroteTerm {
-		_, err := w.Write(tokenDoubleNL)
-		return err
-	}
-	return nil
 }
 
 // cleanWrite strips out trailing carriage returns ('\r') inline during raw stream flush.

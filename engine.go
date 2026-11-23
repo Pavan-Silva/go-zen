@@ -45,6 +45,7 @@ type Engine struct {
 	router             *http.ServeMux
 	mirror             *http.ServeMux
 	mirrorPaths        map[string]struct{}
+	mu                 sync.RWMutex // guards mutable config: chains, overrides, validator, mirrorPaths
 	pool               sync.Pool
 	writerPool         sync.Pool
 	probePool          sync.Pool
@@ -126,25 +127,46 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	req := r.WithContext(context.WithValue(r.Context(), requestStateKey{}, state))
 	req = req.WithContext(context.WithValue(req.Context(), zenCtxKey{}, c))
 
+	defer func() {
+		// Request copies own MultipartForm; net/http only cleans the original.
+		if req.MultipartForm != nil {
+			req.MultipartForm.RemoveAll()
+		}
+		c.reset(nil, nil, nil)
+		e.pool.Put(c)
+		probe.reset()
+		e.probePool.Put(probe)
+		tw.reset(nil)
+		e.writerPool.Put(tw)
+	}()
+
+	e.mu.RLock()
+	noRouteChain := e.noRouteChain
+	noMethodChain := e.noMethodChain
+	tsrChain := e.tsrChain
+	e.mu.RUnlock()
+
 	if e.maxRequestBody > 0 && req.ContentLength > e.maxRequestBody {
 		handlerErr = &HTTPError{Status: http.StatusRequestEntityTooLarge, Message: http.StatusText(http.StatusRequestEntityTooLarge)}
 	} else {
 		if e.maxRequestBody > 0 && req.Body != nil {
-			req.Body = http.MaxBytesReader(tw, req.Body, e.maxRequestBody)
+			// Pass the original writer so net/http's request-too-large signal
+			// reaches the server (trackedWriter does not forward it).
+			req.Body = http.MaxBytesReader(w, req.Body, e.maxRequestBody)
 		}
 
 		kind, allow := e.classify(req, probe)
 		switch kind {
 		case routeKindNoRoute:
 			c.reset(tw, req, e)
-			handlerErr = e.noRouteChain(c)
+			handlerErr = noRouteChain(c)
 		case routeKindNoMethod:
 			c.reset(tw, req, e)
 			tw.Header().Set("Allow", allow)
-			handlerErr = e.noMethodChain(c)
+			handlerErr = noMethodChain(c)
 		case routeKindTSR:
 			c.reset(tw, req, e)
-			handlerErr = e.tsrChain(c)
+			handlerErr = tsrChain(c)
 		default:
 			e.router.ServeHTTP(tw, req)
 		}
@@ -153,13 +175,6 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if handlerErr != nil {
 		e.handleError(tw, req, handlerErr)
 	}
-
-	c.reset(nil, nil, nil)
-	e.pool.Put(c)
-	probe.reset()
-	e.probePool.Put(probe)
-	tw.reset(nil)
-	e.writerPool.Put(tw)
 }
 
 // handleError writes a single consistent error response for errors returned by
@@ -175,15 +190,17 @@ func (e *Engine) handleError(w *trackedWriter, r *http.Request, err error) {
 	if errors.As(err, &maxBytesErr) {
 		httpErr = &HTTPError{Status: http.StatusRequestEntityTooLarge, Message: http.StatusText(http.StatusRequestEntityTooLarge)}
 	}
-	if httpErr.Status < 400 {
-		httpErr.Status = http.StatusInternalServerError
+	// Copy before adjusting so reused/sentinel HTTPError values are never mutated.
+	response := *httpErr
+	if response.Status < 400 {
+		response.Status = http.StatusInternalServerError
 	}
-	if httpErr.Status >= 500 && httpErr.Status < 600 {
+	if response.Status >= 500 && response.Status < 600 {
 		log.Error("HTTP handler error: method=%s path=%s error=%v", r.Method, r.URL.Path, err)
-		httpErr.Message = http.StatusText(http.StatusInternalServerError)
+		response.Message = http.StatusText(http.StatusInternalServerError)
 	}
 	c := &Ctx{Response: w, Request: r, engine: e}
-	if err := c.JSON(httpErr.Status, httpErr); err != nil {
+	if err := c.JSON(response.Status, &response); err != nil {
 		log.Error("HTTP error response failed: method=%s path=%s error=%v", r.Method, r.URL.Path, err)
 	}
 }
@@ -195,8 +212,10 @@ func (e *Engine) NoRoute(handlers ...HandlerFunc) {
 	if len(handlers) == 0 {
 		panic("zen: NoRoute requires at least one handler")
 	}
+	e.mu.Lock()
 	e.noRoute = handlers
-	e.rebuildNoRouteChains()
+	e.rebuildNoRouteChainsLocked()
+	e.mu.Unlock()
 }
 
 // NoMethod registers handlers that run when a path matches but the request
@@ -206,14 +225,24 @@ func (e *Engine) NoMethod(handlers ...HandlerFunc) {
 	if len(handlers) == 0 {
 		panic("zen: NoMethod requires at least one handler")
 	}
+	e.mu.Lock()
 	e.noMethod = handlers
-	e.rebuildNoRouteChains()
+	e.rebuildNoRouteChainsLocked()
+	e.mu.Unlock()
 }
 
 // rebuildNoRouteChains compiles the 404, 405, and trailing-slash-redirect
 // handler chains from the current root middleware and any NoRoute/NoMethod
 // overrides. Called whenever the root middleware list or overrides change.
 func (e *Engine) rebuildNoRouteChains() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.rebuildNoRouteChainsLocked()
+}
+
+// rebuildNoRouteChainsLocked is the lock-free implementation of
+// rebuildNoRouteChains. Callers must hold e.mu for writing.
+func (e *Engine) rebuildNoRouteChainsLocked() {
 	base := e.RouterGroup.middleware
 
 	default404 := func(c *Ctx) error {
@@ -227,7 +256,8 @@ func (e *Engine) rebuildNoRouteChains() {
 		return nil
 	}
 	defaultTSR := func(c *Ctx) error {
-		path := c.Request.URL.Path
+		u := *c.Request.URL // copy so the request URL is not mutated
+		path := u.Path
 		if len(path) == 0 {
 			path = "/"
 		} else if path[len(path)-1] == '/' {
@@ -235,7 +265,9 @@ func (e *Engine) rebuildNoRouteChains() {
 		} else {
 			path = path + "/"
 		}
-		return c.Redirect(http.StatusMovedPermanently, path)
+		u.Path = path
+		u.RawPath = "" // no longer matches the toggled path
+		return c.Redirect(http.StatusMovedPermanently, u.String())
 	}
 
 	e.noRouteChain = compileChainWithFallback(base, e.noRoute, default404)
@@ -296,22 +328,29 @@ func (e *Engine) staticFS(prefix string, filesystem http.FileSystem) {
 // SetValidator sets a custom validator for request validation on this engine.
 // Pass nil to disable validation entirely.
 func (e *Engine) SetValidator(v Validator) {
+	e.mu.Lock()
 	e.validator = v
+	e.mu.Unlock()
 }
 
 // EnableAutoValidation enables automatic Validate() calls after
 // BindJSON and BindXML for this engine.
 func (e *Engine) EnableAutoValidation() {
+	e.mu.Lock()
 	e.autoValidate = true
+	e.mu.Unlock()
 }
 
 // Validate runs struct validation on dest using the engine's configured validator.
 // Returns nil if no validator is set (validation is opt-in).
 func (e *Engine) Validate(dest any) error {
-	if e.validator == nil {
+	e.mu.RLock()
+	v := e.validator
+	e.mu.RUnlock()
+	if v == nil {
 		return nil
 	}
-	return e.validator.Validate(dest)
+	return v.Validate(dest)
 }
 
 // DefaultValidator returns the underlying go-playground/validator/v10 instance
@@ -322,7 +361,10 @@ func (e *Engine) Validate(dest any) error {
 //	    return fl.Field().Int()%2 == 0
 //	})
 func (e *Engine) DefaultValidator() *validator.Validate {
-	if dv, ok := e.validator.(*defaultValidate); ok {
+	e.mu.RLock()
+	v := e.validator
+	e.mu.RUnlock()
+	if dv, ok := v.(*defaultValidate); ok {
 		return dv.inst
 	}
 	return nil

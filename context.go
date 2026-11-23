@@ -44,12 +44,17 @@ func (c *Ctx) reset(w http.ResponseWriter, r *http.Request, e *Engine) {
 	c.mu.Unlock()
 }
 
-// Next calls the next handler in the chain and returns its error.
+// Next calls the next handler in the chain and returns its error. Repeated
+// calls re-run the downstream chain from the same point.
 func (c *Ctx) Next() error {
-	if c.next != nil {
-		return c.next(c)
+	next := c.next
+	if next == nil {
+		return nil
 	}
-	return nil
+	c.next = nil
+	err := next(c)
+	c.next = next
+	return err
 }
 
 // Set stores a value in the context. The internal map is allocated on first use.

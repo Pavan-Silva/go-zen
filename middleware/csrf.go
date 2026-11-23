@@ -40,8 +40,8 @@ func CrossOriginProtectionWithConfig(config CrossOriginProtectionConfig) zen.Han
 
 	return func(c *zen.Ctx) error {
 		// Respect the custom framework skipper guard
-		if skipIfSkipped(c, config.Skipper) {
-			return nil
+		if skipped, err := skipIfSkipped(c, config.Skipper); skipped {
+			return err
 		}
 
 		// Let the standard library inspect browser-native context headers (Sec-Fetch-Site / Origin)

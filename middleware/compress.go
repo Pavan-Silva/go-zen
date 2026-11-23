@@ -95,7 +95,7 @@ func CompressWithLevel(level int) zen.HandlerFunc {
 					// the client receives a valid (truncated) body instead
 					// of a corrupt one.
 					_ = cw.gz.Close()
-					gzipPool.Put(cw.gz)
+					releaseGzip(cw.gzipPool, cw.gz)
 					cw.gz = nil
 				case cw.handlerStatusCaptured || cw.bodyBuffer.Len() > 0:
 					cw.writeFinal()
@@ -219,6 +219,13 @@ func (w *compressResponseWriter) initGzipStream() {
 	}
 }
 
+// releaseGzip clears the wrapped writer before pooling so a pooled gzip.Writer
+// never retains a reference to the previous request's ResponseWriter.
+func releaseGzip(pool *sync.Pool, gz *gzip.Writer) {
+	gz.Reset(io.Discard)
+	pool.Put(gz)
+}
+
 // writeFinal flushes buffered output at the end of the response, emitting
 // remaining bytes raw when streaming was never activated and closing the
 // gzip stream otherwise.
@@ -249,7 +256,7 @@ func (w *compressResponseWriter) writeFinal() {
 
 	_, _ = gz.Write(w.bodyBuffer.Bytes())
 	_ = gz.Close()
-	w.gzipPool.Put(gz)
+	releaseGzip(w.gzipPool, gz)
 }
 
 func (w *compressResponseWriter) Flush() {
