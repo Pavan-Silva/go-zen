@@ -2,53 +2,9 @@ package zen
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 )
-
-type routeKind uint8
-
-const (
-	routeKindMatched routeKind = iota
-	routeKindNoRoute
-	routeKindNoMethod
-	routeKindTSR
-)
-
-// classify uses ServeMux directly. A non-empty pattern is a real match (or a
-// ServeMux-managed redirect with a matched pattern). An empty pattern means a
-// synthetic 404/405 handler or a path-cleaning redirect for a leaf route; we
-// probe that handler's status to tell them apart without running user code.
-func (e *Engine) classify(r *http.Request, probe *probeWriter) (routeKind, string) {
-	h, pattern := e.router.Handler(r)
-	if pattern != "" {
-		return routeKindMatched, ""
-	}
-
-	probe.reset()
-	h.ServeHTTP(probe, r)
-	switch probe.status {
-	case http.StatusMethodNotAllowed:
-		return routeKindNoMethod, probe.header.Get("Allow")
-	case http.StatusMovedPermanently, http.StatusTemporaryRedirect:
-		// ServeMux's own path-cleaning redirect for a leaf route.
-		return routeKindMatched, ""
-	}
-
-	// ServeMux only redirects one way for subtree patterns; check the toggled
-	// path to keep zen's bidirectional trailing-slash behavior.
-	if alt := toggleTrailingSlash(r.URL.Path); alt != "" {
-		altReq := new(http.Request)
-		*altReq = *r
-		urlCopy := *r.URL
-		urlCopy.Path = alt
-		urlCopy.RawPath = ""
-		altReq.URL = &urlCopy
-		if _, altPattern := e.router.Handler(altReq); altPattern != "" {
-			return routeKindTSR, ""
-		}
-	}
-	return routeKindNoRoute, ""
-}
 
 // toggleTrailingSlash returns path with its trailing slash toggled.
 func toggleTrailingSlash(path string) string {
@@ -61,22 +17,85 @@ func toggleTrailingSlash(path string) string {
 	return path + "/"
 }
 
-// pathParamNames extracts wildcard names from the pattern ServeMux recorded on
-// the matched request (for example: "GET /users/{id}").
+// applyPattern records the matched pattern and its wildcard values on the
+// request. ServeMux normally does this inside ServeHTTP; calling the handler
+// returned by Handler directly skips that step, so we do it here.
+func applyPattern(r *http.Request, pattern string) {
+	r.Pattern = pattern
+	path := pattern
+	if before, after, found := strings.Cut(pattern, " "); found {
+		path = after
+	} else {
+		path = before
+	}
+	if i := strings.IndexByte(path, '/'); i > 0 {
+		path = path[i:]
+	}
+
+	// ServeMux matches escaped path segments, then unescapes wildcard values.
+	pat, rawPath := path, r.URL.EscapedPath()
+	for {
+		pat = strings.TrimPrefix(pat, "/")
+		pEnd := strings.IndexByte(pat, '/')
+		p := pat
+		if pEnd >= 0 {
+			p, pat = pat[:pEnd], pat[pEnd+1:]
+		} else {
+			pat = ""
+		}
+
+		rawPath = strings.TrimPrefix(rawPath, "/")
+		uEnd := strings.IndexByte(rawPath, '/')
+		u := rawPath
+		if uEnd >= 0 {
+			u, rawPath = rawPath[:uEnd], rawPath[uEnd+1:]
+		} else {
+			rawPath = ""
+		}
+
+		if len(p) >= 3 && p[0] == '{' && p[len(p)-1] == '}' {
+			name := p[1 : len(p)-1]
+			if name != "" && name != "$" {
+				if rest, ok := strings.CutSuffix(name, "..."); ok {
+					if uEnd >= 0 {
+						u += "/" + rawPath
+					}
+					if decoded, err := url.PathUnescape(u); err == nil {
+						u = decoded
+					}
+					r.SetPathValue(rest, u)
+					break
+				}
+				if decoded, err := url.PathUnescape(u); err == nil {
+					u = decoded
+				}
+				r.SetPathValue(name, u)
+			}
+		}
+		if pat == "" {
+			break
+		}
+	}
+}
+
+// pathParamNames extracts wildcard names from a ServeMux pattern
+// (for example, "GET /users/{id}").
 func pathParamNames(pattern string) []string {
-	_, path, _ := strings.Cut(pattern, " ")
+	if _, after, found := strings.Cut(pattern, " "); found {
+		pattern = after
+	}
 	var names []string
 	for {
-		start := strings.IndexByte(path, '{')
+		start := strings.IndexByte(pattern, '{')
 		if start < 0 {
 			return names
 		}
-		end := strings.IndexByte(path[start:], '}')
+		end := strings.IndexByte(pattern[start:], '}')
 		if end < 0 {
 			return names
 		}
-		name := path[start+1 : start+end]
-		path = path[start+end+1:]
+		name := pattern[start+1 : start+end]
+		pattern = pattern[start+end+1:]
 		name, _ = strings.CutSuffix(name, "...")
 		if name != "" && name != "$" {
 			names = append(names, name)

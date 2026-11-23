@@ -229,6 +229,29 @@ func TestRouter_HandleRawFromRequest(t *testing.T) {
 	}
 }
 
+// FromRequest stays available inside zen handlers for http.Handler interop.
+func TestRouter_HandlerFromRequest(t *testing.T) {
+	r := New(":0")
+	r.GET("/ctx/{name}", func(c *Ctx) error {
+		from, ok := FromRequest(c.Request)
+		if !ok || from != c {
+			return c.String(http.StatusInternalServerError, "no ctx")
+		}
+		return c.String(http.StatusOK, c.Param("name"))
+	})
+
+	req := httptest.NewRequest("GET", "/ctx/john", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+	if w.Body.String() != "john" {
+		t.Fatalf("body = %q, want %q", w.Body.String(), "john")
+	}
+}
+
 func TestRouter_File(t *testing.T) {
 	tmp := t.TempDir()
 	path := filepath.Join(tmp, "test.txt")
@@ -595,6 +618,24 @@ func TestRouter_StaticFS_RootPrefix(t *testing.T) {
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestRouter_PathParamUnescaping(t *testing.T) {
+	r := New(":0")
+	r.GET("/files/{name}", func(c *Ctx) error {
+		return c.String(http.StatusOK, c.Param("name"))
+	})
+
+	req := httptest.NewRequest("GET", "/files/a%2Fb", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+	if w.Body.String() != "a/b" {
+		t.Fatalf("body = %q, want %q", w.Body.String(), "a/b")
 	}
 }
 
