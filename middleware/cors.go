@@ -48,7 +48,7 @@ func CORS(config CORSConfig) zen.HandlerFunc {
 	exposeHeadersStr := strings.Join(config.ExposeHeaders, ", ")
 	maxAgeStr := strconv.Itoa(config.MaxAge)
 
-	return func(c *zen.Ctx) error {
+	return func(c zen.Ctx) error {
 		origin := ""
 		if ov := c.Request.Header["Origin"]; len(ov) > 0 {
 			origin = ov[0]

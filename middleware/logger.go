@@ -41,7 +41,7 @@ var logBufPool = sync.Pool{
 // still logged (the recovery middleware further up the chain then produces
 // the error response), and the wrapped ResponseWriter is always restored and
 // returned to its pool.
-func Logger(c *zen.Ctx) error {
+func Logger(c zen.Ctx) error {
 	start := time.Now()
 
 	rw := rwPool.Get().(*responseWriter)

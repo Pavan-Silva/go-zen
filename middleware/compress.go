@@ -53,7 +53,7 @@ func CompressWithLevel(level int) zen.HandlerFunc {
 		},
 	}
 
-	return func(c *zen.Ctx) error {
+	return func(c zen.Ctx) error {
 		// Validate client capabilities (all Accept-Encoding values, q-values
 		// and the "*" wildcard respected).
 		if !acceptsGzip(c.Request.Header) {

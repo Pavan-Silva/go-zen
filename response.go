@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"unsafe"
 )
 
 // Response content types shared across the response methods.
@@ -15,12 +16,44 @@ const (
 	contentTypeText = "text/plain; charset=utf-8"
 )
 
+// Immutable header values shared by responses. Treating them as read-only
+// avoids one slice allocation per response.
+var (
+	contentTypeJSONValue = []string{contentTypeJSON}
+	contentTypeXMLValue  = []string{contentTypeXML}
+	contentTypeHTMLValue = []string{contentTypeHTML}
+	contentTypeTextValue = []string{contentTypeText}
+)
+
 // setContentType sets the Content-Type header only when absent.
 func (c *Ctx) setContentType(ct string) {
 	h := c.Response.Header()
-	if _, exists := h["Content-Type"]; !exists {
+	if _, exists := h["Content-Type"]; exists {
+		return
+	}
+	switch ct {
+	case contentTypeJSON:
+		h["Content-Type"] = contentTypeJSONValue
+	case contentTypeXML:
+		h["Content-Type"] = contentTypeXMLValue
+	case contentTypeHTML:
+		h["Content-Type"] = contentTypeHTMLValue
+	default:
 		h["Content-Type"] = []string{ct}
 	}
+}
+
+// writeString writes s without allocating a []byte copy. Writers that support
+// io.StringWriter take the native path; otherwise the string's bytes are
+// exposed read-only for the duration of the Write call.
+func writeString(w io.Writer, s string) (int, error) {
+	if sw, ok := w.(io.StringWriter); ok {
+		return sw.WriteString(s)
+	}
+	if s == "" {
+		return 0, nil
+	}
+	return w.Write(unsafe.Slice(unsafe.StringData(s), len(s)))
 }
 
 // writeResponse commits the content type and status, then writes the body.
@@ -32,18 +65,18 @@ func (c *Ctx) writeResponse(status int, contentType string, write func() error) 
 
 // HTML writes an HTML string directly to the response with the given HTTP status.
 func (c *Ctx) HTML(status int, html string) error {
-	return c.writeResponse(status, contentTypeHTML, func() error {
-		_, err := io.WriteString(c.Response, html)
-		return err
-	})
+	c.setContentType(contentTypeHTML)
+	c.Response.WriteHeader(status)
+	_, err := writeString(c.Response, html)
+	return err
 }
 
 // String writes a plain text string directly to the response with the given HTTP status.
 func (c *Ctx) String(status int, text string) error {
-	return c.writeResponse(status, contentTypeText, func() error {
-		_, err := io.WriteString(c.Response, text)
-		return err
-	})
+	c.setContentType(contentTypeText)
+	c.Response.WriteHeader(status)
+	_, err := writeString(c.Response, text)
+	return err
 }
 
 // Status writes a response header with no body and the given HTTP status.

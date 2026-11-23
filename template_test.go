@@ -46,7 +46,7 @@ func TestRender(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/page", func(c *Ctx) error {
+	r.GET("/page", func(c Ctx) error {
 		c.Render(200, tmpl, "page.html", map[string]any{
 			"Title": "Welcome",
 			"Body":  "Hello World",
@@ -83,7 +83,7 @@ func TestRender_TemplateNotFound(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/missing", func(c *Ctx) error {
+	r.GET("/missing", func(c Ctx) error {
 		// Should not panic, just log the error
 		c.Render(200, tmpl, "nonexistent.html", nil)
 		return nil

@@ -50,7 +50,7 @@ func RequestIDWithConfig(config RequestIDConfig) zen.HandlerFunc {
 		config.Generator = defaultRequestIDGenerator
 	}
 
-	return func(c *zen.Ctx) error {
+	return func(c zen.Ctx) error {
 		if skipped, err := skipIfSkipped(c, config.Skipper); skipped {
 			return err
 		}
@@ -68,7 +68,7 @@ func RequestIDWithConfig(config RequestIDConfig) zen.HandlerFunc {
 }
 
 // GetRequestID retrieves the request ID from the context store.
-func GetRequestID(c *zen.Ctx) string {
+func GetRequestID(c zen.Ctx) string {
 	if val, ok := c.Get("request_id"); ok {
 		if id, ok := val.(string); ok {
 			return id

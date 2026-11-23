@@ -18,7 +18,7 @@ func TestCompress_PanicBeforeCommit_Clean500(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Recover)
 	r.Use(Compress())
-	r.GET("/boom", func(c *zen.Ctx) error {
+	r.GET("/boom", func(c zen.Ctx) error {
 		if _, err := io.WriteString(c.Response, "partial-data"); err != nil {
 			t.Fatal(err)
 		}
@@ -46,7 +46,7 @@ func TestCompress_PanicAfterCommit_StreamClosedAndPanicPropagates(t *testing.T) 
 	r := zen.New(":0")
 	r.Use(Recover)
 	r.Use(Compress())
-	r.GET("/boom", func(c *zen.Ctx) error {
+	r.GET("/boom", func(c zen.Ctx) error {
 		if _, err := io.WriteString(c.Response, strings.Repeat("A", 4096)); err != nil {
 			t.Fatal(err)
 		}
@@ -75,7 +75,7 @@ func TestCompress_PanicAfterCommit_StreamClosedAndPanicPropagates(t *testing.T) 
 func TestCompress_MultiValueAcceptEncoding(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/data", func(c *zen.Ctx) error {
+	r.GET("/data", func(c zen.Ctx) error {
 		c.Blob(http.StatusOK, "text/plain", []byte(strings.Repeat("z", 4096)))
 		return nil
 	})
@@ -94,7 +94,7 @@ func TestCompress_MultiValueAcceptEncoding(t *testing.T) {
 func TestCompress_GzipQZeroNotCompressed(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/data", func(c *zen.Ctx) error {
+	r.GET("/data", func(c zen.Ctx) error {
 		c.Blob(http.StatusOK, "text/plain", []byte(strings.Repeat("z", 4096)))
 		return nil
 	})
@@ -114,7 +114,7 @@ func TestCompress_GzipQZeroNotCompressed(t *testing.T) {
 func TestCompress_WildcardAcceptEncoding(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/data", func(c *zen.Ctx) error {
+	r.GET("/data", func(c zen.Ctx) error {
 		c.Blob(http.StatusOK, "text/plain", []byte(strings.Repeat("z", 4096)))
 		return nil
 	})
@@ -165,14 +165,14 @@ func TestCompress_AcceptsGzipUnit(t *testing.T) {
 func TestLogger_RestoresResponseWriter(t *testing.T) {
 	r := zen.New(":0")
 	headerSetOK := false
-	r.Use(func(c *zen.Ctx) error {
+	r.Use(func(c zen.Ctx) error {
 		c.Next()
 		c.Response.Header().Set("X-After", "1")
 		headerSetOK = true
 		return nil
 	})
 	r.Use(Logger)
-	r.GET("/ok", func(c *zen.Ctx) error { c.String(http.StatusOK, "hi"); return nil })
+	r.GET("/ok", func(c zen.Ctx) error { c.String(http.StatusOK, "hi"); return nil })
 
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/ok", nil))
@@ -198,7 +198,7 @@ func TestLogger_LogsPanickingRequests(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Recover)
 	r.Use(Logger)
-	r.GET("/boom", func(c *zen.Ctx) error { panic("kaboom") })
+	r.GET("/boom", func(c zen.Ctx) error { panic("kaboom") })
 
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))

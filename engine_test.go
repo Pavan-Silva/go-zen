@@ -78,7 +78,7 @@ func TestRouter_DefaultConfig(t *testing.T) {
 func TestRouter_ServeHTTP_NoMiddleware(t *testing.T) {
 	r := New(":0")
 	var called bool
-	r.GET("/test", func(c *Ctx) error {
+	r.GET("/test", func(c Ctx) error {
 		called = true
 		c.String(200, "ok")
 		return nil
@@ -102,12 +102,12 @@ func TestRouter_ServeHTTP_NoMiddleware(t *testing.T) {
 func TestRouter_ServeHTTP_WithMiddleware(t *testing.T) {
 	r := New(":0")
 	var mwCalled, handlerCalled bool
-	r.Use(func(c *Ctx) error {
+	r.Use(func(c Ctx) error {
 		mwCalled = true
 		c.Next()
 		return nil
 	})
-	r.GET("/test", func(c *Ctx) error {
+	r.GET("/test", func(c Ctx) error {
 		handlerCalled = true
 		c.String(200, "ok")
 		return nil
@@ -128,11 +128,11 @@ func TestRouter_ServeHTTP_WithMiddleware(t *testing.T) {
 func TestRouter_Middleware_ShortCircuit(t *testing.T) {
 	r := New(":0")
 	var handlerCalled bool
-	r.Use(func(c *Ctx) error {
+	r.Use(func(c Ctx) error {
 		c.Error(401, "unauthorized")
 		return nil
 	})
-	r.GET("/test", func(c *Ctx) error {
+	r.GET("/test", func(c Ctx) error {
 		handlerCalled = true
 		c.String(200, "ok")
 		return nil
@@ -153,19 +153,19 @@ func TestRouter_Middleware_ShortCircuit(t *testing.T) {
 func TestRouter_Middleware_Order(t *testing.T) {
 	r := New(":0")
 	var order []string
-	r.Use(func(c *Ctx) error {
+	r.Use(func(c Ctx) error {
 		order = append(order, "1-before")
 		c.Next()
 		order = append(order, "1-after")
 		return nil
 	})
-	r.Use(func(c *Ctx) error {
+	r.Use(func(c Ctx) error {
 		order = append(order, "2-before")
 		c.Next()
 		order = append(order, "2-after")
 		return nil
 	})
-	r.GET("/test", func(c *Ctx) error {
+	r.GET("/test", func(c Ctx) error {
 		order = append(order, "handler")
 		c.String(200, "ok")
 		return nil
@@ -202,53 +202,6 @@ func TestRouter_HandleRaw(t *testing.T) {
 	}
 	if w.Body.String() != "raw" {
 		t.Fatalf("body = %q, want %q", w.Body.String(), "raw")
-	}
-}
-
-// FromRequest must resolve the live Ctx inside a raw handler.
-func TestRouter_HandleRawFromRequest(t *testing.T) {
-	r := New(":0")
-	r.HandleRaw("GET /raw/{name}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, ok := FromRequest(r)
-		if !ok {
-			http.Error(w, "no ctx", http.StatusInternalServerError)
-			return
-		}
-		c.String(200, c.Param("name"))
-	}))
-
-	req := httptest.NewRequest("GET", "/raw/john", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
-	}
-	if w.Body.String() != "john" {
-		t.Fatalf("body = %q, want %q", w.Body.String(), "john")
-	}
-}
-
-// FromRequest stays available inside zen handlers for http.Handler interop.
-func TestRouter_HandlerFromRequest(t *testing.T) {
-	r := New(":0")
-	r.GET("/ctx/{name}", func(c *Ctx) error {
-		from, ok := FromRequest(c.Request)
-		if !ok || from != c {
-			return c.String(http.StatusInternalServerError, "no ctx")
-		}
-		return c.String(http.StatusOK, c.Param("name"))
-	})
-
-	req := httptest.NewRequest("GET", "/ctx/john", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
-	}
-	if w.Body.String() != "john" {
-		t.Fatalf("body = %q, want %q", w.Body.String(), "john")
 	}
 }
 
@@ -291,7 +244,7 @@ func TestRouter_Static(t *testing.T) {
 func TestRouter_PathParams(t *testing.T) {
 	r := New(":0")
 	var captured string
-	r.GET("/users/{id}", func(c *Ctx) error {
+	r.GET("/users/{id}", func(c Ctx) error {
 		captured = c.Param("id")
 		c.String(200, captured)
 		return nil
@@ -309,7 +262,7 @@ func TestRouter_PathParams(t *testing.T) {
 func TestRouter_QueryParams(t *testing.T) {
 	r := New(":0")
 	var captured string
-	r.GET("/search", func(c *Ctx) error {
+	r.GET("/search", func(c Ctx) error {
 		captured = c.QueryParam("q")
 		c.String(200, captured)
 		return nil
@@ -326,7 +279,7 @@ func TestRouter_QueryParams(t *testing.T) {
 
 func TestRouter_NotFound(t *testing.T) {
 	r := New(":0")
-	r.GET("/exists", func(c *Ctx) error {
+	r.GET("/exists", func(c Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -342,7 +295,7 @@ func TestRouter_NotFound(t *testing.T) {
 
 func TestRouter_MethodNotAllowed(t *testing.T) {
 	r := New(":0")
-	r.GET("/only-get", func(c *Ctx) error {
+	r.GET("/only-get", func(c Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -359,12 +312,12 @@ func TestRouter_MethodNotAllowed(t *testing.T) {
 // Root middleware must run for unmatched routes (404).
 func TestRouter_NotFoundThroughMiddleware(t *testing.T) {
 	r := New(":0")
-	r.Use(func(c *Ctx) error {
+	r.Use(func(c Ctx) error {
 		c.Response.Header().Set("X-Middleware", "ran")
 		c.Next()
 		return nil
 	})
-	r.GET("/exists", func(c *Ctx) error {
+	r.GET("/exists", func(c Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -384,12 +337,12 @@ func TestRouter_NotFoundThroughMiddleware(t *testing.T) {
 // Root middleware must run for 405 responses and the Allow header must survive.
 func TestRouter_MethodNotAllowedThroughMiddleware(t *testing.T) {
 	r := New(":0")
-	r.Use(func(c *Ctx) error {
+	r.Use(func(c Ctx) error {
 		c.Response.Header().Set("X-Middleware", "ran")
 		c.Next()
 		return nil
 	})
-	r.GET("/only-get", func(c *Ctx) error {
+	r.GET("/only-get", func(c Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -411,7 +364,7 @@ func TestRouter_MethodNotAllowedThroughMiddleware(t *testing.T) {
 
 func TestRouter_RootMethodNotAllowed(t *testing.T) {
 	r := New(":0")
-	r.GET("/", func(c *Ctx) error {
+	r.GET("/", func(c Ctx) error {
 		return c.String(http.StatusOK, "ok")
 	})
 
@@ -429,7 +382,7 @@ func TestRouter_RootMethodNotAllowed(t *testing.T) {
 
 func TestRouter_SubtreeMethodNotAllowedWithoutSlash(t *testing.T) {
 	r := New(":0")
-	r.GET("/tree/", func(c *Ctx) error {
+	r.GET("/tree/", func(c Ctx) error {
 		return c.String(http.StatusOK, "ok")
 	})
 
@@ -448,12 +401,12 @@ func TestRouter_SubtreeMethodNotAllowedWithoutSlash(t *testing.T) {
 // Root middleware must run for trailing-slash redirects.
 func TestRouter_TSRThroughMiddleware(t *testing.T) {
 	r := New(":0")
-	r.Use(func(c *Ctx) error {
+	r.Use(func(c Ctx) error {
 		c.Response.Header().Set("X-Middleware", "ran")
 		c.Next()
 		return nil
 	})
-	r.GET("/slash", func(c *Ctx) error {
+	r.GET("/slash", func(c Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -476,8 +429,8 @@ func TestRouter_TSRThroughMiddleware(t *testing.T) {
 func TestRouter_UseAfterRoutes(t *testing.T) {
 	r := New(":0")
 	ran := false
-	r.GET("/after", func(c *Ctx) error { c.String(200, "ok"); return nil })
-	r.Use(func(c *Ctx) error { ran = true; c.Next(); return nil })
+	r.GET("/after", func(c Ctx) error { c.String(200, "ok"); return nil })
+	r.Use(func(c Ctx) error { ran = true; c.Next(); return nil })
 
 	req := httptest.NewRequest("GET", "/after", nil)
 	w := httptest.NewRecorder()
@@ -493,7 +446,7 @@ func TestRouter_UseAfterRoutes(t *testing.T) {
 
 func TestRouter_NoRouteCustom(t *testing.T) {
 	r := New(":0")
-	r.NoRoute(func(c *Ctx) error {
+	r.NoRoute(func(c Ctx) error {
 		c.String(404, "custom not found")
 		return nil
 	})
@@ -512,11 +465,11 @@ func TestRouter_NoRouteCustom(t *testing.T) {
 
 func TestRouter_NoMethodCustom(t *testing.T) {
 	r := New(":0")
-	r.NoMethod(func(c *Ctx) error {
+	r.NoMethod(func(c Ctx) error {
 		c.String(405, "custom 405")
 		return nil
 	})
-	r.GET("/only-get", func(c *Ctx) error {
+	r.GET("/only-get", func(c Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -561,11 +514,11 @@ func TestRouter_HandleWith_PerRouteMiddleware(t *testing.T) {
 	r := New(":0")
 	var middlewareCalled bool
 
-	r.GET("/protected", func(c *Ctx) error {
+	r.GET("/protected", func(c Ctx) error {
 		middlewareCalled = true
 		c.Next()
 		return nil
-	}, func(c *Ctx) error {
+	}, func(c Ctx) error {
 		c.String(200, "protected")
 		return nil
 	})
@@ -586,17 +539,17 @@ func TestRouter_HandleWith_MiddlewareOrder(t *testing.T) {
 	r := New(":0")
 	var order []string
 
-	r.Use(func(c *Ctx) error {
+	r.Use(func(c Ctx) error {
 		order = append(order, "global")
 		c.Next()
 		return nil
 	})
 
-	r.GET("/test", func(c *Ctx) error {
+	r.GET("/test", func(c Ctx) error {
 		order = append(order, "per-route")
 		c.Next()
 		return nil
-	}, func(c *Ctx) error {
+	}, func(c Ctx) error {
 		order = append(order, "handler")
 		c.String(200, "ok")
 		return nil
@@ -659,7 +612,7 @@ func TestRouter_StaticFS_RootPrefix(t *testing.T) {
 
 func TestRouter_PathParamUnescaping(t *testing.T) {
 	r := New(":0")
-	r.GET("/files/{name}", func(c *Ctx) error {
+	r.GET("/files/{name}", func(c Ctx) error {
 		return c.String(http.StatusOK, c.Param("name"))
 	})
 
@@ -677,7 +630,7 @@ func TestRouter_PathParamUnescaping(t *testing.T) {
 
 func TestRouter_MultiplePathParams(t *testing.T) {
 	r := New(":0")
-	r.GET("/users/{userID}/posts/{postID}", func(c *Ctx) error {
+	r.GET("/users/{userID}/posts/{postID}", func(c Ctx) error {
 		userID := c.Param("userID")
 		postID := c.Param("postID")
 		c.String(http.StatusOK, userID+":"+postID)
@@ -698,7 +651,7 @@ func TestRouter_MultiplePathParams(t *testing.T) {
 
 func TestRouter_WildcardRoute(t *testing.T) {
 	r := New(":0")
-	r.GET("/static/{path...}", func(c *Ctx) error {
+	r.GET("/static/{path...}", func(c Ctx) error {
 		c.String(http.StatusOK, "wildcard:"+c.Param("path"))
 		return nil
 	})
@@ -718,7 +671,7 @@ func TestRouter_WildcardRoute(t *testing.T) {
 
 func TestRouter_HEADMethod(t *testing.T) {
 	r := New(":0")
-	r.GET("/items", func(c *Ctx) error {
+	r.GET("/items", func(c Ctx) error {
 		c.Response.Header().Set("Content-Length", "5")
 		c.String(http.StatusOK, "hello")
 		return nil
@@ -736,7 +689,7 @@ func TestRouter_HEADMethod(t *testing.T) {
 func TestRouter_HandleWith_EmptyMiddleware(t *testing.T) {
 	r := New(":0")
 	var called bool
-	r.GET("/test", func(c *Ctx) error {
+	r.GET("/test", func(c Ctx) error {
 		called = true
 		c.String(http.StatusOK, "ok")
 		return nil
@@ -779,7 +732,7 @@ func TestRouter_StaticFile(t *testing.T) {
 func TestEngine_Run_StartsAndServes(t *testing.T) {
 	port := freePort(t)
 	e := New("127.0.0.1:" + port)
-	e.GET("/ping", func(c *Ctx) error {
+	e.GET("/ping", func(c Ctx) error {
 		c.String(200, "pong")
 		return nil
 	})
@@ -828,8 +781,8 @@ func TestEngine_Run_StartsAndServes(t *testing.T) {
 func TestEngine_Run_ServesMultiple(t *testing.T) {
 	port := freePort(t)
 	e := New("127.0.0.1:" + port)
-	e.GET("/a", func(c *Ctx) error { c.String(200, "a"); return nil })
-	e.GET("/b", func(c *Ctx) error { c.String(200, "b"); return nil })
+	e.GET("/a", func(c Ctx) error { c.String(200, "a"); return nil })
+	e.GET("/b", func(c Ctx) error { c.String(200, "b"); return nil })
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -866,7 +819,7 @@ func TestEngine_RunTLS_StartsAndServes(t *testing.T) {
 	certFile, keyFile := generateCert(t)
 	port := freePort(t)
 	e := New("127.0.0.1:" + port)
-	e.GET("/secure", func(c *Ctx) error {
+	e.GET("/secure", func(c Ctx) error {
 		c.String(200, "secure")
 		return nil
 	})

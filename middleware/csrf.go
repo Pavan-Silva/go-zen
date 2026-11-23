@@ -8,10 +8,10 @@ import (
 
 // CrossOriginProtectionConfig configures the native Go Cross-Origin CSRF protection.
 type CrossOriginProtectionConfig struct {
-	Skipper                zen.SkipFunc           // Optional function to skip CSRF checks for certain requests.
-	TrustedOrigins         []string               // Origins trusted to make cross-origin requests.
-	InsecureBypassPatterns []string               // URL patterns that bypass CSRF protection.
-	DenyHandler            func(c *zen.Ctx) error // Custom handler invoked when a request is denied.
+	Skipper                zen.SkipFunc          // Optional function to skip CSRF checks for certain requests.
+	TrustedOrigins         []string              // Origins trusted to make cross-origin requests.
+	InsecureBypassPatterns []string              // URL patterns that bypass CSRF protection.
+	DenyHandler            func(c zen.Ctx) error // Custom handler invoked when a request is denied.
 }
 
 // DefaultCrossOriginProtectionConfig returns an empty configuration structure.
@@ -38,7 +38,7 @@ func CrossOriginProtectionWithConfig(config CrossOriginProtectionConfig) zen.Han
 		cop.AddInsecureBypassPattern(pattern)
 	}
 
-	return func(c *zen.Ctx) error {
+	return func(c zen.Ctx) error {
 		// Respect the custom framework skipper guard
 		if skipped, err := skipIfSkipped(c, config.Skipper); skipped {
 			return err

@@ -14,7 +14,7 @@ import (
 func TestCORS_Default(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(CORS(DefaultCORSConfig()))
-	r.GET("/api", func(c *zen.Ctx) error {
+	r.GET("/api", func(c zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -39,7 +39,7 @@ func TestCORS_SpecificOrigin(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(CORS(cfg))
-	r.GET("/api", func(c *zen.Ctx) error {
+	r.GET("/api", func(c zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -60,7 +60,7 @@ func TestCORS_OriginNotAllowed(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(CORS(cfg))
-	r.GET("/api", func(c *zen.Ctx) error {
+	r.GET("/api", func(c zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -81,11 +81,11 @@ func TestCORS_Preflight(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(CORS(cfg))
-	r.GET("/api", func(c *zen.Ctx) error {
+	r.GET("/api", func(c zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
-	r.OPTIONS("/api", func(c *zen.Ctx) error {
+	r.OPTIONS("/api", func(c zen.Ctx) error {
 		c.Status(http.StatusNoContent)
 		return nil
 	})
@@ -107,7 +107,7 @@ func TestCORS_AllowCredentials(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(CORS(cfg))
-	r.GET("/api", func(c *zen.Ctx) error {
+	r.GET("/api", func(c zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -132,7 +132,7 @@ func TestCORS_NoCredentials_UsesWildcard(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(CORS(cfg))
-	r.GET("/api", func(c *zen.Ctx) error {
+	r.GET("/api", func(c zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -154,7 +154,7 @@ func TestCORS_VaryPreserved(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(CORS(cfg))
-	r.GET("/api", func(c *zen.Ctx) error {
+	r.GET("/api", func(c zen.Ctx) error {
 		c.Response.Header().Add("Vary", "X-Custom")
 		c.String(200, "ok")
 		return nil
@@ -174,7 +174,7 @@ func TestCORS_VaryPreserved(t *testing.T) {
 func TestRecover(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Recover)
-	r.GET("/panic", func(c *zen.Ctx) error {
+	r.GET("/panic", func(c zen.Ctx) error {
 		panic("test panic")
 
 	})
@@ -191,7 +191,7 @@ func TestRecover(t *testing.T) {
 func TestLogger(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Logger)
-	r.GET("/log", func(c *zen.Ctx) error {
+	r.GET("/log", func(c zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -245,7 +245,7 @@ func TestClientIP_RemoteAddr(t *testing.T) {
 func TestCompress_GzipResponse(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/api", func(c *zen.Ctx) error {
+	r.GET("/api", func(c zen.Ctx) error {
 		c.String(200, strings.Repeat("x", 2048))
 		return nil
 	})
@@ -266,7 +266,7 @@ func TestCompress_GzipResponse(t *testing.T) {
 func TestCompress_NoGzip_Skip(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/api", func(c *zen.Ctx) error {
+	r.GET("/api", func(c zen.Ctx) error {
 		c.String(200, strings.Repeat("x", 2048))
 		return nil
 	})
@@ -286,7 +286,7 @@ func TestCompress_NoGzip_Skip(t *testing.T) {
 func TestCompress_Level(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(CompressWithLevel(gzip.BestSpeed))
-	r.GET("/api", func(c *zen.Ctx) error {
+	r.GET("/api", func(c zen.Ctx) error {
 		c.String(200, strings.Repeat("x", 2048))
 		return nil
 	})
@@ -308,7 +308,7 @@ func TestCompress_Level(t *testing.T) {
 func TestCompress_RecoverPanic(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Recover, Compress())
-	r.GET("/boom", func(c *zen.Ctx) error {
+	r.GET("/boom", func(c zen.Ctx) error {
 		panic("kaboom")
 
 	})
@@ -330,7 +330,7 @@ func TestCompress_RecoverPanic(t *testing.T) {
 func TestCompress_WriteHeaderFirstWins(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/twice", func(c *zen.Ctx) error {
+	r.GET("/twice", func(c zen.Ctx) error {
 		c.Response.WriteHeader(404)
 		c.Response.WriteHeader(200)
 		_, _ = c.Response.Write([]byte("body"))
@@ -355,7 +355,7 @@ func TestCompress_WriteHeaderFirstWins(t *testing.T) {
 func TestCompress_SSEStreams(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/events", func(c *zen.Ctx) error {
+	r.GET("/events", func(c zen.Ctx) error {
 		_ = c.SSEvent("msg", "first")
 		_ = c.SSEvent("msg", "second")
 		return nil
@@ -382,7 +382,7 @@ func TestCompress_SSEStreams(t *testing.T) {
 func TestCompress_VaryAppend(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/api", func(c *zen.Ctx) error {
+	r.GET("/api", func(c zen.Ctx) error {
 		c.Response.Header().Set("Vary", "Origin")
 		c.String(200, strings.Repeat("x", 2048))
 		return nil
@@ -405,7 +405,7 @@ func TestCompress_StatusOnly(t *testing.T) {
 	for _, status := range []int{204, 304} {
 		r := zen.New(":0")
 		r.Use(Compress())
-		r.GET("/status", func(c *zen.Ctx) error {
+		r.GET("/status", func(c zen.Ctx) error {
 			c.Status(status)
 			return nil
 		})
@@ -424,7 +424,7 @@ func TestCompress_StatusOnly(t *testing.T) {
 func TestLogger_SingleWriteHeader(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Logger)
-	r.GET("/twice", func(c *zen.Ctx) error {
+	r.GET("/twice", func(c zen.Ctx) error {
 		c.Response.WriteHeader(404)
 		c.Response.WriteHeader(200)
 		return nil
@@ -467,7 +467,7 @@ func TestPprof_Handler(t *testing.T) {
 func TestRequestID_Default(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(RequestID())
-	r.GET("/", func(c *zen.Ctx) error {
+	r.GET("/", func(c zen.Ctx) error {
 		id := GetRequestID(c)
 		if id == "" {
 			t.Fatal("expected non-empty request ID")
@@ -496,7 +496,7 @@ func TestRequestID_Default(t *testing.T) {
 func TestRequestID_HeaderConstant(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(RequestID())
-	r.GET("/", func(c *zen.Ctx) error {
+	r.GET("/", func(c zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -513,7 +513,7 @@ func TestRequestID_HeaderConstant(t *testing.T) {
 func TestRequestID_ClientProvided(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(RequestID())
-	r.GET("/", func(c *zen.Ctx) error {
+	r.GET("/", func(c zen.Ctx) error {
 		c.String(200, GetRequestID(c))
 		return nil
 	})
@@ -535,7 +535,7 @@ func TestRequestID_CustomHeader(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(RequestIDWithConfig(cfg))
-	r.GET("/", func(c *zen.Ctx) error {
+	r.GET("/", func(c zen.Ctx) error {
 		c.String(200, GetRequestID(c))
 		return nil
 	})
@@ -557,7 +557,7 @@ func TestRequestID_Skipper(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(RequestIDWithConfig(cfg))
-	r.GET("/skip", func(c *zen.Ctx) error {
+	r.GET("/skip", func(c zen.Ctx) error {
 		c.String(200, GetRequestID(c))
 		return nil
 	})

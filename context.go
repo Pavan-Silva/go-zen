@@ -1,25 +1,35 @@
 package zen
 
 import (
+	"context"
 	"maps"
 	"net/http"
 	"net/url"
 	"sync"
 )
 
-// zenCtxKey is used for storing Ctx inside standard request context instances.
-type zenCtxKey struct{}
+type (
+	ctxStoreKey struct{}
+	ctxKey      string
+)
 
-// Ctx is the per-request context container for zen handlers and middleware components.
-// Valid ONLY for the explicit lifetime of the request—never preserve references beyond handler returns.
+// contextStore holds handler-scoped values. It is allocated only when a
+// handler or middleware first calls Set.
+type contextStore struct {
+	mu     sync.RWMutex
+	values map[string]any
+}
+
+// Ctx is the lightweight per-request value passed to handlers and middleware.
+// It is intentionally a value type: copying it never allocates, and middleware
+// can replace Response or Request before calling Next to alter downstream
+// handling. Valid only for the lifetime of the request.
 type Ctx struct {
 	Response   http.ResponseWriter
 	Request    *http.Request
-	store      map[string]any
-	mu         sync.RWMutex
+	queryCache url.Values
 	next       HandlerFunc
 	engine     *Engine
-	queryCache url.Values
 }
 
 // reset reinitializes Ctx for the given request and response.
@@ -29,11 +39,6 @@ func (c *Ctx) reset(w http.ResponseWriter, r *http.Request, e *Engine) {
 	c.engine = e
 	c.next = nil
 	c.queryCache = nil
-	c.mu.Lock()
-	if c.store != nil {
-		clear(c.store)
-	}
-	c.mu.Unlock()
 }
 
 // Next calls the next handler in the chain and returns its error. Repeated
@@ -44,64 +49,77 @@ func (c *Ctx) Next() error {
 		return nil
 	}
 	c.next = nil
-	err := next(c)
+	err := next(*c)
 	c.next = next
 	return err
 }
 
-// Set stores a value in the context. The internal map is allocated on first use.
+// Set stores a value in the request-scoped store. The updated request is
+// written back to Ctx so downstream middleware and handlers can read it.
 func (c *Ctx) Set(key string, val any) {
-	c.mu.Lock()
-	if c.store == nil {
-		c.store = make(map[string]any, 4)
+	if c.Request == nil {
+		c.Request = &http.Request{}
 	}
-	c.store[key] = val
-	c.mu.Unlock()
+	store, ok := c.Request.Context().Value(ctxStoreKey{}).(*contextStore)
+	if !ok {
+		store = &contextStore{values: make(map[string]any, 4)}
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), ctxStoreKey{}, store))
+	}
+	store.mu.Lock()
+	store.values[key] = val
+	store.mu.Unlock()
 }
 
-// Get retrieves a value from the context store.
+// Get retrieves a value from the request-scoped store.
 func (c *Ctx) Get(key string) (any, bool) {
-	c.mu.RLock()
-	if c.store == nil {
-		c.mu.RUnlock()
+	if c.Request == nil {
 		return nil, false
 	}
-	val, ok := c.store[key]
-	c.mu.RUnlock()
+	store, ok := c.Request.Context().Value(ctxStoreKey{}).(*contextStore)
+	if !ok {
+		return nil, false
+	}
+	store.mu.RLock()
+	val, ok := store.values[key]
+	store.mu.RUnlock()
 	return val, ok
 }
 
 // Keys returns a copy of all key-value entries in the store.
 func (c *Ctx) Keys() map[string]any {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if len(c.store) == 0 {
+	if c.Request == nil {
 		return nil
 	}
-	cp := make(map[string]any, len(c.store))
-	maps.Copy(cp, c.store)
+	store, ok := c.Request.Context().Value(ctxStoreKey{}).(*contextStore)
+	if !ok {
+		return nil
+	}
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	if len(store.values) == 0 {
+		return nil
+	}
+	cp := make(map[string]any, len(store.values))
+	maps.Copy(cp, store.values)
 	return cp
 }
 
-// Copy returns a new Ctx holding a copy of the store. The map itself is
-// duplicated, but stored values are shared (shallow copy).
+// Copy returns a new Ctx holding a shallow copy of the store. Stored values are
+// shared; the map itself is duplicated.
 func (c *Ctx) Copy() *Ctx {
-	cp := &Ctx{
-		Response: c.Response,
-		Request:  c.Request,
-		engine:   c.engine,
+	cp := *c
+	cp.queryCache = nil
+	if c.Request == nil {
+		return &cp
 	}
-	c.mu.RLock()
-	if len(c.store) > 0 {
-		cp.store = make(map[string]any, len(c.store))
-		maps.Copy(cp.store, c.store)
+	store, ok := c.Request.Context().Value(ctxStoreKey{}).(*contextStore)
+	if ok {
+		store.mu.RLock()
+		values := make(map[string]any, len(store.values))
+		maps.Copy(values, store.values)
+		store.mu.RUnlock()
+		cpStore := &contextStore{values: values}
+		cp.Request = cp.Request.WithContext(context.WithValue(cp.Request.Context(), ctxStoreKey{}, cpStore))
 	}
-	c.mu.RUnlock()
-	return cp
-}
-
-// FromRequest extracts a Ctx from an http.Request.
-func FromRequest(r *http.Request) (*Ctx, bool) {
-	c, ok := r.Context().Value(zenCtxKey{}).(*Ctx)
-	return c, ok
+	return &cp
 }

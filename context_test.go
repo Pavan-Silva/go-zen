@@ -55,76 +55,18 @@ func TestContext_Reset(t *testing.T) {
 	}
 }
 
-func TestFromRequest_WrongType(t *testing.T) {
-	r := httptest.NewRequest("GET", "/", nil)
-	req := r.WithContext(context.WithValue(r.Context(), zenCtxKey{}, "not a *Ctx"))
-	if c, ok := FromRequest(req); ok {
-		t.Fatal("FromRequest with wrong type should return false")
-	} else if c != nil {
-		t.Fatal("FromRequest with wrong type should return nil")
-	}
-}
-
-func TestFromRequest_RoundTrip(t *testing.T) {
-	original := &Ctx{Response: httptest.NewRecorder(), Request: httptest.NewRequest("GET", "/", nil)}
-	original.Set("key", "value")
-
-	r := httptest.NewRequest("GET", "/", nil)
-	req := r.WithContext(context.WithValue(r.Context(), zenCtxKey{}, original))
-	got, ok := FromRequest(req)
-	if !ok {
-		t.Fatal("FromRequest should return true")
-	}
-	if got.Response != original.Response {
-		t.Fatal("Response not preserved")
-	}
-	if got.Request != original.Request {
-		t.Fatal("Request not preserved")
-	}
-	v, ok := got.Get("key")
-	if !ok || v != "value" {
-		t.Fatal("store values not preserved")
-	}
-}
-
-func TestContext_FromRequest(t *testing.T) {
-	r := httptest.NewRequest("GET", "/", nil)
-	if c, ok := FromRequest(r); ok {
-		_ = c
-		t.Fatal("FromRequest should return (nil, false) for raw request")
-	}
-
-	w := httptest.NewRecorder()
-	c := &Ctx{Response: w, Request: r}
-	req := r.WithContext(context.WithValue(r.Context(), zenCtxKey{}, c))
-
-	got, ok := FromRequest(req)
-	if !ok {
-		t.Fatal("FromRequest should return (ctx, true) when attached")
-	}
-	if got != c {
-		t.Fatal("FromRequest should return the attached ctx")
-	}
-}
-
-func TestContextPool_Reuse(t *testing.T) {
+func TestContext_ResetClearsStore(t *testing.T) {
 	e := New(":0")
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/", nil)
 
-	c1 := e.pool.Get().(*Ctx)
-	c1.reset(w, r, e)
-	c1.Set("temp", "value")
-	c1.reset(nil, nil, e)
-	e.pool.Put(c1)
-
-	c2 := e.pool.Get().(*Ctx)
-	c2.reset(w, r, e)
-	if _, ok := c2.Get("temp"); ok {
-		t.Fatal("pooled ctx should not leak data from previous request")
+	c := &Ctx{}
+	c.reset(w, r, e)
+	c.Set("temp", "value")
+	c.reset(w, r, e)
+	if _, ok := c.Get("temp"); ok {
+		t.Fatal("reset should not leak data from the previous request")
 	}
-	c2.reset(nil, nil, e)
-	e.pool.Put(c2)
 }
 
 func TestContext_RequestResponseSet(t *testing.T) {
@@ -141,10 +83,11 @@ func TestContext_RequestResponseSet(t *testing.T) {
 }
 
 func TestContext_GetNilStore(t *testing.T) {
-	c := &Ctx{}
+	r := httptest.NewRequest("GET", "/", nil)
+	c := &Ctx{Request: r}
 	c.Set("a", 1)
 
-	c.store = nil
+	c.Request = r.WithContext(context.Background())
 
 	_, ok := c.Get("a")
 	if ok {
@@ -153,10 +96,12 @@ func TestContext_GetNilStore(t *testing.T) {
 }
 
 func TestContext_ConcurrentAccess(t *testing.T) {
-	c := &Ctx{}
+	base := &Ctx{}
+	base.Set("init", true)
 	var wg sync.WaitGroup
 	for i := range 20 {
 		wg.Go(func() {
+			c := *base // each goroutine gets its own Ctx but shares the locked store
 			n := i
 			key := "goroutine_" + itoa(n)
 			c.Set(key, n)

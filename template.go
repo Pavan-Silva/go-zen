@@ -18,8 +18,8 @@ type Templates struct {
 // Example:
 //
 //	t := zen.LoadTemplates(os.DirFS("views"), "*.html")
-//	r.GET("/", func(c *zen.Ctx) {
-//	    c.Render(200, t, "index.html", map[string]any{"title": "Home"})
+//	r.GET("/", func(c zen.Ctx) error {
+//	    return c.Render(200, t, "index.html", map[string]any{"title": "Home"})
 //	})
 func LoadTemplates(fsys fs.FS, pattern string) (*Templates, error) {
 	tmpl, err := template.ParseFS(fsys, pattern)

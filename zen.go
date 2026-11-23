@@ -1,11 +1,11 @@
 // Package zen is a lightweight, high-performance HTTP microframework built on
-// net/http with a custom radix tree router.
+// net/http.ServeMux.
 //
 // # Quick Start
 //
 //	r := zen.New(":8080")
-//	r.GET("/hello", func(c *zen.Ctx) {
-//	    c.String(200, "Hello, World!")
+//	r.GET("/hello", func(c zen.Ctx) error {
+//	    return c.String(200, "Hello, World!")
 //	})
 //	r.Run()
 //
@@ -44,13 +44,14 @@
 //
 // # Context and Lifecycle
 //
-// A zen.Ctx is created per request via sync.Pool and released back after the
-// request completes. Matched routes go straight from ServeMux to a handler
-// adapter; no per-request state is threaded back through ServeHTTP. FromRequest
-// remains available for interop with standard http.Handler patterns.
+// Handlers receive a small Ctx by value; only ServeMux's own path matching
+// allocates on a matched request. Middleware may replace c.Response or
+// c.Request before calling c.Next to affect downstream handlers. Raw
+// http.Handler routes remain available for interop.
 //
 // # Performance
 //
-// Zen is designed for zero-allocation middleware chains, pooled Ctx
-// and streaming JSON/XML encoding.
+// The matched-request path does no request copying, context wrapping, or
+// response-writer wrapping. Ctx is a stack value and response helpers write
+// directly to the underlying http.ResponseWriter.
 package zen

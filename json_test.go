@@ -16,7 +16,7 @@ type testJSONUser struct {
 func TestBindJSON_Valid(t *testing.T) {
 	r := New(":0")
 	var captured testJSONUser
-	r.POST("/user", func(c *Ctx) error {
+	r.POST("/user", func(c Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -41,7 +41,7 @@ func TestBindJSON_Valid(t *testing.T) {
 func TestBindJSON_Malformed(t *testing.T) {
 	r := New(":0")
 	var captured testJSONUser
-	r.PATCH("/user", func(c *Ctx) error {
+	r.PATCH("/user", func(c Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -63,7 +63,7 @@ func TestBindJSON_Malformed(t *testing.T) {
 func TestBindJSON_TrailingData(t *testing.T) {
 	r := New(":0")
 	var captured testJSONUser
-	r.POST("/user", func(c *Ctx) error {
+	r.POST("/user", func(c Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -85,7 +85,7 @@ func TestBindJSON_TrailingData(t *testing.T) {
 func TestBindJSON_Validation(t *testing.T) {
 	r := New(":0")
 	var captured testJSONUser
-	r.POST("/user", func(c *Ctx) error {
+	r.POST("/user", func(c Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -111,7 +111,7 @@ func TestBindJSON_Validation(t *testing.T) {
 func TestBindJSON_NonStruct(t *testing.T) {
 	r := New(":0")
 	var captured map[string]any
-	r.POST("/map", func(c *Ctx) error {
+	r.POST("/map", func(c Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -135,7 +135,7 @@ func TestBindJSON_NonStruct(t *testing.T) {
 
 func TestJSON_Response(t *testing.T) {
 	r := New(":0")
-	r.GET("/json", func(c *Ctx) error {
+	r.GET("/json", func(c Ctx) error {
 		c.JSON(201, map[string]any{"id": 1, "name": "test"})
 		return nil
 	})
@@ -162,7 +162,7 @@ func TestJSON_Response(t *testing.T) {
 
 func TestJSON_EncodeError(t *testing.T) {
 	r := New(":0")
-	r.GET("/bad", func(c *Ctx) error {
+	r.GET("/bad", func(c Ctx) error {
 		return c.JSON(200, make(chan int))
 	})
 
@@ -181,7 +181,7 @@ func TestJSON_EncodeError(t *testing.T) {
 func BenchmarkBindJSON(b *testing.B) {
 	r := New(":0")
 	var captured testJSONUser
-	r.POST("/user", func(c *Ctx) error {
+	r.POST("/user", func(c Ctx) error {
 		_ = c.BindJSON(&captured)
 		c.String(200, "ok")
 		return nil
@@ -200,7 +200,7 @@ func BenchmarkBindJSON(b *testing.B) {
 
 func BenchmarkJSON(b *testing.B) {
 	r := New(":0")
-	r.GET("/json", func(c *Ctx) error {
+	r.GET("/json", func(c Ctx) error {
 		c.JSON(200, map[string]any{"id": 1, "name": "benchmark", "active": true})
 		return nil
 	})

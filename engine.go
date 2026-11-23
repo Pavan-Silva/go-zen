@@ -46,8 +46,6 @@ type Engine struct {
 	rootFallback       *fallbackAdapter
 	fallbackMu         sync.Mutex   // serializes fallback pattern registration
 	mu                 sync.RWMutex // guards mutable config: chains, overrides, validator
-	pool               sync.Pool
-	writerPool         sync.Pool
 	server             *http.Server
 	shutdownTimeout    time.Duration
 	maxRequestBody     int64
@@ -87,8 +85,6 @@ func New(addr string, config ...Config) *Engine {
 		e.shutdownTimeout = 5 * time.Second
 	}
 
-	e.pool.New = func() any { return &Ctx{store: make(map[string]any, 8)} }
-	e.writerPool.New = func() any { return &trackedWriter{} }
 	e.RouterGroup = RouterGroup{prefix: "", engine: e, middleware: nil}
 	e.rootFallback = &fallbackAdapter{engine: e, root: true}
 	e.router.Handle("/", e.rootFallback)
@@ -129,48 +125,24 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	e.router.ServeHTTP(w, r)
 }
 
-// serveWithCtx runs a zen chain for a request, owning the pooled Ctx and
-// trackedWriter. It converts a returned error into a JSON response.
+// serveWithCtx runs a zen chain for a request. Ctx is a stack value, so the
+// hot path has no pool traffic, request copy, or response wrapper. Returned
+// errors are converted to a JSON response.
 func (e *Engine) serveWithCtx(w http.ResponseWriter, r *http.Request, chain HandlerFunc) {
-	tw := e.writerPool.Get().(*trackedWriter)
-	tw.reset(w)
-	c := e.pool.Get().(*Ctx)
-	req := r.WithContext(context.WithValue(r.Context(), zenCtxKey{}, c))
-	c.reset(tw, req, e)
-
-	defer func() {
-		// Request copies own MultipartForm; net/http only cleans the original.
-		if req.MultipartForm != nil {
-			req.MultipartForm.RemoveAll()
-		}
-		c.reset(nil, nil, nil)
-		e.pool.Put(c)
-		tw.reset(nil)
-		e.writerPool.Put(tw)
-	}()
-
+	c := Ctx{Response: w, Request: r, engine: e}
 	if err := chain(c); err != nil {
-		e.handleError(tw, req, err)
+		e.handleError(w, r, err)
 	}
 }
 
 // serveError writes an error response without invoking a handler chain.
 func (e *Engine) serveError(w http.ResponseWriter, r *http.Request, err error) {
-	tw := e.writerPool.Get().(*trackedWriter)
-	tw.reset(w)
-	e.handleError(tw, r, err)
-	tw.reset(nil)
-	e.writerPool.Put(tw)
+	e.handleError(w, r, err)
 }
 
 // handleError writes a single consistent error response for errors returned by
-// handlers. Responses already committed are not overwritten.
-func (e *Engine) handleError(w *trackedWriter, r *http.Request, err error) {
-	if w.committed {
-		log.Error("HTTP handler error after response started: method=%s path=%s error=%v", r.Method, r.URL.Path, err)
-		return
-	}
-
+// handlers.
+func (e *Engine) handleError(w http.ResponseWriter, r *http.Request, err error) {
 	httpErr := NewHTTPError(err)
 	var maxBytesErr *http.MaxBytesError
 	if errors.As(err, &maxBytesErr) {
@@ -185,7 +157,7 @@ func (e *Engine) handleError(w *trackedWriter, r *http.Request, err error) {
 		log.Error("HTTP handler error: method=%s path=%s error=%v", r.Method, r.URL.Path, err)
 		response.Message = http.StatusText(http.StatusInternalServerError)
 	}
-	c := &Ctx{Response: w, Request: r, engine: e}
+	c := Ctx{Response: w, Request: r, engine: e}
 	if err := c.JSON(response.Status, &response); err != nil {
 		log.Error("HTTP error response failed: method=%s path=%s error=%v", r.Method, r.URL.Path, err)
 	}
@@ -231,17 +203,17 @@ func (e *Engine) rebuildNoRouteChains() {
 func (e *Engine) rebuildNoRouteChainsLocked() {
 	base := e.RouterGroup.middleware
 
-	default404 := func(c *Ctx) error {
+	default404 := func(c Ctx) error {
 		c.Response.WriteHeader(http.StatusNotFound)
 		_, _ = c.Response.Write([]byte("404 page not found\n"))
 		return nil
 	}
-	default405 := func(c *Ctx) error {
+	default405 := func(c Ctx) error {
 		c.Response.WriteHeader(http.StatusMethodNotAllowed)
 		_, _ = c.Response.Write([]byte("405 method not allowed\n"))
 		return nil
 	}
-	defaultTSR := func(c *Ctx) error {
+	defaultTSR := func(c Ctx) error {
 		u := *c.Request.URL // copy so the request URL is not mutated
 		path := u.Path
 		if len(path) == 0 {

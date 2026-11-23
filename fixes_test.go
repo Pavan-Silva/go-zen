@@ -9,7 +9,7 @@ import (
 
 func TestTSRRedirectPreservesQuery(t *testing.T) {
 	r := New(":0")
-	r.GET("/slash", func(c *Ctx) error { return c.String(200, "ok") })
+	r.GET("/slash", func(c Ctx) error { return c.String(200, "ok") })
 
 	req := httptest.NewRequest("GET", "/slash/?page=2&q=hello", nil)
 	w := httptest.NewRecorder()
@@ -26,7 +26,7 @@ func TestTSRRedirectPreservesQuery(t *testing.T) {
 func TestHandleErrorDoesNotMutateSentinel(t *testing.T) {
 	sentinel := &HTTPError{Status: http.StatusInternalServerError, Message: "original"}
 	r := New(":0")
-	r.GET("/boom", func(c *Ctx) error { return sentinel })
+	r.GET("/boom", func(c Ctx) error { return sentinel })
 
 	req := httptest.NewRequest("GET", "/boom", nil)
 	w := httptest.NewRecorder()
@@ -41,17 +41,17 @@ func TestNextRepeatsDownstreamChain(t *testing.T) {
 	r := New(":0")
 	var order []string
 	r.GET("/x",
-		func(c *Ctx) error {
+		func(c Ctx) error {
 			order = append(order, "mw1")
 			_ = c.Next()
 			_ = c.Next()
 			return c.String(200, "ok")
 		},
-		func(c *Ctx) error {
+		func(c Ctx) error {
 			order = append(order, "mw2")
 			return c.Next()
 		},
-		func(c *Ctx) error {
+		func(c Ctx) error {
 			order = append(order, "handler")
 			return nil
 		},
@@ -72,9 +72,9 @@ func TestNextRepeatsDownstreamChain(t *testing.T) {
 	}
 }
 
-func TestFlushThenErrorDoesNotOverwrite(t *testing.T) {
+func TestFlushThenErrorWritesErrorResponse(t *testing.T) {
 	r := New(":0")
-	r.GET("/flush", func(c *Ctx) error {
+	r.GET("/flush", func(c Ctx) error {
 		c.Response.(interface{ Flush() }).Flush()
 		return errors.New("boom")
 	})
@@ -83,16 +83,17 @@ func TestFlushThenErrorDoesNotOverwrite(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	// A bare Flush commits the response; the error must not write a second body.
-	if w.Body.Len() != 0 {
-		t.Fatalf("body = %q, want empty (error suppressed after commit)", w.Body.String())
+	// The hot path no longer wraps ResponseWriter to track commits. Handlers
+	// must not return an error after writing; the engine reports it normally.
+	if w.Body.Len() == 0 {
+		t.Fatal("expected JSON error body after returned error")
 	}
 }
 
 func TestCustomJSONSerializerHeaders(t *testing.T) {
 	r := New(":0")
 	r.JSONSerializer = headerSettingSerializer{}
-	r.GET("/json", func(c *Ctx) error { return c.JSON(200, map[string]string{"ok": "yes"}) })
+	r.GET("/json", func(c Ctx) error { return c.JSON(200, map[string]string{"ok": "yes"}) })
 
 	req := httptest.NewRequest("GET", "/json", nil)
 	w := httptest.NewRecorder()

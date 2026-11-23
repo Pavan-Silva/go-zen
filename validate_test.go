@@ -168,7 +168,7 @@ func TestEnableAutoValidation(t *testing.T) {
 	e := New(":0")
 	e.EnableAutoValidation()
 
-	e.POST("/test", func(c *Ctx) error {
+	e.POST("/test", func(c Ctx) error {
 		var v struct {
 			Name string `validate:"required"`
 		}

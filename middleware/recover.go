@@ -20,7 +20,7 @@ import (
 //	r := zen.New(":8080")
 //	r.Use(middleware.Recover) // Must be first
 //	r.Use(middleware.Logger)
-func Recover(c *zen.Ctx) (err error) {
+func Recover(c zen.Ctx) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			stack := debug.Stack()

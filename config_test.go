@@ -13,7 +13,7 @@ func TestMaxRequestBodyBytes_EarlyReject(t *testing.T) {
 	cfg.MaxRequestBodyBytes = 4
 	r := New(":0", cfg)
 	called := false
-	r.POST("/upload", func(c *Ctx) error {
+	r.POST("/upload", func(c Ctx) error {
 		called = true
 		return c.String(http.StatusOK, "ok")
 	})
@@ -34,7 +34,7 @@ func TestMaxRequestBodyBytes_ReadError(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.MaxRequestBodyBytes = 4
 	r := New(":0", cfg)
-	r.POST("/upload", func(c *Ctx) error {
+	r.POST("/upload", func(c Ctx) error {
 		_, err := io.ReadAll(c.Request.Body)
 		return err
 	})

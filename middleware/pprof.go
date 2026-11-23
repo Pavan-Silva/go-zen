@@ -64,7 +64,7 @@ func RegisterPprofWithConfig(r *zen.Engine, config PprofConfig) {
 // wrapHandler converts a standard http.Handler (including http.HandlerFunc)
 // into a native zen.HandlerFunc
 func wrapHandler(h http.Handler) zen.HandlerFunc {
-	return func(c *zen.Ctx) error {
+	return func(c zen.Ctx) error {
 		h.ServeHTTP(c.Response, c.Request)
 		return nil
 	}

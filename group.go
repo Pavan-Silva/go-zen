@@ -48,11 +48,11 @@ func (g *RouterGroup) Group(prefix string, middleware ...HandlerFunc) *RouterGro
 // ("METHOD /path", {param}, {path...}). Legacy :param and *path segments are
 // normalized as well. The group prefix is prepended to the path automatically.
 //
-// The raw handler can recover the current Ctx from the request with
-// FromRequest (and must not retain it beyond the request lifetime).
+// Raw handlers receive the standard request only; zen handlers receive a Ctx
+// value directly.
 func (g *RouterGroup) HandleRaw(pattern string, handler http.Handler) {
 	method, path := splitPattern(pattern)
-	g.registerRoute(method, g.prefix+path, []HandlerFunc{func(c *Ctx) error {
+	g.registerRoute(method, g.prefix+path, []HandlerFunc{func(c Ctx) error {
 		handler.ServeHTTP(c.Response, c.Request)
 		return nil
 	}})
@@ -304,7 +304,7 @@ func compileChain(chain []HandlerFunc) HandlerFunc {
 	for i := len(chain) - 2; i >= 0; i-- {
 		nextHandler := finalHandler
 		currentMiddleware := chain[i]
-		finalHandler = func(c *Ctx) error {
+		finalHandler = func(c Ctx) error {
 			c.next = nextHandler
 			return currentMiddleware(c)
 		}

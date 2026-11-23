@@ -8,7 +8,7 @@ All notable changes to this project are documented in this file.
 
 - **module**: moved to `github.com/Pavan-Silva/go-zen/v2` and requires Go 1.27; existing imports must add the `/v2` suffix
 - **router**: replaced the custom radix tree with `net/http.ServeMux` for routing, including method matching, 405 detection with `Allow`, and trailing-slash redirects; route patterns now use `{name}` wildcards
-- **handlers**: `HandlerFunc` now returns `error`, and response helpers (`JSON`, `String`, `XML`, `HTML`, `Error`, etc.) return their errors instead of logging them internally. Return a helper directly (`return c.JSON(200, data)`) or an `error` value; the engine converts errors to JSON responses. `zen.HTTPError` carries a status and message, with `BadRequest`, `NotFound`, `Unauthorized`, and `Forbidden` constructors for common cases
+- **handlers**: `HandlerFunc` is now `func(Ctx) error` — `Ctx` is a small by-value handle instead of a heap-allocated pointer, so matched requests allocate only what `ServeMux` itself needs. Middleware can replace `c.Response` or `c.Request` before `c.Next()` to affect downstream handlers. Response helpers (`JSON`, `String`, `XML`, `HTML`, `Error`, etc.) return their errors instead of logging them internally; return a helper directly (`return c.JSON(200, data)`) or an `error` value. `zen.HTTPError` carries a status and message, with `BadRequest`, `NotFound`, `Unauthorized`, and `Forbidden` constructors for common cases
 - **binding**: removed `Bind`, `BindPathValues`, `BindQueryParams`, `BindHeaders`, `BindBody`, `BindForm`, `FormFile`, `FormFiles`, and `ReadFile`. Only `BindJSON` and `BindXML` remain for request-body payloads; use `Param`, `QueryParam`, `Header`, and the `net/http` request API for direct access
 - **json**: core request/response paths use `encoding/json/v2` with strict defaults (trailing data and duplicate keys are rejected); third-party auth/RBAC payloads and Scalar UI options keep `DefaultOptionsV1` compatibility
 - **request body limits**: removed the `BodyLimit` middleware; configure limits per engine with `Config.MaxRequestBodyBytes` (0 leaves bodies unlimited)
@@ -18,6 +18,8 @@ All notable changes to this project are documented in this file.
 ### Removed
 
 - `internal/bytesconv` unsafe string/byte conversion helpers
+- `FromRequest` and the per-request `ResponseWriter` tracker; `Ctx` is passed directly to handlers and middleware
+- `trackedWriter`, including its `FlushError`/`Hijack` forwarding layers. Return an error before writing a response; the engine no longer suppresses errors committed after a write
 
 ## v1.6.0
 

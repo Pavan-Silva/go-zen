@@ -15,7 +15,7 @@ func corsTestEngine() (*zen.Engine, *bool) {
 	r.Use(CORS(cfg))
 
 	called := false
-	r.OPTIONS("/api/thing", func(c *zen.Ctx) error { called = true; c.String(http.StatusOK, "options-ok"); return nil })
+	r.OPTIONS("/api/thing", func(c zen.Ctx) error { called = true; c.String(http.StatusOK, "options-ok"); return nil })
 	return r, &called
 }
 

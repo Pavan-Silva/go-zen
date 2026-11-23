@@ -73,18 +73,18 @@ func (c *Ctx) GetClaim(key string) (any, bool) {
 
 // middlewareWithSkipper creates HTTP middleware that authenticates requests
 // and can skip selected routes.
-func middlewareWithSkipper(authenticator Authenticator, onError func(*Ctx) error, skip SkipFunc) HandlerFunc {
+func middlewareWithSkipper(authenticator Authenticator, onError func(Ctx) error, skip SkipFunc) HandlerFunc {
 	if authenticator == nil {
 		panic("auth: nil Authenticator provided to MiddlewareWithSkipper")
 	}
 
 	if onError == nil {
-		onError = func(c *Ctx) error {
+		onError = func(c Ctx) error {
 			return c.Error(http.StatusUnauthorized, http.StatusText(http.StatusUnauthorized))
 		}
 	}
 
-	return func(c *Ctx) error {
+	return func(c Ctx) error {
 		if skip != nil && skip(c.Request) {
 			return c.Next()
 		}
@@ -197,15 +197,15 @@ func (u *User) HasAllPermissions(permissions ...string) bool {
 
 // authorize returns middleware that denies the request with 403 via onError
 // when no authenticated *User is present or check reports unauthorized.
-func authorize(check func(*Ctx) bool, onError ...func(*Ctx) error) HandlerFunc {
-	errFunc := func(c *Ctx) error {
+func authorize(check func(Ctx) bool, onError ...func(Ctx) error) HandlerFunc {
+	errFunc := func(c Ctx) error {
 		return c.Error(http.StatusForbidden, http.StatusText(http.StatusForbidden))
 	}
 	if len(onError) > 0 && onError[0] != nil {
 		errFunc = onError[0]
 	}
 
-	return func(c *Ctx) error {
+	return func(c Ctx) error {
 		if c.GetUser() == nil || !check(c) {
 			return errFunc(c)
 		}
@@ -216,45 +216,45 @@ func authorize(check func(*Ctx) bool, onError ...func(*Ctx) error) HandlerFunc {
 // RequireRole creates middleware that requires the user to hold the named
 // role. It must be used after EnableAuth. Optionally pass a custom error
 // handler.
-func RequireRole(role string, onError ...func(*Ctx) error) HandlerFunc {
-	return authorize(func(c *Ctx) bool { return c.GetUser().HasRole(role) }, onError...)
+func RequireRole(role string, onError ...func(Ctx) error) HandlerFunc {
+	return authorize(func(c Ctx) bool { return c.GetUser().HasRole(role) }, onError...)
 }
 
 // RequireAnyRole creates middleware that requires at least one of the
 // supplied roles. It must be used after EnableAuth.
 func RequireAnyRole(roles ...string) HandlerFunc {
-	return authorize(func(c *Ctx) bool { return c.GetUser().HasAnyRole(roles...) })
+	return authorize(func(c Ctx) bool { return c.GetUser().HasAnyRole(roles...) })
 }
 
 // RequireAllRoles creates middleware that requires every supplied role.
 // It must be used after EnableAuth.
 func RequireAllRoles(roles ...string) HandlerFunc {
-	return authorize(func(c *Ctx) bool { return c.GetUser().HasAllRoles(roles...) })
+	return authorize(func(c Ctx) bool { return c.GetUser().HasAllRoles(roles...) })
 }
 
 // RequirePermission creates middleware that requires the user to be granted
 // the permission through one of their registered roles (see Engine.EnableRBAC).
 // It must be used after EnableAuth. Optionally pass a custom error handler.
-func RequirePermission(permission string, onError ...func(*Ctx) error) HandlerFunc {
-	return authorize(func(c *Ctx) bool { return c.GetUser().HasPermission(permission) }, onError...)
+func RequirePermission(permission string, onError ...func(Ctx) error) HandlerFunc {
+	return authorize(func(c Ctx) bool { return c.GetUser().HasPermission(permission) }, onError...)
 }
 
 // RequireAnyPermission creates middleware that requires at least one of the
 // supplied permissions. It must be used after EnableAuth.
 func RequireAnyPermission(permissions ...string) HandlerFunc {
-	return authorize(func(c *Ctx) bool { return c.GetUser().HasAnyPermission(permissions...) })
+	return authorize(func(c Ctx) bool { return c.GetUser().HasAnyPermission(permissions...) })
 }
 
 // RequireAllPermissions creates middleware that requires every supplied
 // permission. It must be used after EnableAuth.
 func RequireAllPermissions(permissions ...string) HandlerFunc {
-	return authorize(func(c *Ctx) bool { return c.GetUser().HasAllPermissions(permissions...) })
+	return authorize(func(c Ctx) bool { return c.GetUser().HasAllPermissions(permissions...) })
 }
 
 // RequireClaim creates middleware that requires a specific user claim value.
 // It must be used after EnableAuth. Optionally pass a custom error handler.
-func RequireClaim(key string, expected any, onError ...func(*Ctx) error) HandlerFunc {
-	return authorize(func(c *Ctx) bool {
+func RequireClaim(key string, expected any, onError ...func(Ctx) error) HandlerFunc {
+	return authorize(func(c Ctx) bool {
 		value, exists := c.GetClaim(key)
 		return exists && equalClaims(value, expected)
 	}, onError...)
