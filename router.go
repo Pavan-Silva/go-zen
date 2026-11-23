@@ -6,6 +6,44 @@ import (
 	"strings"
 )
 
+// fallbackMethod is reserved for registration-time mux lookups. No real route
+// uses it, so only fallback patterns registered with this method can match.
+const fallbackMethod = "ZEN_FALLBACK"
+
+// fallbackProbeRequest builds a request that matches only reserved-method
+// fallback patterns.
+func fallbackProbeRequest(path string) *http.Request {
+	return &http.Request{
+		Method: fallbackMethod,
+		URL:    &url.URL{Path: syntheticPath(path)},
+	}
+}
+
+// syntheticPath replaces wildcards in a ServeMux pattern with literal segments
+// so the mux can be queried for an existing fallback adapter at registration.
+func syntheticPath(pattern string) string {
+	var b strings.Builder
+	b.WriteByte('/')
+	for _, seg := range strings.Split(strings.Trim(pattern, "/"), "/") {
+		switch {
+		case seg == "" || seg == "{$}":
+			continue
+		case len(seg) >= 2 && seg[0] == '{' && seg[len(seg)-1] == '}':
+			name := seg[1 : len(seg)-1]
+			name, _ = strings.CutSuffix(name, "...")
+			if name == "" || name == "$" {
+				continue
+			}
+			seg = "zen"
+		}
+		if b.Len() > 1 {
+			b.WriteByte('/')
+		}
+		b.WriteString(seg)
+	}
+	return b.String()
+}
+
 // toggleTrailingSlash returns path with its trailing slash toggled.
 func toggleTrailingSlash(path string) string {
 	if path == "" {
@@ -15,67 +53,6 @@ func toggleTrailingSlash(path string) string {
 		return strings.TrimSuffix(path, "/")
 	}
 	return path + "/"
-}
-
-// applyPattern records the matched pattern and its wildcard values on the
-// request. ServeMux normally does this inside ServeHTTP; calling the handler
-// returned by Handler directly skips that step, so we do it here.
-func applyPattern(r *http.Request, pattern string) {
-	r.Pattern = pattern
-	path := pattern
-	if before, after, found := strings.Cut(pattern, " "); found {
-		path = after
-	} else {
-		path = before
-	}
-	if i := strings.IndexByte(path, '/'); i > 0 {
-		path = path[i:]
-	}
-
-	// ServeMux matches escaped path segments, then unescapes wildcard values.
-	pat, rawPath := path, r.URL.EscapedPath()
-	for {
-		pat = strings.TrimPrefix(pat, "/")
-		pEnd := strings.IndexByte(pat, '/')
-		p := pat
-		if pEnd >= 0 {
-			p, pat = pat[:pEnd], pat[pEnd+1:]
-		} else {
-			pat = ""
-		}
-
-		rawPath = strings.TrimPrefix(rawPath, "/")
-		uEnd := strings.IndexByte(rawPath, '/')
-		u := rawPath
-		if uEnd >= 0 {
-			u, rawPath = rawPath[:uEnd], rawPath[uEnd+1:]
-		} else {
-			rawPath = ""
-		}
-
-		if len(p) >= 3 && p[0] == '{' && p[len(p)-1] == '}' {
-			name := p[1 : len(p)-1]
-			if name != "" && name != "$" {
-				if rest, ok := strings.CutSuffix(name, "..."); ok {
-					if uEnd >= 0 {
-						u += "/" + rawPath
-					}
-					if decoded, err := url.PathUnescape(u); err == nil {
-						u = decoded
-					}
-					r.SetPathValue(rest, u)
-					break
-				}
-				if decoded, err := url.PathUnescape(u); err == nil {
-					u = decoded
-				}
-				r.SetPathValue(name, u)
-			}
-		}
-		if pat == "" {
-			break
-		}
-	}
 }
 
 // pathParamNames extracts wildcard names from a ServeMux pattern

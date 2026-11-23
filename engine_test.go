@@ -409,6 +409,42 @@ func TestRouter_MethodNotAllowedThroughMiddleware(t *testing.T) {
 	}
 }
 
+func TestRouter_RootMethodNotAllowed(t *testing.T) {
+	r := New(":0")
+	r.GET("/", func(c *Ctx) error {
+		return c.String(http.StatusOK, "ok")
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405", w.Code)
+	}
+	if !strings.Contains(w.Header().Get("Allow"), "GET") {
+		t.Fatalf("Allow = %q, want it to contain GET", w.Header().Get("Allow"))
+	}
+}
+
+func TestRouter_SubtreeMethodNotAllowedWithoutSlash(t *testing.T) {
+	r := New(":0")
+	r.GET("/tree/", func(c *Ctx) error {
+		return c.String(http.StatusOK, "ok")
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/tree", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405", w.Code)
+	}
+	if !strings.Contains(w.Header().Get("Allow"), "GET") {
+		t.Fatalf("Allow = %q, want it to contain GET", w.Header().Get("Allow"))
+	}
+}
+
 // Root middleware must run for trailing-slash redirects.
 func TestRouter_TSRThroughMiddleware(t *testing.T) {
 	r := New(":0")

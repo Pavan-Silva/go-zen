@@ -2,8 +2,10 @@ package zen
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // RouterGroup groups routes under a common prefix with optional shared middleware.
@@ -114,7 +116,15 @@ func (g *RouterGroup) registerRoute(method, fullPath string, handlers []HandlerF
 
 	path := normalizeRoutePath(fullPath)
 	pattern := method + " " + path
-	g.engine.router.Handle(pattern, &handlerAdapter{engine: g.engine, chain: compiled})
+	e := g.engine
+	e.router.Handle(pattern, &handlerAdapter{engine: e, chain: compiled})
+
+	// A catch-all "/" hides ServeMux's native 405. Record each path's allowed
+	// methods under a reserved method so the fallback can answer 405s itself
+	// without a second routing table.
+	e.fallbackMu.Lock()
+	e.fallbackFor(path).addMethod(method)
+	e.fallbackMu.Unlock()
 }
 
 // handlerAdapter adapts a compiled zen chain to http.Handler. It keeps the
@@ -127,6 +137,164 @@ type handlerAdapter struct {
 
 func (a *handlerAdapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.engine.serveWithCtx(w, r, a.chain)
+}
+
+// fallbackAdapter handles requests that ServeMux cannot dispatch directly.
+// The root instance is registered on "/" and handles unmatched paths; path
+// instances are registered under a reserved method and record allowed methods.
+type fallbackAdapter struct {
+	engine  *Engine
+	root    bool
+	mu      sync.RWMutex // guards methods and allow
+	methods map[string]struct{}
+	allow   string
+}
+
+// addMethod records a method for this path.
+func (a *fallbackAdapter) addMethod(method string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if a.methods == nil {
+		a.methods = make(map[string]struct{}, 4)
+	}
+	a.methods[method] = struct{}{}
+
+	methods := make([]string, 0, len(a.methods)+1)
+	for m := range a.methods {
+		methods = append(methods, m)
+	}
+	if _, ok := a.methods[http.MethodGet]; ok {
+		methods = append(methods, http.MethodHead)
+	}
+	slices.Sort(methods)
+	a.allow = strings.Join(methods, ", ")
+}
+
+// fallbackFor returns the reserved-method adapter for path, reusing ServeMux
+// as the registry so the engine does not need a separate paths map.
+// Callers must hold engine.fallbackMu.
+func (e *Engine) fallbackFor(path string) *fallbackAdapter {
+	if path == "/" {
+		return e.rootFallback
+	}
+
+	pattern := fallbackMethod + " " + path
+	h, matched := e.router.Handler(fallbackProbeRequest(path))
+	if matched == pattern {
+		if a, ok := h.(*fallbackAdapter); ok {
+			return a
+		}
+	}
+
+	a := &fallbackAdapter{engine: e}
+	e.router.Handle(pattern, a)
+	return a
+}
+
+// methodAllowed reports whether methods contains m, with HEAD falling back to
+// GET the same way ServeMux does.
+func methodAllowed(methods map[string]struct{}, m string) bool {
+	if _, ok := methods[m]; ok {
+		return true
+	}
+	_, ok := methods[http.MethodGet]
+	return m == http.MethodHead && ok
+}
+
+// fallbackMethods returns the Allow header and method-mismatch decision for a
+// request that reached the root fallback. It probes the reserved-method
+// patterns for the request path and its trailing-slash variant, so subtree
+// routes without a slash still report 405 instead of 404.
+func (e *Engine) fallbackMethods(r *http.Request) (string, bool) {
+	probe := func(u *url.URL) (string, bool) {
+		req := &http.Request{Method: fallbackMethod, URL: u, Host: r.Host}
+		h, pattern := e.router.Handler(req)
+		if pattern == "" || pattern == "/" {
+			return "", false
+		}
+		fb, ok := h.(*fallbackAdapter)
+		if !ok {
+			return "", false
+		}
+		fb.mu.RLock()
+		defer fb.mu.RUnlock()
+		if fb.allow == "" {
+			return "", false
+		}
+		return fb.allow, !methodAllowed(fb.methods, r.Method)
+	}
+
+	if allow, mismatch := probe(r.URL); mismatch || allow != "" {
+		return allow, mismatch
+	}
+	if alt := toggleTrailingSlash(r.URL.Path); alt != "" {
+		altURL := *r.URL
+		altURL.Path = alt
+		altURL.RawPath = ""
+		return probe(&altURL)
+	}
+	return "", false
+}
+
+func (a *fallbackAdapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	e := a.engine
+
+	// Reserved-method adapters are only reached by the fallback probe below.
+	if !a.root {
+		a.mu.RLock()
+		allow := a.allow
+		a.mu.RUnlock()
+		e.mu.RLock()
+		chain := e.noMethodChain
+		e.mu.RUnlock()
+		w.Header().Set("Allow", allow)
+		e.serveWithCtx(w, r, chain)
+		return
+	}
+
+	e.mu.RLock()
+	noRouteChain, noMethodChain := e.noRouteChain, e.noMethodChain
+	e.mu.RUnlock()
+
+	// "/" hides ServeMux's native 405, so reconstruct the decision from the
+	// allowed methods recorded for this path at registration time.
+	var allow string
+	methodMismatch := false
+	if r.URL.Path == "/" {
+		a.mu.RLock()
+		allow = a.allow
+		methodMismatch = allow != "" && !methodAllowed(a.methods, r.Method)
+		a.mu.RUnlock()
+	} else {
+		allow, methodMismatch = e.fallbackMethods(r)
+	}
+
+	if methodMismatch {
+		w.Header().Set("Allow", allow)
+		e.serveWithCtx(w, r, noMethodChain)
+		return
+	}
+
+	// ServeMux handles subtree and path-cleaning redirects itself. It only
+	// redirects one way for leaf routes, so keep zen's other direction here.
+	if alt := toggleTrailingSlash(r.URL.Path); alt != "" {
+		altReq := new(http.Request)
+		*altReq = *r
+		urlCopy := *r.URL
+		urlCopy.Path = alt
+		urlCopy.RawPath = ""
+		altReq.URL = &urlCopy
+		if _, altPattern := e.router.Handler(altReq); altPattern != "" && altPattern != "/" {
+			e.mu.RLock()
+			chain := e.tsrChain
+			e.mu.RUnlock()
+			e.serveWithCtx(w, r, chain)
+			return
+		}
+	}
+
+	e.serveWithCtx(w, r, noRouteChain)
 }
 
 // compileChain builds a nested closure chain where each middleware forwards to

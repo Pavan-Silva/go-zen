@@ -56,25 +56,3 @@ func (w *trackedWriter) reset(delegate http.ResponseWriter) {
 	w.ResponseWriter = delegate
 	w.committed = false
 }
-
-// probeWriter captures a response produced by ServeMux's synthetic 404/405/
-// redirect handlers without writing to the client.
-type probeWriter struct {
-	header http.Header
-	status int
-}
-
-func newProbeWriter() *probeWriter {
-	return &probeWriter{header: make(http.Header, 4), status: http.StatusOK}
-}
-
-func (w *probeWriter) Header() http.Header { return w.header }
-
-func (w *probeWriter) WriteHeader(status int) { w.status = status }
-
-func (w *probeWriter) Write(b []byte) (int, error) { return len(b), nil }
-
-func (w *probeWriter) reset() {
-	clear(w.header)
-	w.status = http.StatusOK
-}

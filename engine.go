@@ -43,10 +43,11 @@ func DefaultConfig() Config {
 type Engine struct {
 	RouterGroup
 	router             *http.ServeMux
+	rootFallback       *fallbackAdapter
+	fallbackMu         sync.Mutex   // serializes fallback pattern registration
 	mu                 sync.RWMutex // guards mutable config: chains, overrides, validator
 	pool               sync.Pool
 	writerPool         sync.Pool
-	probePool          sync.Pool
 	server             *http.Server
 	shutdownTimeout    time.Duration
 	maxRequestBody     int64
@@ -88,8 +89,9 @@ func New(addr string, config ...Config) *Engine {
 
 	e.pool.New = func() any { return &Ctx{store: make(map[string]any, 8)} }
 	e.writerPool.New = func() any { return &trackedWriter{} }
-	e.probePool.New = func() any { return newProbeWriter() }
 	e.RouterGroup = RouterGroup{prefix: "", engine: e, middleware: nil}
+	e.rootFallback = &fallbackAdapter{engine: e, root: true}
+	e.router.Handle("/", e.rootFallback)
 	e.rebuildNoRouteChains()
 
 	e.server = &http.Server{
@@ -107,10 +109,9 @@ func New(addr string, config ...Config) *Engine {
 
 // ServeHTTP implements http.Handler using net/http.ServeMux.
 //
-// A matched request uses one mux lookup: the returned pattern is applied to
-// the request and its handler invoked directly. Only unmatched requests pay
-// for a probe of ServeMux's synthetic handler to distinguish 404, 405 and
-// path-cleaning redirects without running user code.
+// ServeMux owns routing, method dispatch, 404/405 selection, path cleaning and
+// subtree redirects. Zen registers real handlers for the fallback cases, so
+// this entrypoint only applies the body limit and delegates.
 func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if e.maxRequestBody > 0 && r.ContentLength > e.maxRequestBody {
 		e.serveError(w, r, &HTTPError{
@@ -125,56 +126,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, e.maxRequestBody)
 	}
 
-	h, pattern := e.router.Handler(r)
-	if pattern != "" {
-		applyPattern(r, pattern)
-		h.ServeHTTP(w, r)
-		return
-	}
-
-	probe := e.probePool.Get().(*probeWriter)
-	probe.reset()
-	h.ServeHTTP(probe, r)
-	status, allow := probe.status, probe.header.Get("Allow")
-	probe.reset()
-	e.probePool.Put(probe)
-
-	switch status {
-	case http.StatusMethodNotAllowed:
-		w.Header().Set("Allow", allow)
-		e.mu.RLock()
-		chain := e.noMethodChain
-		e.mu.RUnlock()
-		e.serveWithCtx(w, r, chain)
-		return
-	case http.StatusMovedPermanently, http.StatusTemporaryRedirect:
-		// ServeMux's own path-cleaning redirect for a leaf route.
-		h.ServeHTTP(w, r)
-		return
-	}
-
-	// ServeMux only redirects one way for subtree patterns; check the toggled
-	// path to keep zen's bidirectional trailing-slash behavior.
-	if alt := toggleTrailingSlash(r.URL.Path); alt != "" {
-		altReq := new(http.Request)
-		*altReq = *r
-		urlCopy := *r.URL
-		urlCopy.Path = alt
-		urlCopy.RawPath = ""
-		altReq.URL = &urlCopy
-		if _, altPattern := e.router.Handler(altReq); altPattern != "" {
-			e.mu.RLock()
-			chain := e.tsrChain
-			e.mu.RUnlock()
-			e.serveWithCtx(w, r, chain)
-			return
-		}
-	}
-
-	e.mu.RLock()
-	chain := e.noRouteChain
-	e.mu.RUnlock()
-	e.serveWithCtx(w, r, chain)
+	e.router.ServeHTTP(w, r)
 }
 
 // serveWithCtx runs a zen chain for a request, owning the pooled Ctx and
