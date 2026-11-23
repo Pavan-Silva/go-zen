@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Pavan-Silva/go-zen"
+	"github.com/Pavan-Silva/go-zen/v2"
 )
 
 // Minimum body threshold length (1 KB) below which compression is skipped.
@@ -53,18 +53,16 @@ func CompressWithLevel(level int) zen.HandlerFunc {
 		},
 	}
 
-	return func(c *zen.Ctx) {
+	return func(c *zen.Ctx) error {
 		// Validate client capabilities (all Accept-Encoding values, q-values
 		// and the "*" wildcard respected).
 		if !acceptsGzip(c.Request.Header) {
-			c.Next()
-			return
+			return c.Next()
 		}
 
 		// Skip if another middleware already compressed the response
 		if _, exists := c.Response.Header()["Content-Encoding"]; exists {
-			c.Next()
-			return
+			return c.Next()
 		}
 
 		cw := writerStructPool.Get().(*compressResponseWriter)
@@ -82,6 +80,7 @@ func CompressWithLevel(level int) zen.HandlerFunc {
 		// Teardown runs in a defer so it also fires when a downstream handler
 		// panics (e.g. to the Recover middleware).
 		var panicked any
+		var handlerErr error
 		func() {
 			defer func() {
 				panicked = recover()
@@ -106,12 +105,13 @@ func CompressWithLevel(level int) zen.HandlerFunc {
 				cw.gz = nil
 				writerStructPool.Put(cw)
 			}()
-			c.Next()
+			handlerErr = c.Next()
 		}()
 
 		if panicked != nil {
 			panic(panicked)
 		}
+		return handlerErr
 	}
 }
 

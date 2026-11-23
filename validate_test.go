@@ -168,15 +168,16 @@ func TestEnableAutoValidation(t *testing.T) {
 	e := New(":0")
 	e.EnableAutoValidation()
 
-	e.POST("/test", func(c *Ctx) {
+	e.POST("/test", func(c *Ctx) error {
 		var v struct {
 			Name string `validate:"required"`
 		}
 		if err := c.BindJSON(&v); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	body := strings.NewReader(`{"name":""}`)

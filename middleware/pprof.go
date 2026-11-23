@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"net/http/pprof"
 
-	"github.com/Pavan-Silva/go-zen"
+	"github.com/Pavan-Silva/go-zen/v2"
 )
 
 // PprofConfig holds configuration options for mounting profiling endpoints.
@@ -64,7 +64,8 @@ func RegisterPprofWithConfig(r *zen.Engine, config PprofConfig) {
 // wrapHandler converts a standard http.Handler (including http.HandlerFunc)
 // into a native zen.HandlerFunc
 func wrapHandler(h http.Handler) zen.HandlerFunc {
-	return func(c *zen.Ctx) {
+	return func(c *zen.Ctx) error {
 		h.ServeHTTP(c.Response, c.Request)
+		return nil
 	}
 }

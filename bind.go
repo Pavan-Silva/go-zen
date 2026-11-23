@@ -53,12 +53,13 @@ func (c *Ctx) BindPathValues(dest any) error {
 }
 
 func bindPathValues(c *Ctx, dest any) error {
-	if len(c.ps) == 0 {
+	values := c.Params()
+	if len(values) == 0 {
 		return nil
 	}
-	params := make(map[string][]string, len(c.ps))
-	for _, p := range c.ps {
-		params[p.Key] = []string{p.Value}
+	params := make(map[string][]string, len(values))
+	for key, value := range values {
+		params[key] = []string{value}
 	}
 	return bindData(dest, params, "param", nil)
 }

@@ -15,15 +15,16 @@ func TestFormFile_SingleFile(t *testing.T) {
 	r := New(":0")
 	var capturedHeader *multipart.FileHeader
 	var capturedContent []byte
-	r.POST("/upload", func(c *Ctx) {
+	r.POST("/upload", func(c *Ctx) error {
 		h, content, err := c.ReadFile("file")
 		if err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		capturedHeader = h
 		capturedContent = content
 		c.String(200, "ok")
+		return nil
 	})
 
 	body := &bytes.Buffer{}
@@ -50,13 +51,14 @@ func TestFormFile_SingleFile(t *testing.T) {
 
 func TestFormFile_MissingField(t *testing.T) {
 	r := New(":0")
-	r.POST("/upload", func(c *Ctx) {
+	r.POST("/upload", func(c *Ctx) error {
 		_, _, err := c.FormFile("nonexistent")
 		if err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	body := &bytes.Buffer{}
@@ -76,23 +78,24 @@ func TestFormFile_MissingField(t *testing.T) {
 func TestFormFiles_MultipleFiles(t *testing.T) {
 	r := New(":0")
 	var capturedContent [][]byte
-	r.POST("/uploads", func(c *Ctx) {
+	r.POST("/uploads", func(c *Ctx) error {
 		headers, err := c.FormFiles("files")
 		if err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		for _, h := range headers {
 			file, err := h.Open()
 			if err != nil {
 				c.Error(500, err.Error())
-				return
+				return nil
 			}
 			content, _ := io.ReadAll(file)
 			_ = file.Close()
 			capturedContent = append(capturedContent, content)
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	body := &bytes.Buffer{}
@@ -121,13 +124,14 @@ func TestFormFiles_MultipleFiles(t *testing.T) {
 
 func TestFormFiles_NoFiles(t *testing.T) {
 	r := New(":0")
-	r.POST("/uploads", func(c *Ctx) {
+	r.POST("/uploads", func(c *Ctx) error {
 		_, err := c.FormFiles("files")
 		if err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	body := &bytes.Buffer{}
@@ -146,8 +150,9 @@ func TestFormFiles_NoFiles(t *testing.T) {
 
 func TestContext_HTML(t *testing.T) {
 	r := New(":0")
-	r.GET("/html", func(c *Ctx) {
+	r.GET("/html", func(c *Ctx) error {
 		c.HTML(200, "<h1>Hello</h1>")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/html", nil)
@@ -167,8 +172,9 @@ func TestContext_HTML(t *testing.T) {
 
 func TestContext_String(t *testing.T) {
 	r := New(":0")
-	r.GET("/text", func(c *Ctx) {
+	r.GET("/text", func(c *Ctx) error {
 		c.String(200, "hello world")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/text", nil)
@@ -185,8 +191,9 @@ func TestContext_String(t *testing.T) {
 
 func TestContext_Status(t *testing.T) {
 	r := New(":0")
-	r.DELETE("/item", func(c *Ctx) {
+	r.DELETE("/item", func(c *Ctx) error {
 		c.Status(204)
+		return nil
 	})
 
 	req := httptest.NewRequest("DELETE", "/item", nil)
@@ -203,8 +210,9 @@ func TestContext_Status(t *testing.T) {
 
 func TestContext_Redirect(t *testing.T) {
 	r := New(":0")
-	r.GET("/old", func(c *Ctx) {
+	r.GET("/old", func(c *Ctx) error {
 		c.Redirect(301, "/new")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/old", nil)
@@ -221,8 +229,9 @@ func TestContext_Redirect(t *testing.T) {
 
 func TestContext_Blob(t *testing.T) {
 	r := New(":0")
-	r.GET("/blob", func(c *Ctx) {
+	r.GET("/blob", func(c *Ctx) error {
 		c.Blob(200, "text/csv", []byte("id,name\n1,John"))
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/blob", nil)
@@ -242,9 +251,10 @@ func TestContext_Blob(t *testing.T) {
 
 func TestContext_Stream(t *testing.T) {
 	r := New(":0")
-	r.GET("/stream", func(c *Ctx) {
+	r.GET("/stream", func(c *Ctx) error {
 		reader := bytes.NewReader([]byte("streamed data"))
 		_ = c.Stream(200, "text/plain", reader)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/stream", nil)
@@ -299,8 +309,12 @@ func TestStatic_NotFound(t *testing.T) {
 
 func TestJSONPretty(t *testing.T) {
 	r := New(":0")
-	r.GET("/pretty", func(c *Ctx) {
-		c.JSONPretty(200, map[string]any{"name": "zen", "version": 1})
+	r.GET("/pretty", func(c *Ctx) error {
+		payload := struct {
+			Name    string `json:"name"`
+			Version int    `json:"version"`
+		}{Name: "zen", Version: 1}
+		return c.JSONPretty(200, payload)
 	})
 
 	req := httptest.NewRequest("GET", "/pretty", nil)
@@ -313,7 +327,7 @@ func TestJSONPretty(t *testing.T) {
 	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
 		t.Fatalf("Content-Type = %q", ct)
 	}
-	expected := "{\n  \"name\": \"zen\",\n  \"version\": 1\n}\n"
+	expected := "{\n  \"name\": \"zen\",\n  \"version\": 1\n}"
 	if w.Body.String() != expected {
 		t.Fatalf("body = %q, want %q", w.Body.String(), expected)
 	}
@@ -322,9 +336,10 @@ func TestJSONPretty(t *testing.T) {
 func TestIsAjax(t *testing.T) {
 	r := New(":0")
 	var isAjax bool
-	r.GET("/check", func(c *Ctx) {
+	r.GET("/check", func(c *Ctx) error {
 		isAjax = c.IsAjax()
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/check", nil)
@@ -340,9 +355,10 @@ func TestIsAjax(t *testing.T) {
 func TestIsAjax_False(t *testing.T) {
 	r := New(":0")
 	var isAjax bool
-	r.GET("/check", func(c *Ctx) {
+	r.GET("/check", func(c *Ctx) error {
 		isAjax = c.IsAjax()
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/check", nil)
@@ -357,9 +373,10 @@ func TestIsAjax_False(t *testing.T) {
 func TestContentType(t *testing.T) {
 	r := New(":0")
 	var ct string
-	r.POST("/check", func(c *Ctx) {
+	r.POST("/check", func(c *Ctx) error {
 		ct = c.ContentType()
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("POST", "/check", nil)
@@ -375,9 +392,10 @@ func TestContentType(t *testing.T) {
 func TestContentType_Empty(t *testing.T) {
 	r := New(":0")
 	var ct string
-	r.GET("/check", func(c *Ctx) {
+	r.GET("/check", func(c *Ctx) error {
 		ct = c.ContentType()
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/check", nil)
@@ -391,8 +409,9 @@ func TestContentType_Empty(t *testing.T) {
 
 func TestContext_Error(t *testing.T) {
 	r := New(":0")
-	r.GET("/err", func(c *Ctx) {
+	r.GET("/err", func(c *Ctx) error {
 		c.Error(400, "bad request")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/err", nil)
@@ -413,8 +432,9 @@ func TestContext_File(t *testing.T) {
 	_ = os.WriteFile(path, []byte("file content"), 0644)
 
 	r := New(":0")
-	r.GET("/file", func(c *Ctx) {
+	r.GET("/file", func(c *Ctx) error {
 		c.File(path)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/file", nil)
@@ -435,8 +455,9 @@ func TestContext_Attachment(t *testing.T) {
 	_ = os.WriteFile(path, []byte("file content"), 0644)
 
 	r := New(":0")
-	r.GET("/attach", func(c *Ctx) {
+	r.GET("/attach", func(c *Ctx) error {
 		c.Attachment(path, "custom-name.txt")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/attach", nil)
@@ -457,8 +478,9 @@ func TestContext_Attachment_DefaultName(t *testing.T) {
 	_ = os.WriteFile(path, []byte("file content"), 0644)
 
 	r := New(":0")
-	r.GET("/attach", func(c *Ctx) {
+	r.GET("/attach", func(c *Ctx) error {
 		c.Attachment(path, "")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/attach", nil)
@@ -479,8 +501,9 @@ func TestContext_Inline(t *testing.T) {
 	_ = os.WriteFile(path, []byte("png data"), 0644)
 
 	r := New(":0")
-	r.GET("/inline", func(c *Ctx) {
+	r.GET("/inline", func(c *Ctx) error {
 		c.Inline(path)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/inline", nil)
@@ -497,13 +520,14 @@ func TestContext_Inline(t *testing.T) {
 
 func TestContext_Body(t *testing.T) {
 	r := New(":0")
-	r.POST("/body", func(c *Ctx) {
+	r.POST("/body", func(c *Ctx) error {
 		data, err := c.Body()
 		if err != nil {
 			c.Error(500, err.Error())
-			return
+			return nil
 		}
 		c.String(200, string(data))
+		return nil
 	})
 
 	req := httptest.NewRequest("POST", "/body", bytes.NewReader([]byte("raw body")))
@@ -521,9 +545,10 @@ func TestContext_Body(t *testing.T) {
 func TestQueryParam(t *testing.T) {
 	r := New(":0")
 	var captured string
-	r.GET("/search", func(c *Ctx) {
+	r.GET("/search", func(c *Ctx) error {
 		captured = c.QueryParam("q")
 		c.String(200, captured)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/search?q=golang&limit=10", nil)
@@ -538,9 +563,10 @@ func TestQueryParam(t *testing.T) {
 func TestQueryParam_Missing(t *testing.T) {
 	r := New(":0")
 	var captured string
-	r.GET("/search", func(c *Ctx) {
+	r.GET("/search", func(c *Ctx) error {
 		captured = c.QueryParam("missing")
 		c.String(200, captured)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/search", nil)
@@ -555,9 +581,10 @@ func TestQueryParam_Missing(t *testing.T) {
 func TestQueryParam_FirstValue(t *testing.T) {
 	r := New(":0")
 	var captured string
-	r.GET("/multi", func(c *Ctx) {
+	r.GET("/multi", func(c *Ctx) error {
 		captured = c.QueryParam("item")
 		c.String(200, captured)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/multi?item=first&item=second", nil)
@@ -572,9 +599,10 @@ func TestQueryParam_FirstValue(t *testing.T) {
 func TestParam(t *testing.T) {
 	r := New(":0")
 	var captured string
-	r.GET("/users/{id}", func(c *Ctx) {
+	r.GET("/users/{id}", func(c *Ctx) error {
 		captured = c.Param("id")
 		c.String(200, captured)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/users/42", nil)
@@ -589,9 +617,10 @@ func TestParam(t *testing.T) {
 func TestParam_Missing(t *testing.T) {
 	r := New(":0")
 	var captured string
-	r.GET("/test", func(c *Ctx) {
+	r.GET("/test", func(c *Ctx) error {
 		captured = c.Param("id")
 		c.String(200, captured)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/test", nil)

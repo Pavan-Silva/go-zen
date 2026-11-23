@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Pavan-Silva/go-zen"
+	"github.com/Pavan-Silva/go-zen/v2"
 )
 
 // Pre-allocated ANSI color codes as byte arrays
@@ -41,7 +41,7 @@ var logBufPool = sync.Pool{
 // still logged (the recovery middleware further up the chain then produces
 // the error response), and the wrapped ResponseWriter is always restored and
 // returned to its pool.
-func Logger(c *zen.Ctx) {
+func Logger(c *zen.Ctx) error {
 	start := time.Now()
 
 	rw := rwPool.Get().(*responseWriter)
@@ -95,7 +95,7 @@ func Logger(c *zen.Ctx) {
 		rwPool.Put(rw)
 	}()
 
-	c.Next()
+	return c.Next()
 }
 
 // responseWriter wraps http.ResponseWriter to capture status codes and body sizes.

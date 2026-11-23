@@ -17,12 +17,13 @@ type testXMLUser struct {
 func TestBindXML_Valid(t *testing.T) {
 	r := New(":0")
 	var captured testXMLUser
-	r.POST("/user", func(c *Ctx) {
+	r.POST("/user", func(c *Ctx) error {
 		if err := c.BindXML(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.XML(200, captured)
+		return nil
 	})
 
 	body := strings.NewReader(`<user><name>John</name><email>john@example.com</email><age>30</age></user>`)
@@ -41,12 +42,13 @@ func TestBindXML_Valid(t *testing.T) {
 func TestBindXML_Malformed(t *testing.T) {
 	r := New(":0")
 	var captured testXMLUser
-	r.POST("/user", func(c *Ctx) {
+	r.POST("/user", func(c *Ctx) error {
 		if err := c.BindXML(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	body := strings.NewReader(`<user><name>John</name`)
@@ -62,12 +64,13 @@ func TestBindXML_Malformed(t *testing.T) {
 func TestBindXML_TrailingData(t *testing.T) {
 	r := New(":0")
 	var captured testXMLUser
-	r.POST("/user", func(c *Ctx) {
+	r.POST("/user", func(c *Ctx) error {
 		if err := c.BindXML(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	body := strings.NewReader(`<user><name>John</name></user><user><name>Jane</name></user>`)
@@ -87,12 +90,13 @@ func TestBindXML_NonStruct(t *testing.T) {
 		Value string `xml:"value"`
 	}
 	var captured container
-	r.POST("/xml", func(c *Ctx) {
+	r.POST("/xml", func(c *Ctx) error {
 		if err := c.BindXML(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.XML(200, captured)
+		return nil
 	})
 
 	body := strings.NewReader(`<container><value>hello</value></container>`)
@@ -110,8 +114,9 @@ func TestBindXML_NonStruct(t *testing.T) {
 
 func TestXML_Response(t *testing.T) {
 	r := New(":0")
-	r.GET("/xml", func(c *Ctx) {
+	r.GET("/xml", func(c *Ctx) error {
 		c.XML(200, testXMLUser{Name: "John", Email: "john@example.com", Age: 30})
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/xml", nil)
@@ -131,8 +136,9 @@ func TestXML_Response(t *testing.T) {
 
 func TestXML_EncodeError(t *testing.T) {
 	r := New(":0")
-	r.GET("/bad", func(c *Ctx) {
+	r.GET("/bad", func(c *Ctx) error {
 		c.XML(200, make(chan int))
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/bad", nil)
@@ -148,9 +154,10 @@ func TestXML_EncodeError(t *testing.T) {
 func BenchmarkBindXML(b *testing.B) {
 	r := New(":0")
 	var captured testXMLUser
-	r.POST("/user", func(c *Ctx) {
+	r.POST("/user", func(c *Ctx) error {
 		_ = c.BindXML(&captured)
 		c.String(200, "ok")
+		return nil
 	})
 
 	body := strings.NewReader(`<user><name>John</name><email>john@example.com</email><age>30</age></user>`)
@@ -166,8 +173,9 @@ func BenchmarkBindXML(b *testing.B) {
 
 func BenchmarkXML(b *testing.B) {
 	r := New(":0")
-	r.GET("/xml", func(c *Ctx) {
+	r.GET("/xml", func(c *Ctx) error {
 		c.XML(200, testXMLUser{Name: "John", Email: "john@example.com", Age: 30})
+		return nil
 	})
 
 	b.ReportAllocs()

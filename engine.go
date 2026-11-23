@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Pavan-Silva/go-zen/internal/log"
-	"github.com/Pavan-Silva/go-zen/internal/system"
+	"github.com/Pavan-Silva/go-zen/v2/internal/log"
+	"github.com/Pavan-Silva/go-zen/v2/internal/system"
 	"github.com/go-playground/validator/v10"
 )
 
@@ -37,11 +37,15 @@ func DefaultConfig() Config {
 }
 
 // Engine is the top-level application container. It embeds a root RouterGroup
-// and owns the radix tree router and the http.Server.
+// and owns an http.ServeMux and the http.Server.
 type Engine struct {
 	RouterGroup
-	router             *radixRouter
+	router             *http.ServeMux
+	mirror             *http.ServeMux
+	mirrorPaths        map[string]struct{}
 	pool               sync.Pool
+	writerPool         sync.Pool
+	probePool          sync.Pool
 	server             *http.Server
 	shutdownTimeout    time.Duration
 	validator          Validator
@@ -66,7 +70,9 @@ func New(addr string, config ...Config) *Engine {
 	}
 
 	e := &Engine{
-		router:             newRadixRouter(),
+		router:             http.NewServeMux(),
+		mirror:             http.NewServeMux(),
+		mirrorPaths:        make(map[string]struct{}),
 		shutdownTimeout:    cfg.ShutdownTimeout,
 		JSONSerializer:     jsonSerializer{},
 		XMLSerializer:      xmlSerializer{},
@@ -79,12 +85,9 @@ func New(addr string, config ...Config) *Engine {
 		e.shutdownTimeout = 5 * time.Second
 	}
 
-	e.pool.New = func() any {
-		return &Ctx{
-			ps:           make(params, 0, 8),
-			skippedNodes: make([]skippedNode, 0, 16),
-		}
-	}
+	e.pool.New = func() any { return &Ctx{store: make(map[string]any, 8)} }
+	e.writerPool.New = func() any { return &trackedWriter{} }
+	e.probePool.New = func() any { return newProbeWriter() }
 	e.RouterGroup = RouterGroup{prefix: "", engine: e, middleware: nil}
 	e.rebuildNoRouteChains()
 
@@ -101,7 +104,7 @@ func New(addr string, config ...Config) *Engine {
 	return e
 }
 
-// ServeHTTP implements the http.Handler interface using the radix tree router.
+// ServeHTTP implements http.Handler using net/http.ServeMux.
 func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	v := e.pool.Get()
 	c, ok := v.(*Ctx)
@@ -109,27 +112,64 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	c.reset(w, r, e)
 
-	path := r.URL.Path
-	if r.URL.RawPath != "" {
-		path = r.URL.RawPath
+	tw := e.writerPool.Get().(*trackedWriter)
+	tw.reset(w)
+	probe := e.probePool.Get().(*probeWriter)
+
+	var handlerErr error
+	state := &requestState{c: c, err: &handlerErr}
+	req := r.WithContext(context.WithValue(r.Context(), requestStateKey{}, state))
+	req = req.WithContext(context.WithValue(req.Context(), zenCtxKey{}, c))
+
+	kind, allow := e.classify(req, probe)
+	switch kind {
+	case routeKindNoRoute:
+		c.reset(tw, req, e)
+		handlerErr = e.noRouteChain(c)
+	case routeKindNoMethod:
+		c.reset(tw, req, e)
+		tw.Header().Set("Allow", allow)
+		handlerErr = e.noMethodChain(c)
+	case routeKindTSR:
+		c.reset(tw, req, e)
+		handlerErr = e.tsrChain(c)
+	default:
+		e.router.ServeHTTP(tw, req)
 	}
 
-	result := e.router.find(r.Method, path, &c.ps, &c.skippedNodes)
-
-	if len(result.handlers) > 0 {
-		result.handlers[0](c)
-	} else if result.tsr {
-		e.tsrChain(c)
-	} else if result.allowedMethod != "" {
-		c.Response.Header().Set("Allow", result.allowedMethod)
-		e.noMethodChain(c)
-	} else {
-		e.noRouteChain(c)
+	if handlerErr != nil {
+		e.handleError(tw, req, handlerErr)
 	}
 
+	c.reset(nil, nil, nil)
 	e.pool.Put(c)
+	probe.reset()
+	e.probePool.Put(probe)
+	tw.reset(nil)
+	e.writerPool.Put(tw)
+}
+
+// handleError writes a single consistent error response for errors returned by
+// handlers. Responses already committed are not overwritten.
+func (e *Engine) handleError(w *trackedWriter, r *http.Request, err error) {
+	if w.committed {
+		log.Error("HTTP handler error after response started: method=%s path=%s error=%v", r.Method, r.URL.Path, err)
+		return
+	}
+
+	httpErr := NewHTTPError(err)
+	if httpErr.Status < 400 {
+		httpErr.Status = http.StatusInternalServerError
+	}
+	if httpErr.Status >= 500 && httpErr.Status < 600 {
+		log.Error("HTTP handler error: method=%s path=%s error=%v", r.Method, r.URL.Path, err)
+		httpErr.Message = http.StatusText(http.StatusInternalServerError)
+	}
+	c := &Ctx{Response: w, Request: r, engine: e}
+	if err := c.JSON(httpErr.Status, httpErr); err != nil {
+		log.Error("HTTP error response failed: method=%s path=%s error=%v", r.Method, r.URL.Path, err)
+	}
 }
 
 // NoRoute registers handlers that run when no route matches the request.
@@ -160,22 +200,26 @@ func (e *Engine) NoMethod(handlers ...HandlerFunc) {
 func (e *Engine) rebuildNoRouteChains() {
 	base := e.RouterGroup.middleware
 
-	default404 := func(c *Ctx) {
+	default404 := func(c *Ctx) error {
 		c.Response.WriteHeader(http.StatusNotFound)
 		_, _ = c.Response.Write([]byte("404 page not found\n"))
+		return nil
 	}
-	default405 := func(c *Ctx) {
+	default405 := func(c *Ctx) error {
 		c.Response.WriteHeader(http.StatusMethodNotAllowed)
 		_, _ = c.Response.Write([]byte("405 method not allowed\n"))
+		return nil
 	}
-	defaultTSR := func(c *Ctx) {
+	defaultTSR := func(c *Ctx) error {
 		path := c.Request.URL.Path
-		if path[len(path)-1] == '/' {
+		if len(path) == 0 {
+			path = "/"
+		} else if path[len(path)-1] == '/' {
 			path = path[:len(path)-1]
 		} else {
 			path = path + "/"
 		}
-		http.Redirect(c.Response, c.Request, path, http.StatusMovedPermanently)
+		return c.Redirect(http.StatusMovedPermanently, path)
 	}
 
 	e.noRouteChain = compileChainWithFallback(base, e.noRoute, default404)

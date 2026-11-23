@@ -25,12 +25,10 @@ func (g *RouterGroup) Use(middleware ...HandlerFunc) {
 
 // Group creates a child group with an additional path prefix and optional middleware.
 // The child group inherits all parent middleware and appends the new middleware after it.
-// Uses a single upfront allocation to prevent double-allocation slice resizes.
 func (g *RouterGroup) Group(prefix string, middleware ...HandlerFunc) *RouterGroup {
-	totalLen := len(g.middleware) + len(middleware)
-	combined := make([]HandlerFunc, totalLen)
-	copy(combined, g.middleware)
-	copy(combined[len(g.middleware):], middleware)
+	combined := make([]HandlerFunc, 0, len(g.middleware)+len(middleware))
+	combined = append(combined, g.middleware...)
+	combined = append(combined, middleware...)
 
 	return &RouterGroup{
 		prefix:     g.prefix + ensureLeadingSlash(prefix),
@@ -39,18 +37,18 @@ func (g *RouterGroup) Group(prefix string, middleware ...HandlerFunc) *RouterGro
 	}
 }
 
-// HandleRaw registers a raw http.Handler on the router using the zen handler chain.
-// The pattern uses Go 1.22+ ServeMux syntax ({param}, {path...}) which is
-// automatically converted to the router's native syntax (:param, *path).
-// The group prefix is prepended to the path automatically.
+// HandleRaw registers a raw http.Handler on the router using ServeMux syntax
+// ("METHOD /path", {param}, {path...}). Legacy :param and *path segments are
+// normalized as well. The group prefix is prepended to the path automatically.
 //
 // The raw handler can recover the current Ctx from the request with
 // FromRequest (and must not retain it beyond the request lifetime).
 func (g *RouterGroup) HandleRaw(pattern string, handler http.Handler) {
-	method, path := convertServeMuxPattern(pattern)
-	g.registerRoute(method, g.prefix+path, []HandlerFunc{func(c *Ctx) {
+	method, path := splitPattern(pattern)
+	g.registerRoute(method, g.prefix+path, []HandlerFunc{func(c *Ctx) error {
 		req := c.Request.WithContext(context.WithValue(c.Request.Context(), zenCtxKey{}, c))
 		handler.ServeHTTP(c.Response, req)
+		return nil
 	}})
 }
 
@@ -102,43 +100,86 @@ func (g *RouterGroup) registerRoute(method, fullPath string, handlers []HandlerF
 		panic("zen: route registered with zero handlers")
 	}
 
-	// The last function is always the final business logic handler
 	handler := handlers[len(handlers)-1]
 	routeMiddleware := handlers[:len(handlers)-1]
 
-	// Build the full array of handlers for this route at startup
-	totalLen := len(g.middleware) + len(routeMiddleware) + 1
-	chain := make([]HandlerFunc, totalLen)
-	copy(chain, g.middleware)
-	copy(chain[len(g.middleware):], routeMiddleware)
-	chain[totalLen-1] = handler
+	chain := make([]HandlerFunc, 0, len(g.middleware)+len(routeMiddleware)+1)
+	chain = append(chain, g.middleware...)
+	chain = append(chain, routeMiddleware...)
+	chain = append(chain, handler)
 
-	g.engine.router.add(method, convertPath(fullPath), []HandlerFunc{compileChain(chain)})
+	path := normalizeRoutePath(fullPath)
+	if _, exists := g.engine.mirrorPaths[path]; !exists {
+		g.engine.mirror.Handle(path, http.NotFoundHandler())
+		g.engine.mirrorPaths[path] = struct{}{}
+	}
+
+	pattern := method + " " + path
+	g.engine.router.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		state, _ := r.Context().Value(requestStateKey{}).(*requestState)
+		if state == nil || state.c == nil {
+			c := &Ctx{}
+			c.reset(w, r, g.engine)
+			_ = compileChain(chain)(c)
+			return
+		}
+		c := state.c
+		c.reset(w, r, g.engine)
+		*state.err = compileChain(chain)(c)
+	}))
 }
 
 // compileChain builds a nested closure chain where each middleware forwards to
-// the next via the Ctx.next field. The final element runs last.
+// the next via Ctx.Next. Errors from any layer propagate to Engine.ServeHTTP.
 func compileChain(chain []HandlerFunc) HandlerFunc {
-	var finalHandler = chain[len(chain)-1]
-
-	// Compile the chain backwards into a nested closure chain
+	finalHandler := chain[len(chain)-1]
 	for i := len(chain) - 2; i >= 0; i-- {
 		nextHandler := finalHandler
 		currentMiddleware := chain[i]
-
-		finalHandler = func(c *Ctx) {
+		finalHandler = func(c *Ctx) error {
 			c.next = nextHandler
-			currentMiddleware(c)
+			return currentMiddleware(c)
 		}
 	}
-
 	return finalHandler
+}
+
+// splitPattern splits "METHOD /path" on the first space or tab.
+func splitPattern(pattern string) (method, path string) {
+	if idx := strings.IndexAny(pattern, " \t"); idx >= 0 {
+		return pattern[:idx], strings.TrimLeft(pattern[idx+1:], " \t")
+	}
+	return "", pattern
+}
+
+// normalizeRoutePath converts legacy :name and *name wildcards to ServeMux
+// wildcards and ensures a leading slash.
+func normalizeRoutePath(path string) string {
+	if path == "" {
+		return "/"
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	parts := strings.Split(path, "/")
+	for i, part := range parts {
+		switch {
+		case strings.HasPrefix(part, ":"):
+			if name := part[1:]; name != "" {
+				parts[i] = "{" + name + "}"
+			}
+		case strings.HasPrefix(part, "*"):
+			if name := part[1:]; name != "" {
+				parts[i] = "{" + name + "...}"
+			}
+		}
+	}
+	return strings.Join(parts, "/")
 }
 
 // ensureLeadingSlash adds a leading slash (if absent) and strips trailing
 // slashes. An empty or "/" argument returns "" so the group keeps the
-// parent prefix unchanged; appending "/" instead would produce double-slash
-// route paths.
+// parent prefix unchanged.
 func ensureLeadingSlash(prefix string) string {
 	prefix = strings.Trim(prefix, "/")
 	if prefix == "" {

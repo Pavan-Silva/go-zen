@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pavan-Silva/go-zen/rbac"
+	"github.com/Pavan-Silva/go-zen/v2/rbac"
 )
 
 func TestRouter_New(t *testing.T) {
@@ -78,9 +78,10 @@ func TestRouter_DefaultConfig(t *testing.T) {
 func TestRouter_ServeHTTP_NoMiddleware(t *testing.T) {
 	r := New(":0")
 	var called bool
-	r.GET("/test", func(c *Ctx) {
+	r.GET("/test", func(c *Ctx) error {
 		called = true
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -101,13 +102,15 @@ func TestRouter_ServeHTTP_NoMiddleware(t *testing.T) {
 func TestRouter_ServeHTTP_WithMiddleware(t *testing.T) {
 	r := New(":0")
 	var mwCalled, handlerCalled bool
-	r.Use(func(c *Ctx) {
+	r.Use(func(c *Ctx) error {
 		mwCalled = true
 		c.Next()
+		return nil
 	})
-	r.GET("/test", func(c *Ctx) {
+	r.GET("/test", func(c *Ctx) error {
 		handlerCalled = true
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -125,12 +128,14 @@ func TestRouter_ServeHTTP_WithMiddleware(t *testing.T) {
 func TestRouter_Middleware_ShortCircuit(t *testing.T) {
 	r := New(":0")
 	var handlerCalled bool
-	r.Use(func(c *Ctx) {
+	r.Use(func(c *Ctx) error {
 		c.Error(401, "unauthorized")
+		return nil
 	})
-	r.GET("/test", func(c *Ctx) {
+	r.GET("/test", func(c *Ctx) error {
 		handlerCalled = true
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -148,19 +153,22 @@ func TestRouter_Middleware_ShortCircuit(t *testing.T) {
 func TestRouter_Middleware_Order(t *testing.T) {
 	r := New(":0")
 	var order []string
-	r.Use(func(c *Ctx) {
+	r.Use(func(c *Ctx) error {
 		order = append(order, "1-before")
 		c.Next()
 		order = append(order, "1-after")
+		return nil
 	})
-	r.Use(func(c *Ctx) {
+	r.Use(func(c *Ctx) error {
 		order = append(order, "2-before")
 		c.Next()
 		order = append(order, "2-after")
+		return nil
 	})
-	r.GET("/test", func(c *Ctx) {
+	r.GET("/test", func(c *Ctx) error {
 		order = append(order, "handler")
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -260,9 +268,10 @@ func TestRouter_Static(t *testing.T) {
 func TestRouter_PathParams(t *testing.T) {
 	r := New(":0")
 	var captured string
-	r.GET("/users/{id}", func(c *Ctx) {
+	r.GET("/users/{id}", func(c *Ctx) error {
 		captured = c.Param("id")
 		c.String(200, captured)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/users/42", nil)
@@ -277,9 +286,10 @@ func TestRouter_PathParams(t *testing.T) {
 func TestRouter_QueryParams(t *testing.T) {
 	r := New(":0")
 	var captured string
-	r.GET("/search", func(c *Ctx) {
+	r.GET("/search", func(c *Ctx) error {
 		captured = c.QueryParam("q")
 		c.String(200, captured)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/search?q=golang&page=2", nil)
@@ -293,8 +303,9 @@ func TestRouter_QueryParams(t *testing.T) {
 
 func TestRouter_NotFound(t *testing.T) {
 	r := New(":0")
-	r.GET("/exists", func(c *Ctx) {
+	r.GET("/exists", func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/notfound", nil)
@@ -308,8 +319,9 @@ func TestRouter_NotFound(t *testing.T) {
 
 func TestRouter_MethodNotAllowed(t *testing.T) {
 	r := New(":0")
-	r.GET("/only-get", func(c *Ctx) {
+	r.GET("/only-get", func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("POST", "/only-get", nil)
@@ -324,12 +336,14 @@ func TestRouter_MethodNotAllowed(t *testing.T) {
 // Root middleware must run for unmatched routes (404).
 func TestRouter_NotFoundThroughMiddleware(t *testing.T) {
 	r := New(":0")
-	r.Use(func(c *Ctx) {
+	r.Use(func(c *Ctx) error {
 		c.Response.Header().Set("X-Middleware", "ran")
 		c.Next()
+		return nil
 	})
-	r.GET("/exists", func(c *Ctx) {
+	r.GET("/exists", func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/notfound", nil)
@@ -347,12 +361,14 @@ func TestRouter_NotFoundThroughMiddleware(t *testing.T) {
 // Root middleware must run for 405 responses and the Allow header must survive.
 func TestRouter_MethodNotAllowedThroughMiddleware(t *testing.T) {
 	r := New(":0")
-	r.Use(func(c *Ctx) {
+	r.Use(func(c *Ctx) error {
 		c.Response.Header().Set("X-Middleware", "ran")
 		c.Next()
+		return nil
 	})
-	r.GET("/only-get", func(c *Ctx) {
+	r.GET("/only-get", func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("POST", "/only-get", nil)
@@ -373,12 +389,14 @@ func TestRouter_MethodNotAllowedThroughMiddleware(t *testing.T) {
 // Root middleware must run for trailing-slash redirects.
 func TestRouter_TSRThroughMiddleware(t *testing.T) {
 	r := New(":0")
-	r.Use(func(c *Ctx) {
+	r.Use(func(c *Ctx) error {
 		c.Response.Header().Set("X-Middleware", "ran")
 		c.Next()
+		return nil
 	})
-	r.GET("/slash", func(c *Ctx) {
+	r.GET("/slash", func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/slash/", nil)
@@ -399,8 +417,8 @@ func TestRouter_TSRThroughMiddleware(t *testing.T) {
 func TestRouter_UseAfterRoutes(t *testing.T) {
 	r := New(":0")
 	ran := false
-	r.GET("/after", func(c *Ctx) { c.String(200, "ok") })
-	r.Use(func(c *Ctx) { ran = true; c.Next() })
+	r.GET("/after", func(c *Ctx) error { c.String(200, "ok"); return nil })
+	r.Use(func(c *Ctx) error { ran = true; c.Next(); return nil })
 
 	req := httptest.NewRequest("GET", "/after", nil)
 	w := httptest.NewRecorder()
@@ -416,8 +434,9 @@ func TestRouter_UseAfterRoutes(t *testing.T) {
 
 func TestRouter_NoRouteCustom(t *testing.T) {
 	r := New(":0")
-	r.NoRoute(func(c *Ctx) {
+	r.NoRoute(func(c *Ctx) error {
 		c.String(404, "custom not found")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/notfound", nil)
@@ -434,11 +453,13 @@ func TestRouter_NoRouteCustom(t *testing.T) {
 
 func TestRouter_NoMethodCustom(t *testing.T) {
 	r := New(":0")
-	r.NoMethod(func(c *Ctx) {
+	r.NoMethod(func(c *Ctx) error {
 		c.String(405, "custom 405")
+		return nil
 	})
-	r.GET("/only-get", func(c *Ctx) {
+	r.GET("/only-get", func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("POST", "/only-get", nil)
@@ -481,11 +502,13 @@ func TestRouter_HandleWith_PerRouteMiddleware(t *testing.T) {
 	r := New(":0")
 	var middlewareCalled bool
 
-	r.GET("/protected", func(c *Ctx) {
+	r.GET("/protected", func(c *Ctx) error {
 		middlewareCalled = true
 		c.Next()
-	}, func(c *Ctx) {
+		return nil
+	}, func(c *Ctx) error {
 		c.String(200, "protected")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/protected", nil)
@@ -504,17 +527,20 @@ func TestRouter_HandleWith_MiddlewareOrder(t *testing.T) {
 	r := New(":0")
 	var order []string
 
-	r.Use(func(c *Ctx) {
+	r.Use(func(c *Ctx) error {
 		order = append(order, "global")
 		c.Next()
+		return nil
 	})
 
-	r.GET("/test", func(c *Ctx) {
+	r.GET("/test", func(c *Ctx) error {
 		order = append(order, "per-route")
 		c.Next()
-	}, func(c *Ctx) {
+		return nil
+	}, func(c *Ctx) error {
 		order = append(order, "handler")
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -574,10 +600,11 @@ func TestRouter_StaticFS_RootPrefix(t *testing.T) {
 
 func TestRouter_MultiplePathParams(t *testing.T) {
 	r := New(":0")
-	r.GET("/users/{userID}/posts/{postID}", func(c *Ctx) {
+	r.GET("/users/{userID}/posts/{postID}", func(c *Ctx) error {
 		userID := c.Param("userID")
 		postID := c.Param("postID")
 		c.String(http.StatusOK, userID+":"+postID)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/users/u1/posts/p2", nil)
@@ -594,8 +621,9 @@ func TestRouter_MultiplePathParams(t *testing.T) {
 
 func TestRouter_WildcardRoute(t *testing.T) {
 	r := New(":0")
-	r.GET("/static/{path...}", func(c *Ctx) {
+	r.GET("/static/{path...}", func(c *Ctx) error {
 		c.String(http.StatusOK, "wildcard:"+c.Param("path"))
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/static/js/app.js", nil)
@@ -613,9 +641,10 @@ func TestRouter_WildcardRoute(t *testing.T) {
 
 func TestRouter_HEADMethod(t *testing.T) {
 	r := New(":0")
-	r.GET("/items", func(c *Ctx) {
+	r.GET("/items", func(c *Ctx) error {
 		c.Response.Header().Set("Content-Length", "5")
 		c.String(http.StatusOK, "hello")
+		return nil
 	})
 
 	req := httptest.NewRequest("HEAD", "/items", nil)
@@ -630,9 +659,10 @@ func TestRouter_HEADMethod(t *testing.T) {
 func TestRouter_HandleWith_EmptyMiddleware(t *testing.T) {
 	r := New(":0")
 	var called bool
-	r.GET("/test", func(c *Ctx) {
+	r.GET("/test", func(c *Ctx) error {
 		called = true
 		c.String(http.StatusOK, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -672,8 +702,9 @@ func TestRouter_StaticFile(t *testing.T) {
 func TestEngine_Run_StartsAndServes(t *testing.T) {
 	port := freePort(t)
 	e := New("127.0.0.1:" + port)
-	e.GET("/ping", func(c *Ctx) {
+	e.GET("/ping", func(c *Ctx) error {
 		c.String(200, "pong")
+		return nil
 	})
 
 	errCh := make(chan error, 1)
@@ -720,8 +751,8 @@ func TestEngine_Run_StartsAndServes(t *testing.T) {
 func TestEngine_Run_ServesMultiple(t *testing.T) {
 	port := freePort(t)
 	e := New("127.0.0.1:" + port)
-	e.GET("/a", func(c *Ctx) { c.String(200, "a") })
-	e.GET("/b", func(c *Ctx) { c.String(200, "b") })
+	e.GET("/a", func(c *Ctx) error { c.String(200, "a"); return nil })
+	e.GET("/b", func(c *Ctx) error { c.String(200, "b"); return nil })
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -758,8 +789,9 @@ func TestEngine_RunTLS_StartsAndServes(t *testing.T) {
 	certFile, keyFile := generateCert(t)
 	port := freePort(t)
 	e := New("127.0.0.1:" + port)
-	e.GET("/secure", func(c *Ctx) {
+	e.GET("/secure", func(c *Ctx) error {
 		c.String(200, "secure")
+		return nil
 	})
 
 	errCh := make(chan error, 1)

@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Pavan-Silva/go-zen"
+	"github.com/Pavan-Silva/go-zen/v2"
 )
 
 func corsTestEngine() (*zen.Engine, *bool) {
@@ -15,7 +15,7 @@ func corsTestEngine() (*zen.Engine, *bool) {
 	r.Use(CORS(cfg))
 
 	called := false
-	r.OPTIONS("/api/thing", func(c *zen.Ctx) { called = true; c.String(http.StatusOK, "options-ok") })
+	r.OPTIONS("/api/thing", func(c *zen.Ctx) error { called = true; c.String(http.StatusOK, "options-ok"); return nil })
 	return r, &called
 }
 

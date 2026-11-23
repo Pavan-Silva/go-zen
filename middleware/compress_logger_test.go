@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Pavan-Silva/go-zen"
+	"github.com/Pavan-Silva/go-zen/v2"
 )
 
 // A handler that writes a small (buffered) body and then panics must produce
@@ -18,11 +18,12 @@ func TestCompress_PanicBeforeCommit_Clean500(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Recover)
 	r.Use(Compress())
-	r.GET("/boom", func(c *zen.Ctx) {
+	r.GET("/boom", func(c *zen.Ctx) error {
 		if _, err := io.WriteString(c.Response, "partial-data"); err != nil {
 			t.Fatal(err)
 		}
 		panic("kaboom")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/boom", nil)
@@ -45,11 +46,12 @@ func TestCompress_PanicAfterCommit_StreamClosedAndPanicPropagates(t *testing.T) 
 	r := zen.New(":0")
 	r.Use(Recover)
 	r.Use(Compress())
-	r.GET("/boom", func(c *zen.Ctx) {
+	r.GET("/boom", func(c *zen.Ctx) error {
 		if _, err := io.WriteString(c.Response, strings.Repeat("A", 4096)); err != nil {
 			t.Fatal(err)
 		}
 		panic("kaboom")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/boom", nil)
@@ -73,8 +75,9 @@ func TestCompress_PanicAfterCommit_StreamClosedAndPanicPropagates(t *testing.T) 
 func TestCompress_MultiValueAcceptEncoding(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/data", func(c *zen.Ctx) {
+	r.GET("/data", func(c *zen.Ctx) error {
 		c.Blob(http.StatusOK, "text/plain", []byte(strings.Repeat("z", 4096)))
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/data", nil)
@@ -91,8 +94,9 @@ func TestCompress_MultiValueAcceptEncoding(t *testing.T) {
 func TestCompress_GzipQZeroNotCompressed(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/data", func(c *zen.Ctx) {
+	r.GET("/data", func(c *zen.Ctx) error {
 		c.Blob(http.StatusOK, "text/plain", []byte(strings.Repeat("z", 4096)))
+		return nil
 	})
 
 	for _, ae := range []string{"gzip;q=0", "gzip;q=0.000", "br, gzip;q=0", "gzip;q=0, *"} {
@@ -110,8 +114,9 @@ func TestCompress_GzipQZeroNotCompressed(t *testing.T) {
 func TestCompress_WildcardAcceptEncoding(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/data", func(c *zen.Ctx) {
+	r.GET("/data", func(c *zen.Ctx) error {
 		c.Blob(http.StatusOK, "text/plain", []byte(strings.Repeat("z", 4096)))
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/data", nil)
@@ -160,13 +165,14 @@ func TestCompress_AcceptsGzipUnit(t *testing.T) {
 func TestLogger_RestoresResponseWriter(t *testing.T) {
 	r := zen.New(":0")
 	headerSetOK := false
-	r.Use(func(c *zen.Ctx) {
+	r.Use(func(c *zen.Ctx) error {
 		c.Next()
 		c.Response.Header().Set("X-After", "1")
 		headerSetOK = true
+		return nil
 	})
 	r.Use(Logger)
-	r.GET("/ok", func(c *zen.Ctx) { c.String(http.StatusOK, "hi") })
+	r.GET("/ok", func(c *zen.Ctx) error { c.String(http.StatusOK, "hi"); return nil })
 
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/ok", nil))
@@ -192,7 +198,7 @@ func TestLogger_LogsPanickingRequests(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Recover)
 	r.Use(Logger)
-	r.GET("/boom", func(c *zen.Ctx) { panic("kaboom") })
+	r.GET("/boom", func(c *zen.Ctx) error { panic("kaboom"); return nil })
 
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))

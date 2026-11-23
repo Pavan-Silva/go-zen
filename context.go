@@ -10,18 +10,24 @@ import (
 // zenCtxKey is used for storing Ctx inside standard request context instances.
 type zenCtxKey struct{}
 
+// requestStateKey carries per-request framework state through ServeMux.
+type requestStateKey struct{}
+
+type requestState struct {
+	c   *Ctx
+	err *error
+}
+
 // Ctx is the per-request context container for zen handlers and middleware components.
 // Valid ONLY for the explicit lifetime of the request—never preserve references beyond handler returns.
 type Ctx struct {
-	Response     http.ResponseWriter
-	Request      *http.Request
-	store        map[string]any
-	mu           sync.RWMutex
-	next         HandlerFunc
-	ps           params
-	skippedNodes []skippedNode
-	engine       *Engine
-	queryCache   url.Values
+	Response   http.ResponseWriter
+	Request    *http.Request
+	store      map[string]any
+	mu         sync.RWMutex
+	next       HandlerFunc
+	engine     *Engine
+	queryCache url.Values
 }
 
 // reset reinitializes Ctx for the given request and response.
@@ -30,8 +36,6 @@ func (c *Ctx) reset(w http.ResponseWriter, r *http.Request, e *Engine) {
 	c.Request = r
 	c.engine = e
 	c.next = nil
-	c.ps = c.ps[:0]
-	c.skippedNodes = c.skippedNodes[:0]
 	c.queryCache = nil
 	c.mu.Lock()
 	if c.store != nil {
@@ -40,11 +44,12 @@ func (c *Ctx) reset(w http.ResponseWriter, r *http.Request, e *Engine) {
 	c.mu.Unlock()
 }
 
-// Next calls the next handler in the chain.
-func (c *Ctx) Next() {
+// Next calls the next handler in the chain and returns its error.
+func (c *Ctx) Next() error {
 	if c.next != nil {
-		c.next(c)
+		return c.next(c)
 	}
+	return nil
 }
 
 // Set stores a value in the context. The internal map is allocated on first use.
@@ -73,9 +78,6 @@ func (c *Ctx) Get(key string) (any, bool) {
 func (c *Ctx) Keys() map[string]any {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	if c.store == nil {
-		return nil
-	}
 	if len(c.store) == 0 {
 		return nil
 	}
@@ -91,10 +93,6 @@ func (c *Ctx) Copy() *Ctx {
 		Response: c.Response,
 		Request:  c.Request,
 		engine:   c.engine,
-	}
-	if len(c.ps) > 0 {
-		cp.ps = make(params, len(c.ps))
-		copy(cp.ps, c.ps)
 	}
 	c.mu.RLock()
 	if len(c.store) > 0 {

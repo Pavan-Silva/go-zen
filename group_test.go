@@ -11,9 +11,10 @@ func TestGroup_Handle(t *testing.T) {
 	api := r.Group("/api")
 
 	var captured string
-	api.GET("/users/{id}", func(c *Ctx) {
+	api.GET("/users/{id}", func(c *Ctx) error {
 		captured = c.Param("id")
 		c.String(200, captured)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api/users/42", nil)
@@ -58,9 +59,10 @@ func TestGroup_RootSlashPrefix(t *testing.T) {
 	}
 
 	var called bool
-	nested.GET("/users", func(c *Ctx) {
+	nested.GET("/users", func(c *Ctx) error {
 		called = true
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api/users", nil)
@@ -97,15 +99,17 @@ func TestGroup_HandleRaw(t *testing.T) {
 func TestGroup_Middleware(t *testing.T) {
 	r := New(":0")
 	var mwCalled bool
-	api := r.Group("/api", func(c *Ctx) {
+	api := r.Group("/api", func(c *Ctx) error {
 		mwCalled = true
 		c.Next()
+		return nil
 	})
 
 	var handlerCalled bool
-	api.GET("/test", func(c *Ctx) {
+	api.GET("/test", func(c *Ctx) error {
 		handlerCalled = true
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api/test", nil)
@@ -122,14 +126,16 @@ func TestGroup_Middleware(t *testing.T) {
 
 func TestGroup_Middleware_ShortCircuit(t *testing.T) {
 	r := New(":0")
-	api := r.Group("/api", func(c *Ctx) {
+	api := r.Group("/api", func(c *Ctx) error {
 		c.Error(403, "forbidden")
+		return nil
 	})
 
 	var handlerCalled bool
-	api.GET("/test", func(c *Ctx) {
+	api.GET("/test", func(c *Ctx) error {
 		handlerCalled = true
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api/test", nil)
@@ -147,17 +153,19 @@ func TestGroup_Middleware_ShortCircuit(t *testing.T) {
 func TestGroup_Use(t *testing.T) {
 	r := New(":0")
 	api := r.Group("/api")
-	api.Use(func(c *Ctx) {
+	api.Use(func(c *Ctx) error {
 		c.Set("auth", "token")
 		c.Next()
+		return nil
 	})
 
 	var token string
-	api.GET("/test", func(c *Ctx) {
+	api.GET("/test", func(c *Ctx) error {
 		if val, ok := c.Get("auth"); ok {
 			token = val.(string)
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api/test", nil)
@@ -179,9 +187,10 @@ func TestGroup(t *testing.T) {
 	}
 
 	var captured string
-	admin.GET("/users", func(c *Ctx) {
+	admin.GET("/users", func(c *Ctx) error {
 		captured = "admin"
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api/admin/users", nil)
@@ -199,18 +208,21 @@ func TestGroup(t *testing.T) {
 func TestGroup_MiddlewareInheritance(t *testing.T) {
 	r := New(":0")
 	var order []string
-	api := r.Group("/api", func(c *Ctx) {
+	api := r.Group("/api", func(c *Ctx) error {
 		order = append(order, "api-mw")
 		c.Next()
+		return nil
 	})
-	users := api.Group("/users", func(c *Ctx) {
+	users := api.Group("/users", func(c *Ctx) error {
 		order = append(order, "users-mw")
 		c.Next()
+		return nil
 	})
 
-	users.GET("/list", func(c *Ctx) {
+	users.GET("/list", func(c *Ctx) error {
 		order = append(order, "handler")
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api/users/list", nil)
@@ -232,8 +244,9 @@ func BenchmarkGroup(b *testing.B) {
 	r := New(":0")
 	api := r.Group("/api")
 	users := api.Group("/users")
-	users.GET("/list", func(c *Ctx) {
+	users.GET("/list", func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	b.ReportAllocs()

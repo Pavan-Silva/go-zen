@@ -15,13 +15,14 @@ func TestBindBody_JSON(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.POST("/body", func(c *Ctx) {
+	r.POST("/body", func(c *Ctx) error {
 		var p payload
 		if err := c.BindJSON(&p); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, p)
+		return nil
 	})
 
 	body := `{"name":"John","email":"john@example.com"}`
@@ -44,13 +45,14 @@ func TestBindBody_XML(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.POST("/body", func(c *Ctx) {
+	r.POST("/body", func(c *Ctx) error {
 		var p payload
 		if err := c.BindXML(&p); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.XML(http.StatusOK, p)
+		return nil
 	})
 
 	body := `<payload><name>John</name></payload>`
@@ -74,13 +76,14 @@ func TestBindBody_Form(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.POST("/body", func(c *Ctx) {
+	r.POST("/body", func(c *Ctx) error {
 		var p payload
 		if err := c.BindForm(&p); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, p)
+		return nil
 	})
 
 	body := "name=John&email=john@example.com"
@@ -103,13 +106,14 @@ func TestBindBody_PlusJSON(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.POST("/body", func(c *Ctx) {
+	r.POST("/body", func(c *Ctx) error {
 		var p payload
 		if err := c.Bind(&p); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, p)
+		return nil
 	})
 
 	body := `{"name":"test"}`
@@ -125,13 +129,14 @@ func TestBindBody_PlusJSON(t *testing.T) {
 
 func TestBindBody_Unsupported(t *testing.T) {
 	r := New(":0")
-	r.POST("/body", func(c *Ctx) {
+	r.POST("/body", func(c *Ctx) error {
 		var p struct{}
 		if err := c.Bind(&p); err != nil {
 			c.String(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.String(http.StatusOK, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("POST", "/body", strings.NewReader("data"))
@@ -153,13 +158,14 @@ func TestBind_Body(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.POST("/bind", func(c *Ctx) {
+	r.POST("/bind", func(c *Ctx) error {
 		var p payload
 		if err := c.Bind(&p); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, p)
+		return nil
 	})
 
 	body := `{"name":"John"}`
@@ -184,13 +190,14 @@ func TestBind_GET(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/search", func(c *Ctx) {
+	r.GET("/search", func(c *Ctx) error {
 		var q query
 		if err := c.Bind(&q); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, q)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/search?page=2&limit=20&name=John", nil)
@@ -204,12 +211,13 @@ func TestBind_GET(t *testing.T) {
 
 func TestBind_NoBody(t *testing.T) {
 	r := New(":0")
-	r.POST("/nobody", func(c *Ctx) {
+	r.POST("/nobody", func(c *Ctx) error {
 		err := c.Bind(nil)
 		if err == nil {
 			t.Fatal("Bind(nil) should return an error")
 		}
 		c.String(http.StatusOK, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("POST", "/nobody", nil)
@@ -228,13 +236,14 @@ func TestBindPathParams(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/users/{userID}/posts/{postID}", func(c *Ctx) {
+	r.GET("/users/{userID}/posts/{postID}", func(c *Ctx) error {
 		var p params
 		if err := c.BindPathValues(&p); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, p)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/users/u1/posts/p2", nil)
@@ -255,13 +264,14 @@ func TestBindPathParams_NoMatch(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/users/{userID}", func(c *Ctx) {
+	r.GET("/users/{userID}", func(c *Ctx) error {
 		var p params
 		if err := c.BindPathValues(&p); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.String(http.StatusOK, p.UserID)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/users/abc", nil)
@@ -278,13 +288,14 @@ func TestBindPathParams_NoMatch(t *testing.T) {
 
 func TestBindPathParams_NonStruct(t *testing.T) {
 	r := New(":0")
-	r.GET("/users/{id}", func(c *Ctx) {
+	r.GET("/users/{id}", func(c *Ctx) error {
 		var s string
 		err := c.BindPathValues(&s)
 		if err == nil {
 			t.Fatal("BindPathParams on non-struct should return an error")
 		}
 		c.String(http.StatusOK, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/users/1", nil)
@@ -302,13 +313,14 @@ func TestBindPathParams_Int(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/items/{id}", func(c *Ctx) {
+	r.GET("/items/{id}", func(c *Ctx) error {
 		var p params
 		if err := c.BindPathValues(&p); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, p)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/items/42", nil)
@@ -328,13 +340,14 @@ func TestBindQueryParams(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/items", func(c *Ctx) {
+	r.GET("/items", func(c *Ctx) error {
 		var q query
 		if err := c.BindQueryParams(&q); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, q)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/items?page=1&tag=golang&filter=a&filter=b", nil)
@@ -352,13 +365,14 @@ func TestBindQueryParams_Missing(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/items", func(c *Ctx) {
+	r.GET("/items", func(c *Ctx) error {
 		var q query
 		if err := c.BindQueryParams(&q); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, q)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/items", nil)
@@ -372,13 +386,14 @@ func TestBindQueryParams_Missing(t *testing.T) {
 
 func TestBindQueryParams_NonStruct(t *testing.T) {
 	r := New(":0")
-	r.GET("/items", func(c *Ctx) {
+	r.GET("/items", func(c *Ctx) error {
 		var s string
 		if err := c.BindQueryParams(&s); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.String(http.StatusOK, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/items", nil)
@@ -398,13 +413,14 @@ func TestBind_WithPathAndQuery(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.POST("/items/{id}", func(c *Ctx) {
+	r.POST("/items/{id}", func(c *Ctx) error {
 		var p bindReq
 		if err := c.Bind(&p); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, p)
+		return nil
 	})
 
 	body := `{"name":"test"}`
@@ -432,17 +448,18 @@ type ExtendedParams struct {
 
 func TestBind_EmbeddedStructParams(t *testing.T) {
 	r := New(":0")
-	r.GET("/items/{id}", func(c *Ctx) {
+	r.GET("/items/{id}", func(c *Ctx) error {
 		var p ExtendedParams
 		if err := c.BindPathValues(&p); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		if err := c.BindQueryParams(&p); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.JSON(200, p)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/items/42?name=test", nil)
@@ -469,12 +486,13 @@ type ExtendedForm struct {
 func TestBindForm_EmbeddedStruct(t *testing.T) {
 	r := New(":0")
 	var captured ExtendedForm
-	r.POST("/form", func(c *Ctx) {
+	r.POST("/form", func(c *Ctx) error {
 		if err := c.BindForm(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.JSON(200, captured)
+		return nil
 	})
 
 	data := url.Values{}

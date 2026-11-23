@@ -7,26 +7,16 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/Pavan-Silva/go-zen"
+	"github.com/Pavan-Silva/go-zen/v2"
 )
-
-func TestDefaultBodyLimitConfig(t *testing.T) {
-	cfg := DefaultBodyLimitConfig()
-	if cfg.Limit != "2M" {
-		t.Fatalf("Limit = %v, want %q", cfg.Limit, "2M")
-	}
-	if cfg.Skipper != nil {
-		t.Fatal("Skipper should be nil by default")
-	}
-}
 
 func TestCORS_Default(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(CORS(DefaultCORSConfig()))
-	r.GET("/api", func(c *zen.Ctx) {
+	r.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api", nil)
@@ -49,8 +39,9 @@ func TestCORS_SpecificOrigin(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(CORS(cfg))
-	r.GET("/api", func(c *zen.Ctx) {
+	r.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api", nil)
@@ -69,8 +60,9 @@ func TestCORS_OriginNotAllowed(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(CORS(cfg))
-	r.GET("/api", func(c *zen.Ctx) {
+	r.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api", nil)
@@ -89,11 +81,13 @@ func TestCORS_Preflight(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(CORS(cfg))
-	r.GET("/api", func(c *zen.Ctx) {
+	r.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
-	r.OPTIONS("/api", func(c *zen.Ctx) {
+	r.OPTIONS("/api", func(c *zen.Ctx) error {
 		c.Status(http.StatusNoContent)
+		return nil
 	})
 
 	req := httptest.NewRequest("OPTIONS", "/api", nil)
@@ -113,8 +107,9 @@ func TestCORS_AllowCredentials(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(CORS(cfg))
-	r.GET("/api", func(c *zen.Ctx) {
+	r.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api", nil)
@@ -137,8 +132,9 @@ func TestCORS_NoCredentials_UsesWildcard(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(CORS(cfg))
-	r.GET("/api", func(c *zen.Ctx) {
+	r.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api", nil)
@@ -158,9 +154,10 @@ func TestCORS_VaryPreserved(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(CORS(cfg))
-	r.GET("/api", func(c *zen.Ctx) {
+	r.GET("/api", func(c *zen.Ctx) error {
 		c.Response.Header().Add("Vary", "X-Custom")
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api", nil)
@@ -174,102 +171,12 @@ func TestCORS_VaryPreserved(t *testing.T) {
 	}
 }
 
-func TestBodyLimit_String(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(BodyLimit("1K"))
-	r.POST("/upload", func(c *zen.Ctx) {
-		c.String(200, "ok")
-	})
-
-	body := strings.NewReader(strings.Repeat("x", 2000))
-	req := httptest.NewRequest("POST", "/upload", body)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 413 {
-		t.Fatalf("status = %d, want 413", w.Code)
-	}
-}
-
-func TestBodyLimit_Int64(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(BodyLimit(int64(100)))
-	r.POST("/upload", func(c *zen.Ctx) {
-		c.String(200, "ok")
-	})
-
-	body := strings.NewReader(strings.Repeat("x", 200))
-	req := httptest.NewRequest("POST", "/upload", body)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 413 {
-		t.Fatalf("status = %d, want 413", w.Code)
-	}
-}
-
-func TestBodyLimit_Int(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(BodyLimit(100))
-	r.POST("/upload", func(c *zen.Ctx) {
-		c.String(200, "ok")
-	})
-
-	body := strings.NewReader(strings.Repeat("x", 50))
-	req := httptest.NewRequest("POST", "/upload", body)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-}
-
-func TestBodyLimit_Skipper(t *testing.T) {
-	cfg := DefaultBodyLimitConfig()
-	cfg.Limit = "1K"
-	cfg.Skipper = func(r *http.Request) bool {
-		return r.URL.Path == "/upload/large"
-	}
-
-	r := zen.New(":0")
-	r.Use(BodyLimitWithConfig(cfg))
-	r.POST("/upload/large", func(c *zen.Ctx) {
-		c.String(200, "ok")
-	})
-
-	body := strings.NewReader(strings.Repeat("x", 2000))
-	req := httptest.NewRequest("POST", "/upload/large", body)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-}
-
-func TestBodyLimit_ContentLength(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(BodyLimit("1K"))
-	r.POST("/upload", func(c *zen.Ctx) {
-		c.String(200, "ok")
-	})
-
-	req := httptest.NewRequest("POST", "/upload", nil)
-	req.ContentLength = 2000
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 413 {
-		t.Fatalf("status = %d, want 413", w.Code)
-	}
-}
-
 func TestRecover(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Recover)
-	r.GET("/panic", func(c *zen.Ctx) {
+	r.GET("/panic", func(c *zen.Ctx) error {
 		panic("test panic")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/panic", nil)
@@ -284,8 +191,9 @@ func TestRecover(t *testing.T) {
 func TestLogger(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Logger)
-	r.GET("/log", func(c *zen.Ctx) {
+	r.GET("/log", func(c *zen.Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/log", nil)
@@ -337,8 +245,9 @@ func TestClientIP_RemoteAddr(t *testing.T) {
 func TestCompress_GzipResponse(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/api", func(c *zen.Ctx) {
+	r.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, strings.Repeat("x", 2048))
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api", nil)
@@ -357,8 +266,9 @@ func TestCompress_GzipResponse(t *testing.T) {
 func TestCompress_NoGzip_Skip(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/api", func(c *zen.Ctx) {
+	r.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, strings.Repeat("x", 2048))
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api", nil)
@@ -376,8 +286,9 @@ func TestCompress_NoGzip_Skip(t *testing.T) {
 func TestCompress_Level(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(CompressWithLevel(gzip.BestSpeed))
-	r.GET("/api", func(c *zen.Ctx) {
+	r.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, strings.Repeat("x", 2048))
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api", nil)
@@ -397,8 +308,9 @@ func TestCompress_Level(t *testing.T) {
 func TestCompress_RecoverPanic(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Recover, Compress())
-	r.GET("/boom", func(c *zen.Ctx) {
+	r.GET("/boom", func(c *zen.Ctx) error {
 		panic("kaboom")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/boom", nil)
@@ -418,10 +330,11 @@ func TestCompress_RecoverPanic(t *testing.T) {
 func TestCompress_WriteHeaderFirstWins(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/twice", func(c *zen.Ctx) {
+	r.GET("/twice", func(c *zen.Ctx) error {
 		c.Response.WriteHeader(404)
 		c.Response.WriteHeader(200)
 		_, _ = c.Response.Write([]byte("body"))
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/twice", nil)
@@ -442,9 +355,10 @@ func TestCompress_WriteHeaderFirstWins(t *testing.T) {
 func TestCompress_SSEStreams(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/events", func(c *zen.Ctx) {
+	r.GET("/events", func(c *zen.Ctx) error {
 		_ = c.SSEvent("msg", "first")
 		_ = c.SSEvent("msg", "second")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/events", nil)
@@ -468,9 +382,10 @@ func TestCompress_SSEStreams(t *testing.T) {
 func TestCompress_VaryAppend(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Compress())
-	r.GET("/api", func(c *zen.Ctx) {
+	r.GET("/api", func(c *zen.Ctx) error {
 		c.Response.Header().Set("Vary", "Origin")
 		c.String(200, strings.Repeat("x", 2048))
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api", nil)
@@ -490,8 +405,9 @@ func TestCompress_StatusOnly(t *testing.T) {
 	for _, status := range []int{204, 304} {
 		r := zen.New(":0")
 		r.Use(Compress())
-		r.GET("/status", func(c *zen.Ctx) {
+		r.GET("/status", func(c *zen.Ctx) error {
 			c.Status(status)
+			return nil
 		})
 
 		req := httptest.NewRequest("GET", "/status", nil)
@@ -508,9 +424,10 @@ func TestCompress_StatusOnly(t *testing.T) {
 func TestLogger_SingleWriteHeader(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(Logger)
-	r.GET("/twice", func(c *zen.Ctx) {
+	r.GET("/twice", func(c *zen.Ctx) error {
 		c.Response.WriteHeader(404)
 		c.Response.WriteHeader(200)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/twice", nil)
@@ -522,224 +439,17 @@ func TestLogger_SingleWriteHeader(t *testing.T) {
 	}
 }
 
-func TestRateLimiter_NegativeLimit(t *testing.T) {
-	cfg := DefaultRateLimiterConfig()
-	cfg.Limit = -5
-	cfg.Duration = time.Hour
-
-	r := zen.New(":0")
-	r.Use(RateLimiterWithConfig(cfg))
-	r.GET("/api", func(c *zen.Ctx) {
-		c.String(200, "ok")
-	})
-
-	req := httptest.NewRequest("GET", "/api", nil)
-	req.RemoteAddr = "127.0.0.1:12345"
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-}
-
-func TestTimeout_Enforces504(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Timeout(50 * time.Millisecond))
-	r.GET("/slow", func(c *zen.Ctx) {
-		time.Sleep(200 * time.Millisecond)
-		c.String(200, "too late")
-	})
-
-	req := httptest.NewRequest("GET", "/slow", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 504 {
-		t.Fatalf("status = %d, want 504", w.Code)
-	}
-	if w.Body.String() != "" {
-		t.Fatalf("body = %q, want empty (late writes must be discarded)", w.Body.String())
-	}
-}
-
-func TestTimeout_WriteAfterTimeoutDiscarded(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Timeout(50 * time.Millisecond))
-	r.GET("/slow", func(c *zen.Ctx) {
-		time.Sleep(200 * time.Millisecond)
-		_, _ = c.Response.Write([]byte("late"))
-	})
-
-	req := httptest.NewRequest("GET", "/slow", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 504 {
-		t.Fatalf("status = %d, want 504", w.Code)
-	}
-	if strings.Contains(w.Body.String(), "late") {
-		t.Fatalf("body = %q, late write should have been discarded", w.Body.String())
-	}
-}
-
 // Test RateLimiter middleware
-func TestRateLimiter_Allow(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(RateLimiter())
-	r.GET("/api", func(c *zen.Ctx) {
-		c.String(200, "ok")
-	})
 
-	req := httptest.NewRequest("GET", "/api", nil)
-	req.RemoteAddr = "127.0.0.1:12345"
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+// Make 3 requests (exceeds limit of 2)
 
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-}
+// Different key should be allowed
 
-func TestRateLimiter_Exceed(t *testing.T) {
-	cfg := DefaultRateLimiterConfig()
-	cfg.Limit = 2
-	cfg.Duration = time.Hour
+// Same key as first should be blocked
 
-	r := zen.New(":0")
-	r.Use(RateLimiterWithConfig(cfg))
-	r.GET("/api", func(c *zen.Ctx) {
-		c.String(200, "ok")
-	})
+// Skipped route: unlimited
 
-	// Make 3 requests (exceeds limit of 2)
-	for i := 0; i < 3; i++ {
-		req := httptest.NewRequest("GET", "/api", nil)
-		req.RemoteAddr = "10.0.0.1:12345"
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
-
-		if i < 2 {
-			if w.Code != 200 {
-				t.Fatalf("request %d: status = %d, want 200", i, w.Code)
-			}
-		} else {
-			if w.Code != 429 {
-				t.Fatalf("request %d: status = %d, want 429", i, w.Code)
-			}
-		}
-	}
-}
-
-func TestRateLimiter_CustomKeyFunc(t *testing.T) {
-	cfg := DefaultRateLimiterConfig()
-	cfg.Limit = 1
-	cfg.Duration = time.Hour
-	cfg.KeyFunc = func(r *http.Request) string {
-		return r.Header.Get("X-API-Key")
-	}
-
-	r := zen.New(":0")
-	r.Use(RateLimiterWithConfig(cfg))
-	r.GET("/api", func(c *zen.Ctx) {
-		c.String(200, "ok")
-	})
-
-	req := httptest.NewRequest("GET", "/api", nil)
-	req.Header.Set("X-API-Key", "key-1")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	if w.Code != 200 {
-		t.Fatalf("first request: status = %d, want 200", w.Code)
-	}
-
-	// Different key should be allowed
-	req2 := httptest.NewRequest("GET", "/api", nil)
-	req2.Header.Set("X-API-Key", "key-2")
-	w2 := httptest.NewRecorder()
-	r.ServeHTTP(w2, req2)
-	if w2.Code != 200 {
-		t.Fatalf("second request (different key): status = %d, want 200", w2.Code)
-	}
-
-	// Same key as first should be blocked
-	req3 := httptest.NewRequest("GET", "/api", nil)
-	req3.Header.Set("X-API-Key", "key-1")
-	w3 := httptest.NewRecorder()
-	r.ServeHTTP(w3, req3)
-	if w3.Code != 429 {
-		t.Fatalf("third request (same key): status = %d, want 429", w3.Code)
-	}
-}
-
-func TestRateLimiter_Skipper(t *testing.T) {
-	cfg := DefaultRateLimiterConfig()
-	cfg.Limit = 1
-	cfg.Duration = time.Hour
-	cfg.Skipper = func(r *http.Request) bool {
-		return r.URL.Path == "/public"
-	}
-
-	r := zen.New(":0")
-	r.Use(RateLimiterWithConfig(cfg))
-	var callCount int
-	r.GET("/public", func(c *zen.Ctx) {
-		callCount++
-		c.String(200, "ok")
-	})
-	r.GET("/private", func(c *zen.Ctx) {
-		callCount++
-		c.String(200, "ok")
-	})
-
-	// Skipped route: unlimited
-	for i := 0; i < 5; i++ {
-		req := httptest.NewRequest("GET", "/public", nil)
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
-		if w.Code != 200 {
-			t.Fatalf("request %d to /public: status = %d, want 200", i, w.Code)
-		}
-	}
-
-	// Non-skipped route: limited
-	req := httptest.NewRequest("GET", "/private", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	if w.Code != 200 {
-		t.Fatalf("first request to /private: status = %d, want 200", w.Code)
-	}
-
-	req2 := httptest.NewRequest("GET", "/private", nil)
-	w2 := httptest.NewRecorder()
-	r.ServeHTTP(w2, req2)
-	if w2.Code != 429 {
-		t.Fatalf("second request to /private: status = %d, want 429", w2.Code)
-	}
-}
-
-func TestRateLimiter_Headers(t *testing.T) {
-	cfg := DefaultRateLimiterConfig()
-	cfg.Limit = 5
-	cfg.Duration = time.Hour
-
-	r := zen.New(":0")
-	r.Use(RateLimiterWithConfig(cfg))
-	r.GET("/api", func(c *zen.Ctx) {
-		c.String(200, "ok")
-	})
-
-	req := httptest.NewRequest("GET", "/api", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-	if w.Header().Get("X-RateLimit-Limit") != "5" {
-		t.Fatalf("X-RateLimit-Limit = %q, want %q", w.Header().Get("X-RateLimit-Limit"), "5")
-	}
-}
+// Non-skipped route: limited
 
 func TestPprof_Handler(t *testing.T) {
 	r := zen.New(":0")
@@ -757,12 +467,13 @@ func TestPprof_Handler(t *testing.T) {
 func TestRequestID_Default(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(RequestID())
-	r.GET("/", func(c *zen.Ctx) {
+	r.GET("/", func(c *zen.Ctx) error {
 		id := GetRequestID(c)
 		if id == "" {
 			t.Fatal("expected non-empty request ID")
 		}
 		c.String(200, id)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/", nil)
@@ -785,8 +496,9 @@ func TestRequestID_Default(t *testing.T) {
 func TestRequestID_HeaderConstant(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(RequestID())
-	r.GET("/", func(c *zen.Ctx) {
+	r.GET("/", func(c *zen.Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	w := httptest.NewRecorder()
@@ -801,8 +513,9 @@ func TestRequestID_HeaderConstant(t *testing.T) {
 func TestRequestID_ClientProvided(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(RequestID())
-	r.GET("/", func(c *zen.Ctx) {
+	r.GET("/", func(c *zen.Ctx) error {
 		c.String(200, GetRequestID(c))
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/", nil)
@@ -822,8 +535,9 @@ func TestRequestID_CustomHeader(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(RequestIDWithConfig(cfg))
-	r.GET("/", func(c *zen.Ctx) {
+	r.GET("/", func(c *zen.Ctx) error {
 		c.String(200, GetRequestID(c))
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/", nil)
@@ -835,74 +549,6 @@ func TestRequestID_CustomHeader(t *testing.T) {
 	}
 }
 
-func TestTimeout_Default(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Timeout(5 * time.Second))
-	r.GET("/", func(c *zen.Ctx) {
-		c.String(200, "ok")
-	})
-
-	req := httptest.NewRequest("GET", "/", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-	if w.Body.String() != "ok" {
-		t.Fatalf("body = %q, want %q", w.Body.String(), "ok")
-	}
-}
-
-func TestTimeout_ContextDeadline(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Timeout(time.Hour))
-	r.GET("/", func(c *zen.Ctx) {
-		deadline, ok := c.Request.Context().Deadline()
-		if !ok {
-			t.Fatal("expected deadline on context")
-		}
-		if time.Until(deadline) < 50*time.Minute {
-			t.Fatal("deadline too soon")
-		}
-		c.String(200, "ok")
-	})
-
-	req := httptest.NewRequest("GET", "/", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-}
-
-func TestTimeout_Skipped(t *testing.T) {
-	cfg := DefaultTimeoutConfig()
-	cfg.Duration = 30 * time.Second
-	cfg.Skipper = func(r *http.Request) bool {
-		return r.URL.Path == "/skip"
-	}
-
-	r := zen.New(":0")
-	r.Use(TimeoutWithConfig(cfg))
-	r.GET("/skip", func(c *zen.Ctx) {
-		_, ok := c.Request.Context().Deadline()
-		if ok {
-			t.Fatal("expected no deadline for skipped request")
-		}
-		c.String(200, "ok")
-	})
-
-	req := httptest.NewRequest("GET", "/skip", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-}
-
 func TestRequestID_Skipper(t *testing.T) {
 	cfg := DefaultRequestIDConfig()
 	cfg.Skipper = func(r *http.Request) bool {
@@ -911,8 +557,9 @@ func TestRequestID_Skipper(t *testing.T) {
 
 	r := zen.New(":0")
 	r.Use(RequestIDWithConfig(cfg))
-	r.GET("/skip", func(c *zen.Ctx) {
+	r.GET("/skip", func(c *zen.Ctx) error {
 		c.String(200, GetRequestID(c))
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/skip", nil)

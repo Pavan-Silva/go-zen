@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Pavan-Silva/go-zen"
-	"github.com/Pavan-Silva/go-zen/internal/bytesconv"
+	"github.com/Pavan-Silva/go-zen/v2"
+	"github.com/Pavan-Silva/go-zen/v2/internal/bytesconv"
 )
 
 // CORSConfig holds CORS middleware configuration.
@@ -49,7 +49,7 @@ func CORS(config CORSConfig) zen.HandlerFunc {
 	exposeHeadersStr := strings.Join(config.ExposeHeaders, ", ")
 	maxAgeStr := strconv.Itoa(config.MaxAge)
 
-	return func(c *zen.Ctx) {
+	return func(c *zen.Ctx) error {
 		origin := ""
 		if ov := c.Request.Header["Origin"]; len(ov) > 0 {
 			origin = ov[0]
@@ -57,8 +57,7 @@ func CORS(config CORSConfig) zen.HandlerFunc {
 
 		// No Origin header means this is not a cross-origin request.
 		if origin == "" {
-			c.Next()
-			return
+			return c.Next()
 		}
 
 		// Check origin against allowed list.
@@ -67,7 +66,7 @@ func CORS(config CORSConfig) zen.HandlerFunc {
 				// Abort with forbidden status.
 				c.Response.WriteHeader(http.StatusForbidden)
 				_, _ = c.Response.Write(bytesconv.StringToBytes("CORS: Origin Disallowed"))
-				return
+				return nil
 			}
 		}
 
@@ -106,10 +105,10 @@ func CORS(config CORSConfig) zen.HandlerFunc {
 
 			// Return 204 for preflight.
 			c.Response.WriteHeader(http.StatusNoContent)
-			return
+			return nil
 		}
 
 		// Continue to next handler.
-		c.Next()
+		return c.Next()
 	}
 }

@@ -10,11 +10,12 @@ import (
 
 func TestSSEvent_FullHTTP(t *testing.T) {
 	r := New(":0")
-	r.GET("/events", func(c *Ctx) {
+	r.GET("/events", func(c *Ctx) error {
 		c.Response.Header().Set("Content-Type", "text/event-stream")
 		if err := c.SSEvent("update", "hello"); err != nil {
 			t.Errorf("SSEvent error: %v", err)
 		}
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/events", nil)
@@ -35,11 +36,12 @@ func TestSSEvent_FullHTTP(t *testing.T) {
 
 func TestSSEvent_JSON(t *testing.T) {
 	r := New(":0")
-	r.GET("/events", func(c *Ctx) {
+	r.GET("/events", func(c *Ctx) error {
 		c.Response.Header().Set("Content-Type", "text/event-stream")
 		if err := c.SSEvent("", map[string]string{"msg": "hello"}); err != nil {
 			t.Errorf("SSEvent error: %v", err)
 		}
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/events", nil)
@@ -57,10 +59,11 @@ func TestSSEvent_JSON(t *testing.T) {
 
 func TestSSEvent_Headers(t *testing.T) {
 	r := New(":0")
-	r.GET("/events", func(c *Ctx) {
+	r.GET("/events", func(c *Ctx) error {
 		if err := c.SSEvent("msg", "hello"); err != nil {
 			t.Errorf("SSEvent error: %v", err)
 		}
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/events", nil)

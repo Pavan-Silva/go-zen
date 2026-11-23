@@ -3,15 +3,15 @@ package middleware
 import (
 	"net/http"
 
-	"github.com/Pavan-Silva/go-zen"
+	"github.com/Pavan-Silva/go-zen/v2"
 )
 
 // CrossOriginProtectionConfig configures the native Go Cross-Origin CSRF protection.
 type CrossOriginProtectionConfig struct {
-	Skipper                zen.SkipFunc     // Optional function to skip CSRF checks for certain requests.
-	TrustedOrigins         []string         // Origins trusted to make cross-origin requests.
-	InsecureBypassPatterns []string         // URL patterns that bypass CSRF protection.
-	DenyHandler            func(c *zen.Ctx) // Custom handler invoked when a request is denied.
+	Skipper                zen.SkipFunc           // Optional function to skip CSRF checks for certain requests.
+	TrustedOrigins         []string               // Origins trusted to make cross-origin requests.
+	InsecureBypassPatterns []string               // URL patterns that bypass CSRF protection.
+	DenyHandler            func(c *zen.Ctx) error // Custom handler invoked when a request is denied.
 }
 
 // DefaultCrossOriginProtectionConfig returns an empty configuration structure.
@@ -38,24 +38,20 @@ func CrossOriginProtectionWithConfig(config CrossOriginProtectionConfig) zen.Han
 		cop.AddInsecureBypassPattern(pattern)
 	}
 
-	return func(c *zen.Ctx) {
+	return func(c *zen.Ctx) error {
 		// Respect the custom framework skipper guard
 		if skipIfSkipped(c, config.Skipper) {
-			return
+			return nil
 		}
 
 		// Let the standard library inspect browser-native context headers (Sec-Fetch-Site / Origin)
 		if err := cop.Check(c.Request); err != nil {
 			if config.DenyHandler != nil {
-				config.DenyHandler(c)
-				return
+				return config.DenyHandler(c)
 			}
-
-			// Framework Aware Error Write: Ensures your console Logger captures the 403 Forbidden state
-			c.Error(http.StatusForbidden, http.StatusText(http.StatusForbidden))
-			return
+			return zen.Forbidden(http.StatusText(http.StatusForbidden))
 		}
 
-		c.Next()
+		return c.Next()
 	}
 }

@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"runtime/debug"
 
-	"github.com/Pavan-Silva/go-zen"
-	"github.com/Pavan-Silva/go-zen/internal/log"
+	"github.com/Pavan-Silva/go-zen/v2"
+	"github.com/Pavan-Silva/go-zen/v2/internal/log"
 )
 
 // Recover catches panics, logs the stack trace, and sends a 500 response.
@@ -19,7 +19,7 @@ import (
 //	r := zen.New(":8080")
 //	r.Use(middleware.Recover) // Must be first
 //	r.Use(middleware.Logger)
-func Recover(c *zen.Ctx) {
+func Recover(c *zen.Ctx) error {
 	defer func() {
 		if err := recover(); err != nil {
 			stack := debug.Stack()
@@ -30,5 +30,5 @@ func Recover(c *zen.Ctx) {
 		}
 	}()
 
-	c.Next()
+	return c.Next()
 }

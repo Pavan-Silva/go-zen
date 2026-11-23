@@ -22,12 +22,13 @@ type testFormJSONFallback struct {
 func TestBindForm_Valid(t *testing.T) {
 	r := New(":0")
 	var captured testFormUser
-	r.POST("/form", func(c *Ctx) {
+	r.POST("/form", func(c *Ctx) error {
 		if err := c.BindForm(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.JSON(200, captured)
+		return nil
 	})
 
 	data := url.Values{}
@@ -58,12 +59,13 @@ func TestBindForm_Valid(t *testing.T) {
 func TestBindForm_JSONTagFallback(t *testing.T) {
 	r := New(":0")
 	var captured testFormJSONFallback
-	r.POST("/form", func(c *Ctx) {
+	r.POST("/form", func(c *Ctx) error {
 		if err := c.BindForm(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.JSON(200, captured)
+		return nil
 	})
 
 	data := url.Values{}
@@ -86,12 +88,13 @@ func TestBindForm_JSONTagFallback(t *testing.T) {
 func TestBindForm_InvalidType(t *testing.T) {
 	r := New(":0")
 	var captured testFormUser
-	r.POST("/form", func(c *Ctx) {
+	r.POST("/form", func(c *Ctx) error {
 		if err := c.BindForm(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	data := url.Values{}
@@ -110,16 +113,17 @@ func TestBindForm_InvalidType(t *testing.T) {
 func TestBindForm_Validation(t *testing.T) {
 	r := New(":0")
 	var captured testFormUser
-	r.POST("/form", func(c *Ctx) {
+	r.POST("/form", func(c *Ctx) error {
 		if err := c.BindForm(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		if err := c.Validate(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	data := url.Values{}
@@ -139,12 +143,13 @@ func TestBindForm_Validation(t *testing.T) {
 func TestBindForm_ToMap(t *testing.T) {
 	r := New(":0")
 	var captured map[string]string
-	r.POST("/form", func(c *Ctx) {
+	r.POST("/form", func(c *Ctx) error {
 		if err := c.BindForm(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	data := url.Values{}
@@ -172,12 +177,13 @@ func TestBindForm_BoolVariants(t *testing.T) {
 
 	r := New(":0")
 	var captured BoolForm
-	r.POST("/bools", func(c *Ctx) {
+	r.POST("/bools", func(c *Ctx) error {
 		if err := c.BindForm(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.JSON(200, captured)
+		return nil
 	})
 
 	data := url.Values{}
@@ -206,12 +212,13 @@ func TestBindForm_MissingFields(t *testing.T) {
 
 	r := New(":0")
 	var captured PartialForm
-	r.POST("/form", func(c *Ctx) {
+	r.POST("/form", func(c *Ctx) error {
 		if err := c.BindForm(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.JSON(200, captured)
+		return nil
 	})
 
 	data := url.Values{}
@@ -236,9 +243,10 @@ func TestBindForm_MissingFields(t *testing.T) {
 func BenchmarkBindForm(b *testing.B) {
 	r := New(":0")
 	var captured testFormUser
-	r.POST("/form", func(c *Ctx) {
+	r.POST("/form", func(c *Ctx) error {
 		_ = c.BindForm(&captured)
 		c.String(200, "ok")
+		return nil
 	})
 
 	data := url.Values{}

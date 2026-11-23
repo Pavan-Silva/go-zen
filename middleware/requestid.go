@@ -4,7 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 
-	"github.com/Pavan-Silva/go-zen"
+	"github.com/Pavan-Silva/go-zen/v2"
 )
 
 // HeaderXRequestID is the canonical header name for request IDs.
@@ -50,9 +50,9 @@ func RequestIDWithConfig(config RequestIDConfig) zen.HandlerFunc {
 		config.Generator = defaultRequestIDGenerator
 	}
 
-	return func(c *zen.Ctx) {
+	return func(c *zen.Ctx) error {
 		if skipIfSkipped(c, config.Skipper) {
-			return
+			return nil
 		}
 
 		id := c.Request.Header.Get(config.Header)
@@ -63,7 +63,7 @@ func RequestIDWithConfig(config RequestIDConfig) zen.HandlerFunc {
 		c.Response.Header().Set(config.Header, id)
 		c.Set("request_id", id)
 
-		c.Next()
+		return c.Next()
 	}
 }
 

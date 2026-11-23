@@ -32,13 +32,11 @@ func LoadTemplates(fsys fs.FS, pattern string) (*Templates, error) {
 // Render executes a named template and writes the result to the response.
 // Sets Content-Type to "text/html; charset=utf-8".
 //
-// Execution errors are logged but not returned.
-//
 // Example:
 //
-//	c.Render(http.StatusOK, t, "index.html", map[string]any{"title": "Home"})
-func (c *Ctx) Render(status int, tmpl *Templates, name string, data any) {
-	c.writeResponse("template render", status, contentTypeHTML, func() error {
+//	return c.Render(http.StatusOK, t, "index.html", map[string]any{"title": "Home"})
+func (c *Ctx) Render(status int, tmpl *Templates, name string, data any) error {
+	return c.writeResponse(status, contentTypeHTML, func() error {
 		return tmpl.tmpl.ExecuteTemplate(c.Response, filepath.Base(name), data)
 	})
 }

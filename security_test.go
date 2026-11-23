@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Pavan-Silva/go-zen/rbac"
+	"github.com/Pavan-Silva/go-zen/v2/rbac"
 )
 
 type testAuthenticator struct {
@@ -40,9 +40,10 @@ func TestEnableAuth_Success(t *testing.T) {
 	}))
 
 	var captured *User
-	r.GET("/protected", func(c *Ctx) {
+	r.GET("/protected", func(c *Ctx) error {
 		captured = c.GetUser()
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/protected", nil)
@@ -64,8 +65,9 @@ func TestEnableAuth_Failure(t *testing.T) {
 	r := New(":0")
 	r.Use(EnableAuth(&testAuthenticator{err: errUnauth}))
 
-	r.GET("/protected", func(c *Ctx) {
+	r.GET("/protected", func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/protected", nil)
@@ -82,9 +84,10 @@ func TestEnableAuth_Skip(t *testing.T) {
 	r.Use(EnableAuth(&testAuthenticator{err: errUnauth}, SkipPaths("/public")))
 
 	var captured bool
-	r.GET("/public", func(c *Ctx) {
+	r.GET("/public", func(c *Ctx) error {
 		captured = true
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/public", nil)
@@ -107,9 +110,10 @@ func TestRequireRole(t *testing.T) {
 	r.Use(RequireRole("admin", nil))
 
 	var captured bool
-	r.GET("/admin", func(c *Ctx) {
+	r.GET("/admin", func(c *Ctx) error {
 		captured = true
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/admin", nil)
@@ -128,8 +132,9 @@ func TestRequireRole_Failure(t *testing.T) {
 	}))
 	r.Use(RequireRole("admin", nil))
 
-	r.GET("/admin", func(c *Ctx) {
+	r.GET("/admin", func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/admin", nil)
@@ -146,8 +151,9 @@ func TestRequireClaim_AllowsMatchingClaim(t *testing.T) {
 	r.Use(EnableAuth(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Claims: map[string]any{"tenant": "acme"}},
 	}))
-	r.GET("/documents", RequireClaim("tenant", "acme"), func(c *Ctx) {
+	r.GET("/documents", RequireClaim("tenant", "acme"), func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/documents", nil)
@@ -164,8 +170,9 @@ func TestRequireClaim_DeniesMismatchedClaim(t *testing.T) {
 	r.Use(EnableAuth(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Claims: map[string]any{"tenant": "other"}},
 	}))
-	r.GET("/documents", RequireClaim("tenant", "acme"), func(c *Ctx) {
+	r.GET("/documents", RequireClaim("tenant", "acme"), func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/documents", nil)
@@ -179,12 +186,13 @@ func TestRequireClaim_DeniesMismatchedClaim(t *testing.T) {
 
 func TestGetUser_Nil(t *testing.T) {
 	r := New(":0")
-	r.GET("/no-auth", func(c *Ctx) {
+	r.GET("/no-auth", func(c *Ctx) error {
 		u := c.GetUser()
 		if u != nil {
 			t.Fatal("GetUser should return nil when not authenticated")
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/no-auth", nil)
@@ -197,7 +205,7 @@ func TestGetClaim(t *testing.T) {
 	r.Use(EnableAuth(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Claims: map[string]any{"tenant": "acme"}},
 	}))
-	r.GET("/claim", func(c *Ctx) {
+	r.GET("/claim", func(c *Ctx) error {
 		value, ok := c.GetClaim("tenant")
 		if !ok {
 			t.Fatal("expected tenant claim to be found")
@@ -209,6 +217,7 @@ func TestGetClaim(t *testing.T) {
 			t.Fatal("GetClaim should report a missing claim")
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/claim", nil)
@@ -222,11 +231,12 @@ func TestGetClaim(t *testing.T) {
 
 func TestGetClaim_NoUser(t *testing.T) {
 	r := New(":0")
-	r.GET("/no-auth", func(c *Ctx) {
+	r.GET("/no-auth", func(c *Ctx) error {
 		if _, ok := c.GetClaim("tenant"); ok {
 			t.Fatal("GetClaim should be empty without an authenticated user")
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/no-auth", nil)
@@ -243,8 +253,9 @@ func TestRequireAnyRoleMiddleware(t *testing.T) {
 	r.Use(EnableAuth(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Roles: []string{"editor"}},
 	}))
-	r.GET("/docs", RequireAnyRole("admin", "editor"), func(c *Ctx) {
+	r.GET("/docs", RequireAnyRole("admin", "editor"), func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/docs", nil)
@@ -261,8 +272,9 @@ func TestRequireAllRolesMiddleware(t *testing.T) {
 	r.Use(EnableAuth(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Roles: []string{"admin", "editor"}},
 	}))
-	r.GET("/docs", RequireAllRoles("admin", "editor"), func(c *Ctx) {
+	r.GET("/docs", RequireAllRoles("admin", "editor"), func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/docs", nil)
@@ -279,8 +291,9 @@ func TestRequireAllRolesMiddleware_Denied(t *testing.T) {
 	r.Use(EnableAuth(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Roles: []string{"admin"}},
 	}))
-	r.GET("/docs", RequireAllRoles("admin", "editor"), func(c *Ctx) {
+	r.GET("/docs", RequireAllRoles("admin", "editor"), func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/docs", nil)
@@ -298,8 +311,9 @@ func TestRequireAnyPermission(t *testing.T) {
 	r.Use(EnableAuth(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Roles: []string{"viewer"}},
 	}))
-	r.GET("/docs", RequireAnyPermission("admin:system", "docs:read"), func(c *Ctx) {
+	r.GET("/docs", RequireAnyPermission("admin:system", "docs:read"), func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/docs", nil)
@@ -317,8 +331,9 @@ func TestRequireAllPermissions(t *testing.T) {
 	r.Use(EnableAuth(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Roles: []string{"editor"}},
 	}))
-	r.GET("/docs", RequireAllPermissions("docs:read", "docs:write"), func(c *Ctx) {
+	r.GET("/docs", RequireAllPermissions("docs:read", "docs:write"), func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/docs", nil)
@@ -336,8 +351,9 @@ func TestRequireAllPermissions_Denied(t *testing.T) {
 	r.Use(EnableAuth(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Roles: []string{"viewer"}},
 	}))
-	r.GET("/docs", RequireAllPermissions("docs:read", "docs:write"), func(c *Ctx) {
+	r.GET("/docs", RequireAllPermissions("docs:read", "docs:write"), func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/docs", nil)
@@ -427,8 +443,9 @@ func TestRequirePermission_Allowed(t *testing.T) {
 			Roles: []string{"editor"},
 		},
 	}))
-	r.GET("/docs", RequirePermission("docs:write"), func(c *Ctx) {
+	r.GET("/docs", RequirePermission("docs:write"), func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/docs", nil)
@@ -449,8 +466,9 @@ func TestRequirePermission_Denied(t *testing.T) {
 			Roles: []string{"viewer"},
 		},
 	}))
-	r.GET("/admin", RequirePermission("admin:system"), func(c *Ctx) {
+	r.GET("/admin", RequirePermission("admin:system"), func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/admin", nil)
@@ -464,8 +482,9 @@ func TestRequirePermission_Denied(t *testing.T) {
 
 func TestRequirePermission_NoUser(t *testing.T) {
 	r := New(":0")
-	r.GET("/noauth", RequirePermission("read:anything"), func(c *Ctx) {
+	r.GET("/noauth", RequirePermission("read:anything"), func(c *Ctx) error {
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/noauth", nil)
@@ -484,9 +503,10 @@ func TestEngine_EnableAuth(t *testing.T) {
 	})
 
 	var captured *User
-	r.GET("/protected", func(c *Ctx) {
+	r.GET("/protected", func(c *Ctx) error {
 		captured = c.GetUser()
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/protected", nil)

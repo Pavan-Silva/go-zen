@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
-
-	"github.com/Pavan-Silva/go-zen/internal/log"
 )
 
 // Response content types shared across the response methods.
@@ -17,10 +15,7 @@ const (
 	contentTypeText = "text/plain; charset=utf-8"
 )
 
-// setContentType sets the Content-Type header using direct map access,
-// bypassing the canonicalization overhead of http.Header.Set.
-// Only writes when the header is absent, avoiding a heap-allocated
-// []string{ct} on every call when the value is already present.
+// setContentType sets the Content-Type header only when absent.
 func (c *Ctx) setContentType(ct string) {
 	h := c.Response.Header()
 	if _, exists := h["Content-Type"]; !exists {
@@ -28,145 +23,82 @@ func (c *Ctx) setContentType(ct string) {
 	}
 }
 
-// writeResponse commits the content type and status, then runs write to
-// produce the response body. Write errors are logged with the given label,
-// not returned — the response methods never surface them (Stream is the
-// exception: it returns its write error to the caller).
-func (c *Ctx) writeResponse(label string, status int, contentType string, write func() error) {
+// writeResponse commits the content type and status, then writes the body.
+func (c *Ctx) writeResponse(status int, contentType string, write func() error) error {
 	c.setContentType(contentType)
 	c.Response.WriteHeader(status)
-	if err := write(); err != nil {
-		log.Error("HTTP: %s error: %v", label, err)
-	}
+	return write()
 }
 
 // HTML writes an HTML string directly to the response with the given HTTP status.
-// The response Content-Type header is automatically set to "text/html; charset=utf-8".
-//
-// Example:
-//
-//	c.HTML(http.StatusOK, "<h1>Hello World</h1>")
-func (c *Ctx) HTML(status int, html string) {
-	c.writeResponse("HTML response write", status, contentTypeHTML, func() error {
+func (c *Ctx) HTML(status int, html string) error {
+	return c.writeResponse(status, contentTypeHTML, func() error {
 		_, err := io.WriteString(c.Response, html)
 		return err
 	})
 }
 
 // String writes a plain text string directly to the response with the given HTTP status.
-//
-// Example:
-//
-//	c.String(http.StatusOK, "Hello World")
-func (c *Ctx) String(status int, text string) {
-	c.writeResponse("string response write", status, contentTypeText, func() error {
+func (c *Ctx) String(status int, text string) error {
+	return c.writeResponse(status, contentTypeText, func() error {
 		_, err := io.WriteString(c.Response, text)
 		return err
 	})
 }
 
-// Status writes a response header with no-body and the given HTTP status.
-//
-// Example:
-//
-//	c.Status(http.StatusNoContent)
-func (c *Ctx) Status(status int) {
+// Status writes a response header with no body and the given HTTP status.
+func (c *Ctx) Status(status int) error {
 	c.Response.WriteHeader(status)
+	return nil
 }
 
 // Redirect sends an HTTP redirect to the specified location.
-// It sets the Location header and writes the provided redirect status.
-//
-// Example:
-//
-//	c.Redirect(http.StatusMovedPermanently, "https://example.com/new")
-func (c *Ctx) Redirect(status int, location string) {
+func (c *Ctx) Redirect(status int, location string) error {
 	http.Redirect(c.Response, c.Request, location, status)
+	return nil
 }
 
 // File sends the requested file as the HTTP response body.
-// The content type is inferred automatically and errors are handled by http.ServeFile.
-//
-// Example:
-//
-//	c.File("/tmp/report.pdf")
-func (c *Ctx) File(filePath string) {
+func (c *Ctx) File(filePath string) error {
 	http.ServeFile(c.Response, c.Request, filePath)
+	return nil
 }
 
 // Attachment sends the requested file as a downloadable attachment.
-// The Content-Disposition header is set with the provided attachment name.
-// If attachmentName is empty, the file base name is used.
-//
-// Example:
-//
-//	c.Attachment("/tmp/report.pdf", "monthly-report.pdf")
-func (c *Ctx) Attachment(filePath, attachmentName string) {
+func (c *Ctx) Attachment(filePath, attachmentName string) error {
 	if attachmentName == "" {
 		attachmentName = filepath.Base(filePath)
 	}
-
 	c.Response.Header().Set("Content-Disposition", `attachment; filename="`+url.PathEscape(attachmentName)+`"`)
 	http.ServeFile(c.Response, c.Request, filePath)
+	return nil
 }
 
 // Inline sends the requested file to be displayed inline by the browser.
-// The Content-Disposition header is set to inline.
-//
-// Example:
-//
-//	c.Inline("/tmp/image.png")
-func (c *Ctx) Inline(filePath string) {
+func (c *Ctx) Inline(filePath string) error {
 	c.Response.Header().Set("Content-Disposition", "inline")
 	http.ServeFile(c.Response, c.Request, filePath)
+	return nil
 }
 
 // Blob writes a byte slice as the response body with the given content type.
-// The response Content-Type is set to the provided MIME type.
-//
-// Example:
-//
-//	data := []byte("id,name\n1,John Doe")
-//	c.Blob(http.StatusOK, "text/csv", data)
-func (c *Ctx) Blob(status int, contentType string, data []byte) {
-	c.writeResponse("blob response write", status, contentType, func() error {
+func (c *Ctx) Blob(status int, contentType string, data []byte) error {
+	return c.writeResponse(status, contentType, func() error {
 		_, err := c.Response.Write(data)
 		return err
 	})
 }
 
 // Stream copies data from an io.Reader to the response body with the given content type.
-// The response Content-Type is set to the provided MIME type.
-//
-// Example:
-//
-//	f, err := os.Open("/tmp/image.png")
-//	if err != nil {
-//	    return err
-//	}
-//	defer f.Close()
-//	return c.Stream(http.StatusOK, "image/png", f)
 func (c *Ctx) Stream(status int, contentType string, body io.Reader) error {
 	c.setContentType(contentType)
 	c.Response.WriteHeader(status)
-	if _, err := io.Copy(c.Response, body); err != nil {
-		log.Error("HTTP: response stream error: %v", err)
-		return err
-	}
-	return nil
+	_, err := io.Copy(c.Response, body)
+	return err
 }
 
 // Error writes a plain text error message to the response with the given HTTP status.
-// Unlike JSON(), this sends plain text without JSON encoding, similar to http.Error().
-// The response Content-Type header is set to "text/plain; charset=utf-8".
-//
-// This is the preferred method for simple error responses where JSON structure
-// is not needed. For structured error responses, use JSON() with a plain map or
-// custom struct.
-//
-// Example:
-//
-//	c.Error(http.StatusBadRequest, "invalid email format")
-func (c *Ctx) Error(status int, message string) {
+func (c *Ctx) Error(status int, message string) error {
 	http.Error(c.Response, message, status)
+	return nil
 }

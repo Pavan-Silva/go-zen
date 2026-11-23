@@ -71,8 +71,10 @@ func rawQueryParam(query, name string) string {
 //
 //	id := c.Param("id")  // GET /users/42 -> "42"
 func (c *Ctx) Param(key string) string {
-	v, _ := c.ps.get(key)
-	return v
+	if c.Request == nil {
+		return ""
+	}
+	return c.Request.PathValue(key)
 }
 
 // QueryParams returns all query parameters from the request URL as a map.
@@ -113,9 +115,13 @@ func (c *Ctx) DefaultParam(key, defaultVal string) string {
 
 // Params returns all matched URL path parameters as a map.
 func (c *Ctx) Params() map[string]string {
-	m := make(map[string]string, len(c.ps))
-	for _, p := range c.ps {
-		m[p.Key] = p.Value
+	if c.Request == nil {
+		return nil
+	}
+	names := pathParamNames(c.Request.Pattern)
+	m := make(map[string]string, len(names))
+	for _, name := range names {
+		m[name] = c.Request.PathValue(name)
 	}
 	return m
 }

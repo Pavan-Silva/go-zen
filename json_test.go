@@ -16,12 +16,13 @@ type testJSONUser struct {
 func TestBindJSON_Valid(t *testing.T) {
 	r := New(":0")
 	var captured testJSONUser
-	r.POST("/user", func(c *Ctx) {
+	r.POST("/user", func(c *Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.JSON(200, captured)
+		return nil
 	})
 
 	body := strings.NewReader(`{"name":"John","email":"john@example.com","age":30}`)
@@ -40,12 +41,13 @@ func TestBindJSON_Valid(t *testing.T) {
 func TestBindJSON_Malformed(t *testing.T) {
 	r := New(":0")
 	var captured testJSONUser
-	r.PATCH("/user", func(c *Ctx) {
+	r.PATCH("/user", func(c *Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	body := strings.NewReader(`{invalid json}`)
@@ -61,12 +63,13 @@ func TestBindJSON_Malformed(t *testing.T) {
 func TestBindJSON_TrailingData(t *testing.T) {
 	r := New(":0")
 	var captured testJSONUser
-	r.POST("/user", func(c *Ctx) {
+	r.POST("/user", func(c *Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	body := strings.NewReader(`{"name":"John","email":"john@example.com","age":30}{"name":"Jane"}`)
@@ -74,24 +77,25 @@ func TestBindJSON_TrailingData(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200 (decoder ignores trailing data)", w.Code)
+	if w.Code != 400 {
+		t.Fatalf("status = %d, want 400 (json/v2 rejects trailing data)", w.Code)
 	}
 }
 
 func TestBindJSON_Validation(t *testing.T) {
 	r := New(":0")
 	var captured testJSONUser
-	r.POST("/user", func(c *Ctx) {
+	r.POST("/user", func(c *Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		if err := c.Validate(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	body := strings.NewReader(`{"name":"","email":"invalid"}`)
@@ -107,12 +111,13 @@ func TestBindJSON_Validation(t *testing.T) {
 func TestBindJSON_NonStruct(t *testing.T) {
 	r := New(":0")
 	var captured map[string]any
-	r.POST("/map", func(c *Ctx) {
+	r.POST("/map", func(c *Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
-			return
+			return nil
 		}
 		c.JSON(200, captured)
+		return nil
 	})
 
 	body := strings.NewReader(`{"key":"value"}`)
@@ -130,8 +135,9 @@ func TestBindJSON_NonStruct(t *testing.T) {
 
 func TestJSON_Response(t *testing.T) {
 	r := New(":0")
-	r.GET("/json", func(c *Ctx) {
+	r.GET("/json", func(c *Ctx) error {
 		c.JSON(201, map[string]any{"id": 1, "name": "test"})
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/json", nil)
@@ -156,27 +162,29 @@ func TestJSON_Response(t *testing.T) {
 
 func TestJSON_EncodeError(t *testing.T) {
 	r := New(":0")
-	r.GET("/bad", func(c *Ctx) {
-		c.JSON(200, make(chan int))
+	r.GET("/bad", func(c *Ctx) error {
+		return c.JSON(200, make(chan int))
 	})
 
 	req := httptest.NewRequest("GET", "/bad", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	// Without delayedStatusWriter, the status (200) is already sent before
-	// the encode error occurs. The error is logged but status can't be changed.
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200 (status already sent before encode error)", w.Code)
+	if w.Code != 500 {
+		t.Fatalf("status = %d, want 500 (encode errors propagate)", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "Internal Server Error") {
+		t.Fatalf("body = %q, want generic server error", w.Body.String())
 	}
 }
 
 func BenchmarkBindJSON(b *testing.B) {
 	r := New(":0")
 	var captured testJSONUser
-	r.POST("/user", func(c *Ctx) {
+	r.POST("/user", func(c *Ctx) error {
 		_ = c.BindJSON(&captured)
 		c.String(200, "ok")
+		return nil
 	})
 
 	body := strings.NewReader(`{"name":"John","email":"john@example.com","age":30}`)
@@ -192,8 +200,9 @@ func BenchmarkBindJSON(b *testing.B) {
 
 func BenchmarkJSON(b *testing.B) {
 	r := New(":0")
-	r.GET("/json", func(c *Ctx) {
+	r.GET("/json", func(c *Ctx) error {
 		c.JSON(200, map[string]any{"id": 1, "name": "benchmark", "active": true})
+		return nil
 	})
 
 	b.ReportAllocs()

@@ -17,13 +17,14 @@ func TestBindHeader(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/headers", func(c *Ctx) {
+	r.GET("/headers", func(c *Ctx) error {
 		var h Headers
 		if err := c.BindHeaders(&h); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, h)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/headers", nil)
@@ -47,13 +48,14 @@ func TestBindHeader_NotFound(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/headers", func(c *Ctx) {
+	r.GET("/headers", func(c *Ctx) error {
 		var h Headers
 		if err := c.BindHeaders(&h); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, h)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/headers", nil)
@@ -67,14 +69,15 @@ func TestBindHeader_NotFound(t *testing.T) {
 
 func TestBindHeader_InvalidDest(t *testing.T) {
 	r := New(":0")
-	r.GET("/headers", func(c *Ctx) {
+	r.GET("/headers", func(c *Ctx) error {
 		// Pass a non-pointer (invalid dest)
 		var h struct{}
 		if err := c.BindHeaders(h); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.String(200, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/headers", nil)
@@ -96,13 +99,14 @@ func TestBind_ValidationSingleStage(t *testing.T) {
 	r := New(":0")
 	r.EnableAutoValidation() // Enable auto-validation
 
-	r.POST("/items/{id}", func(c *Ctx) {
+	r.POST("/items/{id}", func(c *Ctx) error {
 		var req Request
 		if err := c.Bind(&req); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, req)
+		return nil
 	})
 
 	body := `{"name":"John"}`
@@ -126,13 +130,14 @@ func TestBind_TagFallbacks(t *testing.T) {
 
 	r := New(":0")
 
-	r.GET("/test/{param_val}", func(c *Ctx) {
+	r.GET("/test/{param_val}", func(c *Ctx) error {
 		var req Request
 		if err := c.Bind(&req); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, req)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/test/hello?json_val=world&Untagged=yes", nil)
@@ -159,12 +164,13 @@ func TestBind_TagFallback_JSONDash(t *testing.T) {
 
 	r := New(":0")
 	var captured Request
-	r.GET("/test", func(c *Ctx) {
+	r.GET("/test", func(c *Ctx) error {
 		if err := c.BindQueryParams(&captured); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.String(http.StatusOK, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/test?JSONIgnored=bound", nil)
@@ -193,13 +199,14 @@ func TestBind_SliceCustomElements(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/test", func(c *Ctx) {
+	r.GET("/test", func(c *Ctx) error {
 		var req Request
 		if err := c.BindQueryParams(&req); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, req.Ints)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/test?ints=abc&ints=xy", nil)
@@ -263,18 +270,19 @@ func TestPluggableXMLSerializer(t *testing.T) {
 	r := New(":0")
 	r.XMLSerializer = CustomXMLSerializer{}
 
-	r.POST("/xml", func(c *Ctx) {
+	r.POST("/xml", func(c *Ctx) error {
 		var req struct {
 			Val string `xml:"val"`
 		}
 		if err := c.BindXML(&req); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		if req.Val != "plugged" {
 			t.Errorf("expected Val to be 'plugged', got %q", req.Val)
 		}
 		c.XML(http.StatusOK, req)
+		return nil
 	})
 
 	body := `<req><val>hello</val></req>`
@@ -296,13 +304,14 @@ func TestFormFile_MaxMultipartMemory(t *testing.T) {
 	r := New(":0")
 	r.MaxMultipartMemory = 1 // 1 byte to force disk storage/check memory limits
 
-	r.POST("/upload", func(c *Ctx) {
+	r.POST("/upload", func(c *Ctx) error {
 		_, _, err := c.FormFile("file")
 		if err != nil {
 			c.String(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.String(http.StatusOK, "ok")
+		return nil
 	})
 
 	body := "--boundary\r\n" +
@@ -336,13 +345,14 @@ func TestBind_RecursiveAndPointerStructs(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/test", func(c *Ctx) {
+	r.GET("/test", func(c *Ctx) error {
 		var req Request
 		if err := c.BindQueryParams(&req); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, req)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/test?name=Alice&city=Paris&age=30", nil)
@@ -368,13 +378,14 @@ func TestBind_HeaderCanonicalOptimization(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/headers", func(c *Ctx) {
+	r.GET("/headers", func(c *Ctx) error {
 		var req Request
 		if err := c.BindHeaders(&req); err != nil {
 			c.Error(http.StatusBadRequest, err.Error())
-			return
+			return nil
 		}
 		c.JSON(http.StatusOK, req)
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/headers", nil)
@@ -400,13 +411,14 @@ func TestBind_SelfReferencingStructReturnsError(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/test", func(c *Ctx) {
+	r.GET("/test", func(c *Ctx) error {
 		var node Node
 		if err := c.BindQueryParams(&node); err != nil {
 			c.String(http.StatusBadRequest, "bind error: "+err.Error())
-			return
+			return nil
 		}
 		c.String(http.StatusOK, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/test?next=child&name=root", nil)
@@ -433,21 +445,22 @@ func TestBind_UnexportedStructFieldSkipped(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/test", func(c *Ctx) {
+	r.GET("/test", func(c *Ctx) error {
 		var o outer
 		if err := c.BindQueryParams(&o); err != nil {
 			c.String(http.StatusBadRequest, "bind error: "+err.Error())
-			return
+			return nil
 		}
 		if o.Name != "jane" {
 			c.String(http.StatusInternalServerError, "name not bound")
-			return
+			return nil
 		}
 		if o.state.X != 0 {
 			c.String(http.StatusInternalServerError, "unexported field must be skipped")
-			return
+			return nil
 		}
 		c.String(http.StatusOK, "ok")
+		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/test?name=jane&x=5", nil)
@@ -466,13 +479,14 @@ func TestBind_TimeWithFormat(t *testing.T) {
 	}
 
 	r := New(":0")
-	r.GET("/test", func(c *Ctx) {
+	r.GET("/test", func(c *Ctx) error {
 		var q req
 		if err := c.BindQueryParams(&q); err != nil {
 			c.String(http.StatusBadRequest, "bind error: "+err.Error())
-			return
+			return nil
 		}
 		c.String(http.StatusOK, q.When.Format("2006-01-02"))
+		return nil
 	})
 
 	httpreq := httptest.NewRequest("GET", "/test?when=2024-03-15", nil)

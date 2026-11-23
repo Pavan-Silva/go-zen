@@ -62,12 +62,11 @@ func TestDefaultQuery_Empty(t *testing.T) {
 }
 
 func TestParams(t *testing.T) {
-	c := &Ctx{
-		ps: params{
-			{Key: "id", Value: "42"},
-			{Key: "slug", Value: "hello-world"},
-		},
-	}
+	r := httptest.NewRequest("GET", "/users/42/hello-world", nil)
+	r.Pattern = "GET /users/{id}/{slug}"
+	r.SetPathValue("id", "42")
+	r.SetPathValue("slug", "hello-world")
+	c := &Ctx{Request: r}
 
 	m := c.Params()
 	if len(m) != 2 {
@@ -91,9 +90,9 @@ func TestParams_Empty(t *testing.T) {
 }
 
 func TestDefaultParam_Present(t *testing.T) {
-	c := &Ctx{
-		ps: params{{Key: "id", Value: "42"}},
-	}
+	r := httptest.NewRequest("GET", "/users/42", nil)
+	r.SetPathValue("id", "42")
+	c := &Ctx{Request: r}
 
 	if got := c.DefaultParam("id", "default"); got != "42" {
 		t.Fatalf("DefaultParam = %q, want %q", got, "42")
@@ -109,9 +108,9 @@ func TestDefaultParam_Missing(t *testing.T) {
 }
 
 func TestDefaultParam_Empty(t *testing.T) {
-	c := &Ctx{
-		ps: params{{Key: "id", Value: ""}},
-	}
+	r := httptest.NewRequest("GET", "/users/", nil)
+	r.SetPathValue("id", "")
+	c := &Ctx{Request: r}
 
 	if got := c.DefaultParam("id", "default"); got != "default" {
 		t.Fatalf("DefaultParam = %q, want %q", got, "default")

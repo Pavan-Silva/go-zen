@@ -24,8 +24,8 @@ func (xmlSerializer) Deserialize(c *Ctx, v any) error {
 }
 
 // XML encodes data as XML and writes it to the response with the given HTTP status code.
-func (c *Ctx) XML(status int, data any) {
-	c.writeResponse("XML encode", status, contentTypeXML, func() error {
+func (c *Ctx) XML(status int, data any) error {
+	return c.writeResponse(status, contentTypeXML, func() error {
 		return c.engine.XMLSerializer.Serialize(c, data)
 	})
 }

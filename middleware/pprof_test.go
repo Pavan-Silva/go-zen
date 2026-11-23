@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Pavan-Silva/go-zen"
+	"github.com/Pavan-Silva/go-zen/v2"
 )
 
 // Regression: with a custom prefix, profile endpoints used to be registered
