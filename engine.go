@@ -300,7 +300,7 @@ func (e *Engine) SetValidator(v Validator) {
 }
 
 // EnableAutoValidation enables automatic Validate() calls after
-// BindJSON, BindXML, and BindForm for this engine.
+// BindJSON and BindXML for this engine.
 func (e *Engine) EnableAutoValidation() {
 	e.autoValidate = true
 }
