@@ -28,7 +28,7 @@
 // # Route Groups
 //
 //	api := r.Group("/api")
-//	api.HandleRaw("GET /health", healthCheck)
+//	api.GET("/health", healthCheck)
 //
 // # Binding and Validation
 //
@@ -46,15 +46,13 @@
 //
 // Handlers receive a small Ctx by value; only ServeMux's own path matching
 // allocates on a matched request. Middleware may replace c.Response or
-// c.Request before calling c.Next to affect downstream handlers. Raw
-// http.Handler routes remain available for interop.
+// c.Request before calling c.Next to affect downstream handlers.
 //
-// # Errors, shutdown, and interop
+// # Errors and shutdown
 //
 // Engine.ErrorHandler customizes error responses. Engine.Shutdown stops the
 // server programmatically and Engine.OnShutdown registers cleanup hooks that
-// run once after in-flight requests drain. WrapMiddleware adapts standard
-// net/http middleware, and HandleRaw mounts raw http.Handler routes.
+// run once after in-flight requests drain.
 //
 // # Performance
 //

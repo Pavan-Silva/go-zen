@@ -32,18 +32,14 @@ func (g *RouterGroup) Group(prefix string, middleware ...HandlerFunc) *RouterGro
 	}
 }
 
-// HandleRaw registers a raw http.Handler on the router using ServeMux syntax
-// ("METHOD /path", {param}, {path...}). The group prefix is prepended to the
-// path automatically.
-//
-// Raw handlers receive the standard request only; zen handlers receive a Ctx
-// value directly.
-func (g *RouterGroup) HandleRaw(pattern string, handler http.Handler) {
-	method, path := splitPattern(pattern)
-	g.registerRoute(method, g.prefix+path, []HandlerFunc{func(c Ctx) error {
+// rawHandler adapts an http.Handler to a zen handler for internal features
+// such as file serving and API docs. It writes to the current response writer
+// and request without replacing them.
+func rawHandler(handler http.Handler) HandlerFunc {
+	return func(c Ctx) error {
 		handler.ServeHTTP(c.Response, c.Request)
 		return nil
-	}})
+	}
 }
 
 // Prefix returns the full path prefix of this group.
@@ -137,14 +133,6 @@ func compileChain(chain []HandlerFunc) HandlerFunc {
 		}
 	}
 	return finalHandler
-}
-
-// splitPattern splits "METHOD /path" on the first space or tab.
-func splitPattern(pattern string) (method, path string) {
-	if idx := strings.IndexAny(pattern, " \t"); idx >= 0 {
-		return pattern[:idx], strings.TrimLeft(pattern[idx+1:], " \t")
-	}
-	return "", pattern
 }
 
 // ensureLeadingSlash adds a leading slash (if absent) and strips trailing

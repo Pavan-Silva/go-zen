@@ -190,25 +190,6 @@ func TestRouter_Middleware_Order(t *testing.T) {
 	}
 }
 
-func TestRouter_HandleRaw(t *testing.T) {
-	r := New(":0")
-	r.HandleRaw("GET /raw", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(200)
-		_, _ = w.Write([]byte("raw"))
-	}))
-
-	req := httptest.NewRequest("GET", "/raw", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-	if w.Body.String() != "raw" {
-		t.Fatalf("body = %q, want %q", w.Body.String(), "raw")
-	}
-}
-
 func TestRouter_File(t *testing.T) {
 	tmp := t.TempDir()
 	path := filepath.Join(tmp, "test.txt")
@@ -368,16 +349,6 @@ func TestRouter_UseAfterRoutes(t *testing.T) {
 	if ran {
 		t.Fatal("middleware registered after routes must not run on earlier routes")
 	}
-}
-
-func TestRouter_HandleRawMissingMethodPanics(t *testing.T) {
-	r := New(":0")
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected HandleRaw without an HTTP method to panic")
-		}
-	}()
-	r.HandleRaw("/missing-method", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 }
 
 // Test per-route middleware

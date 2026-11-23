@@ -127,11 +127,11 @@ func (o *OpenAPI) DocHandler() http.Handler {
 //	doc.RegisterRoutes(&e.RouterGroup)
 //	doc.RegisterRoutes(myGroup) // mounts under myGroup's prefix
 func (o *OpenAPI) RegisterRoutes(r *RouterGroup) {
-	r.HandleRaw("GET "+o.cfg.SpecPath, http.HandlerFunc(o.writeSpec))
+	r.GET(o.cfg.SpecPath, rawHandler(http.HandlerFunc(o.writeSpec)))
 
 	if !o.cfg.DisableUI {
-		r.HandleRaw("GET "+o.cfg.DocPath, http.HandlerFunc(o.writeDoc))
-		r.HandleRaw("GET /openapi/ui/{path...}", http.StripPrefix("/openapi/ui/", http.FileServer(scalar.Assets())))
+		r.GET(o.cfg.DocPath, rawHandler(http.HandlerFunc(o.writeDoc)))
+		r.GET("/openapi/ui/{path...}", rawHandler(http.StripPrefix("/openapi/ui/", http.FileServer(scalar.Assets()))))
 	}
 }
 

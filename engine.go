@@ -154,9 +154,9 @@ func (e *Engine) handleError(w http.ResponseWriter, r *http.Request, err error) 
 
 // File serves a single file at the given path pattern via http.ServeFile.
 func (e *Engine) File(pattern, filePath string) {
-	e.HandleRaw("GET "+pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	e.GET(pattern, rawHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, filePath)
-	}))
+	})))
 }
 
 // Static serves static files from the given OS directory under the specified path prefix.
@@ -178,14 +178,15 @@ func (e *Engine) staticFS(prefix string, filesystem http.FileSystem) {
 
 	fsHandler := http.StripPrefix(prefix, http.FileServer(filesystem))
 
+	handler := rawHandler(fsHandler)
 	if prefix == "/" {
-		e.HandleRaw("GET /{any...}", fsHandler)
-		e.HandleRaw("HEAD /{any...}", fsHandler)
+		e.GET("/{any...}", handler)
+		e.HEAD("/{any...}", handler)
 	} else {
-		e.HandleRaw("GET "+prefix, fsHandler)
-		e.HandleRaw("HEAD "+prefix, fsHandler)
-		e.HandleRaw("GET "+prefix+"/{any...}", fsHandler)
-		e.HandleRaw("HEAD "+prefix+"/{any...}", fsHandler)
+		e.GET(prefix, handler)
+		e.HEAD(prefix, handler)
+		e.GET(prefix+"/{any...}", handler)
+		e.HEAD(prefix+"/{any...}", handler)
 	}
 }
 

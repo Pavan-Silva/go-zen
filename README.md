@@ -75,11 +75,10 @@ defer cancel()
 _ = r.Shutdown(ctx)
 ```
 
-Mount raw `http.Handler` routes with `HandleRaw`, and adapt standard `func(http.Handler) http.Handler` middleware with `WrapMiddleware`:
+Add structured request logging with the slog middleware:
 
 ```go
-r.Use(zen.WrapMiddleware(myMiddleware))
-r.Use(middleware.SlogLogger(slog.Default())) // structured per-request records
+r.Use(middleware.SlogLogger(slog.Default()))
 ```
 
 ### Binding payloads

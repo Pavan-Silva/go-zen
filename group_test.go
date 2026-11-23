@@ -1,7 +1,6 @@
 package zen
 
 import (
-	"net/http"
 	"net/http/httptest"
 	"testing"
 )
@@ -68,25 +67,6 @@ func TestGroup_RootSlashPrefix(t *testing.T) {
 	}
 	if !called {
 		t.Fatal("handler not called for route registered via Group(\"/\")")
-	}
-}
-
-func TestGroup_HandleRaw(t *testing.T) {
-	r := New(":0")
-	api := r.Group("/api")
-	api.HandleRaw("GET /raw", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("raw"))
-	}))
-
-	req := httptest.NewRequest("GET", "/api/raw", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-	if w.Body.String() != "raw" {
-		t.Fatalf("body = %q", w.Body.String())
 	}
 }
 
