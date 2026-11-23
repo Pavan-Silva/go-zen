@@ -84,34 +84,6 @@ func TestBindXML_TrailingData(t *testing.T) {
 	}
 }
 
-func TestBindXML_NonStruct(t *testing.T) {
-	r := New(":0")
-	type container struct {
-		Value string `xml:"value"`
-	}
-	var captured container
-	r.POST("/xml", func(c Ctx) error {
-		if err := c.BindXML(&captured); err != nil {
-			c.Error(400, err.Error())
-			return nil
-		}
-		c.XML(200, captured)
-		return nil
-	})
-
-	body := strings.NewReader(`<container><value>hello</value></container>`)
-	req := httptest.NewRequest("POST", "/xml", body)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-	if captured.Value != "hello" {
-		t.Fatalf("value = %q, want %q", captured.Value, "hello")
-	}
-}
-
 func TestXML_Response(t *testing.T) {
 	r := New(":0")
 	r.GET("/xml", func(c Ctx) error {

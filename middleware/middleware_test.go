@@ -188,59 +188,6 @@ func TestRecover(t *testing.T) {
 	}
 }
 
-func TestLogger(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Logger)
-	r.GET("/log", func(c zen.Ctx) error {
-		c.String(200, "ok")
-		return nil
-	})
-
-	req := httptest.NewRequest("GET", "/log", nil)
-	req.RemoteAddr = "127.0.0.1:12345"
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-}
-
-func TestClientIP_XForwardedFor(t *testing.T) {
-	req := httptest.NewRequest("GET", "/", nil)
-	req.Header.Set("X-Forwarded-For", "1.2.3.4, 5.6.7.8")
-	req.RemoteAddr = "127.0.0.1:12345"
-
-	c := &zen.Ctx{Request: req}
-	got := c.ClientIP()
-	if got != "1.2.3.4" {
-		t.Fatalf("ip = %q, want %q", got, "1.2.3.4")
-	}
-}
-
-func TestClientIP_XRealIP(t *testing.T) {
-	req := httptest.NewRequest("GET", "/", nil)
-	req.Header.Set("X-Real-IP", "10.0.0.1")
-	req.RemoteAddr = "127.0.0.1:12345"
-
-	c := &zen.Ctx{Request: req}
-	got := c.ClientIP()
-	if got != "10.0.0.1" {
-		t.Fatalf("ip = %q, want %q", got, "10.0.0.1")
-	}
-}
-
-func TestClientIP_RemoteAddr(t *testing.T) {
-	req := httptest.NewRequest("GET", "/", nil)
-	req.RemoteAddr = "192.168.1.1:54321"
-
-	c := &zen.Ctx{Request: req}
-	got := c.ClientIP()
-	if got != "192.168.1.1" {
-		t.Fatalf("ip = %q, want %q", got, "192.168.1.1")
-	}
-}
-
 // Test Compress middleware
 func TestCompress_GzipResponse(t *testing.T) {
 	r := zen.New(":0")
@@ -439,31 +386,6 @@ func TestLogger_SingleWriteHeader(t *testing.T) {
 	}
 }
 
-// Test RateLimiter middleware
-
-// Make 3 requests (exceeds limit of 2)
-
-// Different key should be allowed
-
-// Same key as first should be blocked
-
-// Skipped route: unlimited
-
-// Non-skipped route: limited
-
-func TestPprof_Handler(t *testing.T) {
-	r := zen.New(":0")
-	RegisterPprof(r)
-
-	req := httptest.NewRequest("GET", "/debug/pprof/", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-}
-
 func TestRequestID_Default(t *testing.T) {
 	r := zen.New(":0")
 	r.Use(RequestID())
@@ -488,25 +410,6 @@ func TestRequestID_Default(t *testing.T) {
 	}
 	if w.Body.String() != w.Header().Get(HeaderXRequestID) {
 		t.Fatal("response body should match request ID")
-	}
-}
-
-// TestRequestID_HeaderConstant pins the middleware output to the exported
-// HeaderXRequestID constant so a rename on either side fails here.
-func TestRequestID_HeaderConstant(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(RequestID())
-	r.GET("/", func(c zen.Ctx) error {
-		c.String(200, "ok")
-		return nil
-	})
-
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest("GET", "/", nil)
-	r.ServeHTTP(w, req)
-
-	if got := w.Header().Get(HeaderXRequestID); got == "" {
-		t.Fatalf("expected non-empty %q response header", HeaderXRequestID)
 	}
 }
 

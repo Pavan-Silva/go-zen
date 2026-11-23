@@ -15,15 +15,9 @@ type RouterGroup struct {
 }
 
 // Use appends middleware to the group. Middleware runs for every route registered on this group.
+// Call before registering routes or serving requests.
 func (g *RouterGroup) Use(middleware ...HandlerFunc) {
-	if g.engine == nil {
-		g.middleware = append(g.middleware, middleware...)
-		return
-	}
-
-	g.engine.mu.Lock()
 	g.middleware = append(g.middleware, middleware...)
-	g.engine.mu.Unlock()
 }
 
 // Group creates a child group with an additional path prefix and optional middleware.
@@ -39,8 +33,8 @@ func (g *RouterGroup) Group(prefix string, middleware ...HandlerFunc) *RouterGro
 }
 
 // HandleRaw registers a raw http.Handler on the router using ServeMux syntax
-// ("METHOD /path", {param}, {path...}). Legacy :param and *path segments are
-// normalized as well. The group prefix is prepended to the path automatically.
+// ("METHOD /path", {param}, {path...}). The group prefix is prepended to the
+// path automatically.
 //
 // Raw handlers receive the standard request only; zen handlers receive a Ctx
 // value directly.
@@ -100,15 +94,14 @@ func (g *RouterGroup) registerRoute(method, fullPath string, handlers []HandlerF
 		panic("zen: route registered with zero handlers")
 	}
 
-	handler := handlers[len(handlers)-1]
-	routeMiddleware := handlers[:len(handlers)-1]
+	compiled := compileChain(slices.Concat(g.middleware, handlers))
 
-	g.engine.mu.Lock()
-	chain := slices.Concat(g.middleware, routeMiddleware, []HandlerFunc{handler})
-	compiled := compileChain(chain)
-	g.engine.mu.Unlock()
-
-	path := normalizeRoutePath(fullPath)
+	path := fullPath
+	if path == "" {
+		path = "/"
+	} else if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
 	pattern := method + " " + path
 	e := g.engine
 	e.router.Handle(pattern, &handlerAdapter{engine: e, chain: compiled})
@@ -116,14 +109,19 @@ func (g *RouterGroup) registerRoute(method, fullPath string, handlers []HandlerF
 
 // handlerAdapter adapts a compiled zen chain to http.Handler. It keeps the
 // middleware chain and engine pointer in one value registered on ServeMux,
-// avoiding a closure and request-context lookup on every request.
+// avoiding a closure and request-context lookup on every request. Ctx is a
+// stack value, so the hot path has no pool traffic, request copy, or response
+// wrapper.
 type handlerAdapter struct {
 	engine *Engine
 	chain  HandlerFunc
 }
 
 func (a *handlerAdapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	a.engine.serveWithCtx(w, r, a.chain)
+	c := Ctx{Response: w, Request: r, engine: a.engine}
+	if err := a.chain(c); err != nil {
+		a.engine.handleError(w, r, err)
+	}
 }
 
 // compileChain builds a nested closure chain where each middleware forwards to
@@ -147,31 +145,6 @@ func splitPattern(pattern string) (method, path string) {
 		return pattern[:idx], strings.TrimLeft(pattern[idx+1:], " \t")
 	}
 	return "", pattern
-}
-
-// normalizeRoutePath converts legacy :name and *name wildcards to ServeMux
-// wildcards and ensures a leading slash.
-func normalizeRoutePath(path string) string {
-	if path == "" {
-		return "/"
-	}
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
-	}
-	parts := strings.Split(path, "/")
-	for i, part := range parts {
-		switch {
-		case strings.HasPrefix(part, ":"):
-			if name := part[1:]; name != "" {
-				parts[i] = "{" + name + "}"
-			}
-		case strings.HasPrefix(part, "*"):
-			if name := part[1:]; name != "" {
-				parts[i] = "{" + name + "...}"
-			}
-		}
-	}
-	return strings.Join(parts, "/")
 }
 
 // ensureLeadingSlash adds a leading slash (if absent) and strips trailing

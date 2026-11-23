@@ -23,16 +23,6 @@ func TestLoadTemplates(t *testing.T) {
 	}
 }
 
-func TestLoadTemplates_InvalidPattern(t *testing.T) {
-	_, err := LoadTemplates(os.DirFS(t.TempDir()), "*.nonexistent")
-	if err != nil {
-		// Expected - no matching files
-		return
-	}
-	// If template.ParseFS succeeds with empty glob, it might create an empty template.
-	// That's fine, no error is correct too.
-}
-
 func TestRender(t *testing.T) {
 	dir := t.TempDir()
 	err := os.WriteFile(filepath.Join(dir, "page.html"), []byte("<h1>{{.Title}}</h1><p>{{.Body}}</p>"), 0644)

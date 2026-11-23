@@ -38,6 +38,8 @@ func (c *Ctx) setContentType(ct string) {
 		h["Content-Type"] = contentTypeXMLValue
 	case contentTypeHTML:
 		h["Content-Type"] = contentTypeHTMLValue
+	case contentTypeText:
+		h["Content-Type"] = contentTypeTextValue
 	default:
 		h["Content-Type"] = []string{ct}
 	}
@@ -65,18 +67,18 @@ func (c *Ctx) writeResponse(status int, contentType string, write func() error) 
 
 // HTML writes an HTML string directly to the response with the given HTTP status.
 func (c *Ctx) HTML(status int, html string) error {
-	c.setContentType(contentTypeHTML)
-	c.Response.WriteHeader(status)
-	_, err := writeString(c.Response, html)
-	return err
+	return c.writeResponse(status, contentTypeHTML, func() error {
+		_, err := writeString(c.Response, html)
+		return err
+	})
 }
 
 // String writes a plain text string directly to the response with the given HTTP status.
 func (c *Ctx) String(status int, text string) error {
-	c.setContentType(contentTypeText)
-	c.Response.WriteHeader(status)
-	_, err := writeString(c.Response, text)
-	return err
+	return c.writeResponse(status, contentTypeText, func() error {
+		_, err := writeString(c.Response, text)
+		return err
+	})
 }
 
 // Status writes a response header with no body and the given HTTP status.
@@ -124,10 +126,10 @@ func (c *Ctx) Blob(status int, contentType string, data []byte) error {
 
 // Stream copies data from an io.Reader to the response body with the given content type.
 func (c *Ctx) Stream(status int, contentType string, body io.Reader) error {
-	c.setContentType(contentType)
-	c.Response.WriteHeader(status)
-	_, err := io.Copy(c.Response, body)
-	return err
+	return c.writeResponse(status, contentType, func() error {
+		_, err := io.Copy(c.Response, body)
+		return err
+	})
 }
 
 // Error writes a plain text error message to the response with the given HTTP status.

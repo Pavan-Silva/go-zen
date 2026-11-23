@@ -29,19 +29,13 @@ func TestGroup_Handle(t *testing.T) {
 	}
 }
 
-func TestGroup_PrefixWithoutSlash(t *testing.T) {
-	r := New(":0")
-	g := r.Group("api")
-	if g.prefix != "/api" {
-		t.Fatalf("prefix = %q, want %q", g.prefix, "/api")
-	}
-}
-
 func TestGroup_Prefix(t *testing.T) {
 	r := New(":0")
-	g := r.Group("/api/v1")
-	if g.Prefix() != "/api/v1" {
+	if g := r.Group("/api/v1"); g.Prefix() != "/api/v1" {
 		t.Fatalf("prefix = %q, want %q", g.Prefix(), "/api/v1")
+	}
+	if g := r.Group("api"); g.Prefix() != "/api" {
+		t.Fatalf("prefix = %q, want %q", g.Prefix(), "/api")
 	}
 }
 

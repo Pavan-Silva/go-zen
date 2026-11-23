@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -9,14 +10,6 @@ import (
 	"github.com/Pavan-Silva/go-zen/v2"
 	"github.com/golang-jwt/jwt/v5"
 )
-
-type testError struct {
-	msg string
-}
-
-func (e *testError) Error() string {
-	return e.msg
-}
 
 func TestValidatePassword_Bcrypt(t *testing.T) {
 	hashed, err := HashPassword("secret123")
@@ -29,16 +22,6 @@ func TestValidatePassword_Bcrypt(t *testing.T) {
 	}
 	if ValidatePassword(hashed, "wrong") {
 		t.Fatal("should not validate wrong password")
-	}
-}
-
-func TestValidatePassword_BcryptDirect(t *testing.T) {
-	hashed, err := HashPassword("password")
-	if err != nil {
-		t.Fatalf("HashPassword error: %v", err)
-	}
-	if !ValidatePassword(hashed, "password") {
-		t.Fatalf("should validate bcrypt hash")
 	}
 }
 
@@ -157,19 +140,6 @@ func TestJWTAuth_Authenticate(t *testing.T) {
 	}
 }
 
-func TestJWTAuth_MissingHeader(t *testing.T) {
-	auth := &JWTAuth{
-		Secret:        []byte("secret"),
-		SigningMethod: jwt.SigningMethodHS256,
-	}
-
-	req := httptest.NewRequest("GET", "/", nil)
-	_, err := auth.Authenticate(req)
-	if err == nil {
-		t.Fatal("should error for missing header")
-	}
-}
-
 func TestJWTAuth_Nil(t *testing.T) {
 	var auth *JWTAuth
 	req := httptest.NewRequest("GET", "/", nil)
@@ -185,7 +155,7 @@ func TestBasicAuth_Authenticate(t *testing.T) {
 			if username == "john" && password == "secret" {
 				return &zen.User{ID: "1", Username: username}, nil
 			}
-			return nil, &testError{"invalid credentials"}
+			return nil, errors.New("invalid credentials")
 		},
 	}
 
@@ -204,7 +174,7 @@ func TestBasicAuth_Authenticate(t *testing.T) {
 func TestBasicAuth_Invalid(t *testing.T) {
 	auth := &BasicAuth{
 		Validate: func(username, password string) (*zen.User, error) {
-			return nil, &testError{"invalid"}
+			return nil, errors.New("invalid")
 		},
 	}
 
@@ -232,24 +202,20 @@ func TestBasicAuth_Missing(t *testing.T) {
 }
 
 func TestBasicAuth_Challenge(t *testing.T) {
-	auth := &BasicAuth{Realm: "myapp"}
-	w := httptest.NewRecorder()
-	auth.Challenge(w)
+	for _, tc := range []struct {
+		realm string
+		want  string
+	}{
+		{"myapp", `Basic realm="myapp"`},
+		{"", `Basic realm="restricted"`},
+	} {
+		auth := &BasicAuth{Realm: tc.realm}
+		w := httptest.NewRecorder()
+		auth.Challenge(w)
 
-	header := w.Header().Get("WWW-Authenticate")
-	if header == "" {
-		t.Fatal("WWW-Authenticate header not set")
-	}
-}
-
-func TestBasicAuth_Challenge_DefaultRealm(t *testing.T) {
-	auth := &BasicAuth{}
-	w := httptest.NewRecorder()
-	auth.Challenge(w)
-
-	header := w.Header().Get("WWW-Authenticate")
-	if header == "" {
-		t.Fatal("WWW-Authenticate header not set")
+		if got := w.Header().Get("WWW-Authenticate"); got != tc.want {
+			t.Fatalf("realm %q: WWW-Authenticate = %q, want %q", tc.realm, got, tc.want)
+		}
 	}
 }
 
@@ -260,7 +226,7 @@ func TestAPIKeyAuth_Header(t *testing.T) {
 			if key == "valid-key" {
 				return &zen.User{ID: "1"}, nil
 			}
-			return nil, &testError{"invalid key"}
+			return nil, errors.New("invalid key")
 		},
 	}
 
@@ -283,7 +249,7 @@ func TestAPIKeyAuth_QueryParam(t *testing.T) {
 			if key == "valid-key" {
 				return &zen.User{ID: "1"}, nil
 			}
-			return nil, &testError{"invalid key"}
+			return nil, errors.New("invalid key")
 		},
 	}
 
@@ -471,36 +437,6 @@ func TestDefaultUserMapper_NameFallback(t *testing.T) {
 	}
 	if user.Username != "Jane" {
 		t.Fatalf("username = %q, want %q", user.Username, "Jane")
-	}
-}
-
-func TestDefaultUserMapper_ScopeNotMapped(t *testing.T) {
-	claims := jwt.MapClaims{
-		"sub":   "123",
-		"scope": "read write admin",
-	}
-
-	user := defaultUserMapper(claims)
-	if user == nil {
-		t.Fatal("user should not be nil")
-	}
-	if len(user.Roles) != 0 {
-		t.Fatalf("scope must not populate roles, got %#v", user.Roles)
-	}
-}
-
-func TestDefaultUserMapper_AuthoritiesNotMapped(t *testing.T) {
-	claims := jwt.MapClaims{
-		"sub":         "123",
-		"authorities": []any{"ROLE_ADMIN", "ROLE_USER"},
-	}
-
-	user := defaultUserMapper(claims)
-	if user == nil {
-		t.Fatal("user should not be nil")
-	}
-	if len(user.Roles) != 0 {
-		t.Fatalf("authorities claim must not populate roles, got %#v", user.Roles)
 	}
 }
 

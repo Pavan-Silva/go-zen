@@ -3,6 +3,7 @@ package zen
 import (
 	"context"
 	"net/http/httptest"
+	"strconv"
 	"sync"
 	"testing"
 )
@@ -39,49 +40,6 @@ func TestContext_Set_UpdatesExisting(t *testing.T) {
 	}
 }
 
-func TestContext_Reset(t *testing.T) {
-	c := &Ctx{}
-
-	c.Set("a", 1)
-	c.Set("b", 2)
-
-	c.reset(nil, nil, nil)
-
-	if _, ok := c.Get("a"); ok {
-		t.Fatal("a should not exist after reset")
-	}
-	if _, ok := c.Get("b"); ok {
-		t.Fatal("b should not exist after reset")
-	}
-}
-
-func TestContext_ResetClearsStore(t *testing.T) {
-	e := New(":0")
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", "/", nil)
-
-	c := &Ctx{}
-	c.reset(w, r, e)
-	c.Set("temp", "value")
-	c.reset(w, r, e)
-	if _, ok := c.Get("temp"); ok {
-		t.Fatal("reset should not leak data from the previous request")
-	}
-}
-
-func TestContext_RequestResponseSet(t *testing.T) {
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", "/test", nil)
-
-	c := &Ctx{Response: w, Request: r}
-	if c.Response != w {
-		t.Fatal("Response not set correctly")
-	}
-	if c.Request != r {
-		t.Fatal("Request not set correctly")
-	}
-}
-
 func TestContext_GetNilStore(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
 	c := &Ctx{Request: r}
@@ -103,7 +61,7 @@ func TestContext_ConcurrentAccess(t *testing.T) {
 		wg.Go(func() {
 			c := *base // each goroutine gets its own Ctx but shares the locked store
 			n := i
-			key := "goroutine_" + itoa(n)
+			key := "goroutine_" + strconv.Itoa(n)
 			c.Set(key, n)
 			val, ok := c.Get(key)
 			if !ok {
@@ -184,16 +142,4 @@ func TestContext_Copy_NilStore(t *testing.T) {
 	if _, ok := cp.Get("any"); ok {
 		t.Fatal("Copy() of empty context should have empty store")
 	}
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	s := ""
-	for n > 0 {
-		s = string(rune('0'+n%10)) + s
-		n /= 10
-	}
-	return s
 }

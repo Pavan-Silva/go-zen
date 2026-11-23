@@ -8,6 +8,6 @@ import "net/http"
 // consistent error response.
 type HandlerFunc func(Ctx) error
 
-// SkipFunc decides whether a request should bypass middleware (auth, body limit, etc.).
+// SkipFunc decides whether a request should bypass middleware (auth, RBAC, etc.).
 // It receives the current request and returns true for routes to skip.
 type SkipFunc func(*http.Request) bool

@@ -11,6 +11,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+// With SkipTokenVerification the bearer token is treated as opaque and passed
+// straight to the userinfo endpoint; no JWT parsing happens.
 func TestOIDCAuth_Success(t *testing.T) {
 	userinfoServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" {
@@ -231,36 +233,6 @@ func TestOIDCAuth_VerificationAcceptsValidToken(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/", nil)
 	req.Header.Set("Authorization", "Bearer "+signed)
-
-	user, err := auth.Authenticate(req)
-	if err != nil {
-		t.Fatalf("Authenticate() error = %v", err)
-	}
-	if user.ID != "user-1" {
-		t.Fatalf("user.ID = %q, want %q", user.ID, "user-1")
-	}
-}
-
-func TestOIDCAuth_SkipTokenVerification(t *testing.T) {
-	userinfoServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		info := OIDCUserInfo{
-			Sub:  "user-1",
-			Name: "John",
-		}
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(info); err != nil {
-			t.Fatal(err)
-		}
-	}))
-	defer userinfoServer.Close()
-
-	auth := &OIDCAuth{
-		UserInfoEndpoint:      userinfoServer.URL,
-		SkipTokenVerification: true,
-	}
-
-	req := httptest.NewRequest("GET", "/", nil)
-	req.Header.Set("Authorization", "Bearer opaque-token")
 
 	user, err := auth.Authenticate(req)
 	if err != nil {

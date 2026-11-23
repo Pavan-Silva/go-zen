@@ -623,31 +623,8 @@ func TestUser_HasAllPermissions(t *testing.T) {
 	}
 }
 
-func TestHasPermission_Exists(t *testing.T) {
-	seedAuthRoles()
-	u := User{Roles: []string{"viewer"}}
-	if !u.HasPermission("docs:read") {
-		t.Fatal("expected HasPermission to return true")
-	}
-}
-
-func TestHasPermission_NotExists(t *testing.T) {
-	seedAuthRoles()
-	u := User{Roles: []string{"viewer"}}
-	if u.HasPermission("admin:system") {
-		t.Fatal("expected HasPermission to return false")
-	}
-}
-
-func TestHasPermission_NilUser(t *testing.T) {
-	var u User
-	if u.HasPermission("anything") {
-		t.Fatal("expected HasPermission to return false for nil user")
-	}
-}
-
 // Regression: an empty permission string must never grant access, even when
-// the user holds a role.
+// the user holds a role. Empty and nil users must never grant access either.
 func TestHasPermission_EmptyNeverGrants(t *testing.T) {
 	seedAuthRoles()
 	u := &User{Roles: []string{"viewer"}}
@@ -656,6 +633,10 @@ func TestHasPermission_EmptyNeverGrants(t *testing.T) {
 	}
 	if (&User{}).HasPermission("") {
 		t.Error("empty permission must not match")
+	}
+	empty := User{}
+	if empty.HasPermission("docs:read") {
+		t.Error("empty user must not have permissions")
 	}
 	var nilUser *User
 	if nilUser.HasPermission("docs:read") {

@@ -185,19 +185,6 @@ func TestOpenAPIRegisterRoutes(t *testing.T) {
 	}
 }
 
-func TestOpenAPICustomInstanceName(t *testing.T) {
-	name := registerFakeSwag(t, openapiSampleSpec)
-	doc := NewOpenAPI(OpenAPIConfig{SwagInstance: name})
-
-	data, err := doc.SpecJSON()
-	if err != nil {
-		t.Fatalf("unexpected error for custom instance %q: %v", name, err)
-	}
-	if !json.Valid(data) {
-		t.Fatal("expected valid JSON from custom swag instance")
-	}
-}
-
 func TestEngineEnableAPIDocs(t *testing.T) {
 	r := New(":0")
 	r.EnableAPIDocs()

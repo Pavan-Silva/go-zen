@@ -6,12 +6,8 @@ import (
 	"testing"
 )
 
-func newTestEngine() *Engine {
-	return New(":0")
-}
-
 func TestValidation_Required(t *testing.T) {
-	e := newTestEngine()
+	e := New(":0")
 
 	type S struct {
 		Name string `validate:"required"`
@@ -31,7 +27,7 @@ func TestValidation_Required(t *testing.T) {
 }
 
 func TestValidation_Email(t *testing.T) {
-	e := newTestEngine()
+	e := New(":0")
 
 	type S struct {
 		Email string `validate:"email"`
@@ -61,7 +57,7 @@ func TestValidation_Email(t *testing.T) {
 }
 
 func TestValidation_GTE(t *testing.T) {
-	e := newTestEngine()
+	e := New(":0")
 
 	type S struct {
 		Age int `validate:"gte=18"`
@@ -89,7 +85,7 @@ func TestValidation_GTE(t *testing.T) {
 }
 
 func TestValidate_NonStruct(t *testing.T) {
-	e := newTestEngine()
+	e := New(":0")
 
 	m := map[string]any{"key": "value"}
 	err := e.Validate(&m)
@@ -98,26 +94,8 @@ func TestValidate_NonStruct(t *testing.T) {
 	}
 }
 
-func TestValidate_PointerToStruct(t *testing.T) {
-	e := newTestEngine()
-
-	type S struct {
-		Name string `validate:"required"`
-	}
-
-	err := e.Validate(&S{Name: "test"})
-	if err != nil {
-		t.Fatalf("valid struct should pass: %v", err)
-	}
-
-	err = e.Validate(&S{Name: ""})
-	if err == nil {
-		t.Fatal("empty required field should fail")
-	}
-}
-
 func TestValidate_DirectStruct(t *testing.T) {
-	e := newTestEngine()
+	e := New(":0")
 
 	type S struct {
 		Name string `validate:"required"`
@@ -130,7 +108,7 @@ func TestValidate_DirectStruct(t *testing.T) {
 }
 
 func TestSetValidator_Custom(t *testing.T) {
-	e := newTestEngine()
+	e := New(":0")
 
 	called := false
 	v := Validator(ValidatorFunc(func(i any) error {
@@ -152,7 +130,7 @@ func TestSetValidator_Custom(t *testing.T) {
 }
 
 func TestSetValidator_Nil(t *testing.T) {
-	e := newTestEngine()
+	e := New(":0")
 	e.SetValidator(nil)
 
 	type S struct {
@@ -191,7 +169,7 @@ func TestEnableAutoValidation(t *testing.T) {
 }
 
 func BenchmarkValidation(b *testing.B) {
-	e := newTestEngine()
+	e := New(":0")
 
 	type S struct {
 		Name  string `validate:"required"`

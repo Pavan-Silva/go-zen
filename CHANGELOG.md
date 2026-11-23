@@ -9,11 +9,12 @@ All notable changes to this project are documented in this file.
 - **module**: moved to `github.com/Pavan-Silva/go-zen/v2` and requires Go 1.27; existing imports must add the `/v2` suffix
 - **router**: replaced the custom radix tree with `net/http.ServeMux` for routing, including method matching, native 404/405 responses with `Allow`, path cleaning, and subtree redirects; route patterns now use `{name}` wildcards
 - **handlers**: `HandlerFunc` is now `func(Ctx) error` — `Ctx` is a small by-value handle instead of a heap-allocated pointer, so matched requests allocate only what `ServeMux` itself needs. Middleware can replace `c.Response` or `c.Request` before `c.Next()` to affect downstream handlers. Response helpers (`JSON`, `String`, `XML`, `HTML`, `Error`, etc.) return their errors instead of logging them internally; return a helper directly (`return c.JSON(200, data)`) or an `error` value. `zen.HTTPError` carries a status and message, with `BadRequest`, `NotFound`, `Unauthorized`, and `Forbidden` constructors for common cases
-- **binding**: removed `Bind`, `BindPathValues`, `BindQueryParams`, `BindHeaders`, `BindBody`, `BindForm`, `FormFile`, `FormFiles`, and `ReadFile`. Only `BindJSON` and `BindXML` remain for request-body payloads; use `Param`, `QueryParam`, `Header`, and the `net/http` request API for direct access
+- **binding**: removed `Bind`, `BindPathValues`, `BindQueryParams`, `BindHeaders`, `BindBody`, and `BindForm`. Only `BindJSON` and `BindXML` remain for request-body payloads; use `Param`, `QueryParam`, `Header`, and the `net/http` request API for direct access. Multipart upload helpers (`FormFile`, `FormFiles`, `ReadFile`) remain available
 - **json**: core request/response paths use `encoding/json/v2` with strict defaults (trailing data and duplicate keys are rejected); third-party auth/RBAC payloads and Scalar UI options keep `DefaultOptionsV1` compatibility
 - **request body limits**: removed the `BodyLimit` middleware; configure limits per engine with `Config.MaxRequestBodyBytes` (0 leaves bodies unlimited)
 - **middleware**: removed the `RateLimiter`, `Timeout`, and `BodyLimit` middlewares
 - **errors**: engine-level errors now produce JSON responses through the same error path as handler errors
+- **configuration**: engine/group configuration (routes, middleware, validator, serializers, limits) is startup-only and no longer guarded by an internal mutex; configure before `Run` or concurrent `ServeHTTP`
 
 ### Removed
 
@@ -22,6 +23,7 @@ All notable changes to this project are documented in this file.
 - `trackedWriter`, including its `FlushError`/`Hijack` forwarding layers. Return an error before writing a response; the engine no longer suppresses errors committed after a write
 - `NoRoute` and `NoMethod`; `ServeMux` now owns 404/405 responses and `Allow` headers. Root middleware does not run for unmatched paths or method mismatches
 - the custom fallback adapters and reverse trailing-slash redirect. ServeMux redirects only one way for leaf routes; register both variants if both must match
+- legacy `:param` and `*path` wildcard normalization; route patterns must use ServeMux syntax (`{name}`, `{name...}`)
 
 ## v1.6.0
 
@@ -39,7 +41,7 @@ All notable changes to this project are documented in this file.
 - **auth**: authorization is now a single roles model — roles define permissions, users carry only roles. `User.Authorities` is replaced by `User.Roles` (exact role names, no `ROLE_` prefix normalization). `RequireRole`/`RequireAnyRole`/`RequireAllRoles` check `User.Roles` directly; `RequirePermission`/`RequireAnyPermission`/`RequireAllPermissions` resolve permissions through the role registry. The old `RequireAuthority` helpers are removed — permissions are no longer carried on the user, they belong to roles
 - **auth**: `DefaultUserMapper` maps a JWT `roles` (array) or `role` (single) claim into `User.Roles`; `scope`/`authorities` claims remain in `User.Claims` for business logic and are not used for authorization
 - **auth**: `EnableAuth` now panics when passed more than one `SkipFunc` instead of silently dropping the extras (fail-fast, matching `EnableRBAC`)
-- **response**: `HTML`, `String`, `Blob`, `JSON`/`JSONPretty`, `XML`, and `Render` share a single `writeResponse` helper (commit content-type, commit status, write, log) and the shared content types are single constants; `Stream` keeps its error-returning behavior
+- **response**: `HTML`, `String`, `Blob`, `JSON`/`JSONPretty`, `XML`, `Stream`, and `Render` share a single `writeResponse` helper (commit content-type, commit status, write) and the shared content types are single constants
 - **middleware**: a shared `skipIfSkipped` helper replaces the six-line skipper guard duplicated across timeout, body-limit, cross-origin-protection, request-id, and rate-limit middlewares; `BodyLimit`, `Csrf` (CrossOriginProtection), and `Recover` emit their error responses through `Ctx.Error` instead of hand-writing status text; `Timeout`'s response writer extracts the status-commit and timed-out-rejection logic into `commitHeader`/`rejectIfTimedOut`; `CORS` collapses the origin/`Vary` branching; removed the dead `level` field from the pooled `compressResponseWriter`
 - **router**: removed the dead `fullPath` field on the route-lookup result (`nodeValue`); callers only read handlers and the TSR flag
 - **env**: the typed `Get`/`MustGet` readers share generic `lookupEnv`/`mustEnv` helpers instead of each repeating the parse-and-fallback shape

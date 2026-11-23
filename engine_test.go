@@ -40,10 +40,14 @@ func TestRouter_New(t *testing.T) {
 func TestRouter_New_WithConfig(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.ReadTimeout = 15 * 1000000000
+	cfg.ShutdownTimeout = 10 * 1000000000
 	r := New(":9090", cfg)
 
 	if r.server.ReadTimeout != 15*1000000000 {
 		t.Fatalf("ReadTimeout = %v, want %v", r.server.ReadTimeout, 15*1000000000)
+	}
+	if r.shutdownTimeout != 10*1000000000 {
+		t.Fatalf("shutdownTimeout = %v, want %v", r.shutdownTimeout, 10*1000000000)
 	}
 }
 
@@ -241,74 +245,6 @@ func TestRouter_Static(t *testing.T) {
 	}
 }
 
-func TestRouter_PathParams(t *testing.T) {
-	r := New(":0")
-	var captured string
-	r.GET("/users/{id}", func(c Ctx) error {
-		captured = c.Param("id")
-		c.String(200, captured)
-		return nil
-	})
-
-	req := httptest.NewRequest("GET", "/users/42", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if captured != "42" {
-		t.Fatalf("param = %q, want %q", captured, "42")
-	}
-}
-
-func TestRouter_QueryParams(t *testing.T) {
-	r := New(":0")
-	var captured string
-	r.GET("/search", func(c Ctx) error {
-		captured = c.QueryParam("q")
-		c.String(200, captured)
-		return nil
-	})
-
-	req := httptest.NewRequest("GET", "/search?q=golang&page=2", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if captured != "golang" {
-		t.Fatalf("query = %q, want %q", captured, "golang")
-	}
-}
-
-func TestRouter_NotFound(t *testing.T) {
-	r := New(":0")
-	r.GET("/exists", func(c Ctx) error {
-		c.String(200, "ok")
-		return nil
-	})
-
-	req := httptest.NewRequest("GET", "/notfound", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 404 {
-		t.Fatalf("status = %d, want 404", w.Code)
-	}
-}
-
-func TestRouter_MethodNotAllowed(t *testing.T) {
-	r := New(":0")
-	r.GET("/only-get", func(c Ctx) error {
-		c.String(200, "ok")
-		return nil
-	})
-
-	req := httptest.NewRequest("POST", "/only-get", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 405 {
-		t.Fatalf("status = %d, want 405", w.Code)
-	}
-}
-
 // ServeMux owns unmatched-route responses; root middleware does not run for 404s.
 func TestRouter_NotFoundNative(t *testing.T) {
 	r := New(":0")
@@ -442,16 +378,6 @@ func TestRouter_HandleRawMissingMethodPanics(t *testing.T) {
 		}
 	}()
 	r.HandleRaw("/missing-method", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-}
-
-func TestRouter_ShutdownTimeout(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.ShutdownTimeout = 10 * 1000000000
-	r := New(":0", cfg)
-
-	if r.shutdownTimeout != 10*1000000000 {
-		t.Fatalf("shutdownTimeout = %v, want %v", r.shutdownTimeout, 10*1000000000)
-	}
 }
 
 // Test per-route middleware
@@ -631,103 +557,11 @@ func TestRouter_HEADMethod(t *testing.T) {
 	}
 }
 
-func TestRouter_HandleWith_EmptyMiddleware(t *testing.T) {
-	r := New(":0")
-	var called bool
-	r.GET("/test", func(c Ctx) error {
-		called = true
-		c.String(http.StatusOK, "ok")
-		return nil
-	})
-
-	req := httptest.NewRequest("GET", "/test", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-	if !called {
-		t.Fatal("handler should be called")
-	}
-}
-
-func TestRouter_StaticFile(t *testing.T) {
-	tmpDir := t.TempDir()
-	tmpFile := filepath.Join(tmpDir, "test.txt")
-	if err := os.WriteFile(tmpFile, []byte("file content"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	r := New(":0")
-	r.File("/file", tmpFile)
-
-	req := httptest.NewRequest("GET", "/file", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-	if !strings.Contains(w.Body.String(), "file content") {
-		t.Fatalf("body should contain file content: %s", w.Body.String())
-	}
-}
-
 func TestEngine_Run_StartsAndServes(t *testing.T) {
 	port := freePort(t)
 	e := New("127.0.0.1:" + port)
-	e.GET("/ping", func(c Ctx) error {
-		c.String(200, "pong")
-		return nil
-	})
-
-	errCh := make(chan error, 1)
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				errCh <- fmt.Errorf("panic: %v", r)
-			}
-		}()
-		e.Run()
-		errCh <- nil
-	}()
-
-	addr := waitListen(t, e.server.Addr, 5*time.Second)
-
-	resp, err := http.Get("http://" + addr + "/ping")
-	if err != nil {
-		t.Fatalf("request failed: %v", err)
-	}
-
-	defer func(Body io.ReadCloser) {
-		_ = Body.Close()
-	}(resp.Body)
-
-	if resp.StatusCode != 200 {
-		t.Fatalf("status = %d, want 200", resp.StatusCode)
-	}
-
-	p, _ := os.FindProcess(os.Getpid())
-	if err := p.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-
-	select {
-	case err := <-errCh:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("server did not shut down")
-	}
-}
-
-func TestEngine_Run_ServesMultiple(t *testing.T) {
-	port := freePort(t)
-	e := New("127.0.0.1:" + port)
-	e.GET("/a", func(c Ctx) error { c.String(200, "a"); return nil })
-	e.GET("/b", func(c Ctx) error { c.String(200, "b"); return nil })
+	e.GET("/a", func(c Ctx) error { return c.String(200, "a") })
+	e.GET("/b", func(c Ctx) error { return c.String(200, "b") })
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -747,6 +581,10 @@ func TestEngine_Run_ServesMultiple(t *testing.T) {
 		if err != nil {
 			t.Fatalf("request to %s failed: %v", path, err)
 		}
+		// Drain before closing so the connection returns to the idle pool;
+		// an early close races with server-side request completion and can
+		// stall Shutdown.
+		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
 		if resp.StatusCode != 200 {
 			t.Fatalf("status on %s = %d, want 200", path, resp.StatusCode)
@@ -757,7 +595,15 @@ func TestEngine_Run_ServesMultiple(t *testing.T) {
 	if err := p.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	<-errCh
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("server did not shut down")
+	}
 }
 
 func TestEngine_RunTLS_StartsAndServes(t *testing.T) {

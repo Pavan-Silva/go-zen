@@ -8,12 +8,12 @@ A lightweight HTTP framework for Go built on `net/http`, with a minimal API and 
 
 ## Features
 
-- **`net/http.ServeMux` routing** - method-aware patterns, wildcards, 405 detection, and trailing-slash redirects
+- **`net/http.ServeMux` routing** - method-aware patterns, wildcards, native 404/405 with `Allow`, path cleaning, and subtree redirects
 - **Payload binding** - `BindJSON` and `BindXML` decode request bodies with optional validation; read headers, path params, and query params through direct accessors
 - **Explicit errors** - handlers and response helpers return `error`; return `c.JSON(...)` directly or a `zen.HTTPError` to send a structured response
 - **Pluggable validation** - `go-playground/validator` integration with optional auto-validation
 - **OpenAPI generation** - auto-generated 3.0.3 spec + Scalar UI, zero cost when unused
-- **Auth** - JWT, Basic, API Key, Session, OAuth2, OIDC with RBAC/PBAC (separate `auth` package)
+- **Auth** - JWT, Basic, API Key, Session, OAuth2, OIDC with RBAC (separate `auth` package)
 - **7 built-in middleware** - Recover, Logger, CORS, CSRF, Compress, Pprof, Request ID
 - **Structured logger** - colored output, slog levels (FATAL/ERROR/WARN/INFO/DEBUG/TRACE), NO_COLOR support
 - **Go 1.27** - modern standard library, including `encoding/json/v2`
@@ -38,11 +38,11 @@ func main() {
     r := zen.New(":8080")
     r.Use(middleware.Recover, middleware.Logger)
 
-    r.GET("/hello", func(c *zen.Ctx) error {
+    r.GET("/hello", func(c zen.Ctx) error {
         return c.String(200, "Hello, World!")
     })
 
-    r.GET("/users/{id}", func(c *zen.Ctx) error {
+    r.GET("/users/{id}", func(c zen.Ctx) error {
         id := c.Param("id")
         return c.JSON(200, map[string]string{"id": id})
     })
@@ -58,7 +58,7 @@ Handlers return `error`. Return a response helper directly (`return c.JSON(...)`
 Only request-body payloads are bound. Query params, path params, and headers are read with direct accessors.
 
 ```go
-r.POST("/users/{id}", func(c *zen.Ctx) error {
+r.POST("/users/{id}", func(c zen.Ctx) error {
     var payload User
     if err := c.BindJSON(&payload); err != nil {
         return zen.BadRequest(err.Error())

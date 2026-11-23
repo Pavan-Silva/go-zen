@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -39,10 +38,13 @@ func DefaultConfig() Config {
 
 // Engine is the top-level application container. It embeds a root RouterGroup
 // and owns an http.ServeMux and the http.Server.
+//
+// Configure the engine (routes, middleware, validator, serializers, limits)
+// before calling Run or serving requests concurrently. Configuration is not
+// synchronized against in-flight requests.
 type Engine struct {
 	RouterGroup
 	router             *http.ServeMux
-	mu                 sync.RWMutex // guards mutable config: validator and flags
 	server             *http.Server
 	shutdownTimeout    time.Duration
 	maxRequestBody     int64
@@ -99,7 +101,7 @@ func New(addr string, config ...Config) *Engine {
 // and delegates.
 func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if e.maxRequestBody > 0 && r.ContentLength > e.maxRequestBody {
-		e.serveError(w, r, &HTTPError{
+		e.handleError(w, r, &HTTPError{
 			Status:  http.StatusRequestEntityTooLarge,
 			Message: http.StatusText(http.StatusRequestEntityTooLarge),
 		})
@@ -110,21 +112,6 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	e.router.ServeHTTP(w, r)
-}
-
-// serveWithCtx runs a zen chain for a request. Ctx is a stack value, so the
-// hot path has no pool traffic, request copy, or response wrapper. Returned
-// errors are converted to a JSON response.
-func (e *Engine) serveWithCtx(w http.ResponseWriter, r *http.Request, chain HandlerFunc) {
-	c := Ctx{Response: w, Request: r, engine: e}
-	if err := chain(c); err != nil {
-		e.handleError(w, r, err)
-	}
-}
-
-// serveError writes an error response without invoking a handler chain.
-func (e *Engine) serveError(w http.ResponseWriter, r *http.Request, err error) {
-	e.handleError(w, r, err)
 }
 
 // handleError writes a single consistent error response for errors returned by
@@ -190,31 +177,24 @@ func (e *Engine) staticFS(prefix string, filesystem http.FileSystem) {
 // --- Engine validation config ---
 
 // SetValidator sets a custom validator for request validation on this engine.
-// Pass nil to disable validation entirely.
+// Pass nil to disable validation entirely. Call before serving requests.
 func (e *Engine) SetValidator(v Validator) {
-	e.mu.Lock()
 	e.validator = v
-	e.mu.Unlock()
 }
 
 // EnableAutoValidation enables automatic Validate() calls after
-// BindJSON and BindXML for this engine.
+// BindJSON and BindXML for this engine. Call before serving requests.
 func (e *Engine) EnableAutoValidation() {
-	e.mu.Lock()
 	e.autoValidate = true
-	e.mu.Unlock()
 }
 
 // Validate runs struct validation on dest using the engine's configured validator.
 // Returns nil if no validator is set (validation is opt-in).
 func (e *Engine) Validate(dest any) error {
-	e.mu.RLock()
-	v := e.validator
-	e.mu.RUnlock()
-	if v == nil {
+	if e.validator == nil {
 		return nil
 	}
-	return v.Validate(dest)
+	return e.validator.Validate(dest)
 }
 
 // DefaultValidator returns the underlying go-playground/validator/v10 instance
@@ -225,10 +205,7 @@ func (e *Engine) Validate(dest any) error {
 //	    return fl.Field().Int()%2 == 0
 //	})
 func (e *Engine) DefaultValidator() *validator.Validate {
-	e.mu.RLock()
-	v := e.validator
-	e.mu.RUnlock()
-	if dv, ok := v.(*defaultValidate); ok {
+	if dv, ok := e.validator.(*defaultValidate); ok {
 		return dv.inst
 	}
 	return nil

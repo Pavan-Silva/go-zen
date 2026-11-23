@@ -159,16 +159,6 @@ func TestClientIP_RemoteAddrNoPort(t *testing.T) {
 	}
 }
 
-func TestClientIP_NoHeaders(t *testing.T) {
-	r := httptest.NewRequest("GET", "/", nil)
-	r.RemoteAddr = "10.0.0.1:8080"
-
-	c := &Ctx{Request: r}
-	if got := c.ClientIP(); got != "10.0.0.1" {
-		t.Fatalf("ClientIP = %q, want %q", got, "10.0.0.1")
-	}
-}
-
 func TestQueryParam_Caching(t *testing.T) {
 	r := httptest.NewRequest("GET", "/test?a=1&b=2&msg=hello%20world", nil)
 	c := &Ctx{Request: r}
@@ -204,17 +194,12 @@ func TestQueryParam_Caching(t *testing.T) {
 	if b1 != "2" {
 		t.Fatalf("b = %q, want 2", b1)
 	}
-
-	// Reset should clear cache
-	c.reset(nil, nil, nil)
-	if c.queryCache != nil {
-		t.Fatal("queryCache should be cleared after reset")
-	}
 }
 
 func BenchmarkQueryParam_Cached(b *testing.B) {
 	r := httptest.NewRequest("GET", "/test?a=1&b=2&c=3&d=4", nil)
 	c := &Ctx{Request: r}
+	_ = c.QueryParams() // populate queryCache so lookups use the cached map
 
 	b.ReportAllocs()
 	for b.Loop() {

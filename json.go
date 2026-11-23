@@ -80,10 +80,10 @@ func (c *Ctx) writeJSON(status int, data any, indent string) error {
 		c.Response.Header()[k] = values
 	}
 
-	c.setContentType(contentTypeJSON)
-	c.Response.WriteHeader(status)
-	_, err := c.Response.Write(buf.Bytes())
-	return err
+	return c.writeResponse(status, contentTypeJSON, func() error {
+		_, err := c.Response.Write(buf.Bytes())
+		return err
+	})
 }
 
 // BindJSON decodes the request body as JSON into dest.

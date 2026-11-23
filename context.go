@@ -8,10 +8,7 @@ import (
 	"sync"
 )
 
-type (
-	ctxStoreKey struct{}
-	ctxKey      string
-)
+type ctxStoreKey struct{}
 
 // contextStore holds handler-scoped values. It is allocated only when a
 // handler or middleware first calls Set.
@@ -30,15 +27,6 @@ type Ctx struct {
 	queryCache url.Values
 	next       HandlerFunc
 	engine     *Engine
-}
-
-// reset reinitializes Ctx for the given request and response.
-func (c *Ctx) reset(w http.ResponseWriter, r *http.Request, e *Engine) {
-	c.Response = w
-	c.Request = r
-	c.engine = e
-	c.next = nil
-	c.queryCache = nil
 }
 
 // Next calls the next handler in the chain and returns its error. Repeated

@@ -64,13 +64,10 @@ func newValidator() *validator.Validate {
 // validateIfEnabled runs automated struct validation when the engine has
 // auto-validation enabled and a validator is configured.
 func (e *Engine) validateIfEnabled(dest any) error {
-	e.mu.RLock()
-	enabled := e.autoValidate
-	e.mu.RUnlock()
-	if enabled {
-		return e.Validate(dest)
+	if !e.autoValidate {
+		return nil
 	}
-	return nil
+	return e.Validate(dest)
 }
 
 // Validate runs struct validation on dest using the engine's configured validator.
