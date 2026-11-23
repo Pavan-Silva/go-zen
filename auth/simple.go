@@ -3,7 +3,7 @@ package auth
 import (
 	"errors"
 	"fmt"
-	"github.com/Pavan-Silva/go-zen"
+	"github.com/Pavan-Silva/go-zen/v2"
 	"net/http"
 )
 

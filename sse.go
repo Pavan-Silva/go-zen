@@ -6,7 +6,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/Pavan-Silva/go-zen/internal/bytesconv"
+	"github.com/Pavan-Silva/go-zen/v2/internal/bytesconv"
 )
 
 const sseContentType = "text/event-stream; charset=utf-8"

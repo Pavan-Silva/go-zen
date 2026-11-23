@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Pavan-Silva/go-zen"
+	"github.com/Pavan-Silva/go-zen/v2"
 	"github.com/golang-jwt/jwt/v5"
 )
 

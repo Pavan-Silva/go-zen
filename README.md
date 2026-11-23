@@ -1,6 +1,6 @@
 # Zen
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/Pavan-Silva/go-zen.svg)](https://pkg.go.dev/github.com/Pavan-Silva/go-zen)
+[![Go Reference](https://pkg.go.dev/badge/github.com/Pavan-Silva/go-zen/v2.svg)](https://pkg.go.dev/github.com/Pavan-Silva/go-zen/v2)
 
 A lightweight, high-performance HTTP framework for Go built on `net/http`. Zero-allocation radix tree routing, batteries-included middleware, and a minimal API.
 
@@ -20,7 +20,7 @@ A lightweight, high-performance HTTP framework for Go built on `net/http`. Zero-
 ## Installation
 
 ```bash
-go get github.com/Pavan-Silva/go-zen
+go get github.com/Pavan-Silva/go-zen/v2
 ```
 
 ## Quick Start
@@ -29,8 +29,8 @@ go get github.com/Pavan-Silva/go-zen
 package main
 
 import (
-    "github.com/Pavan-Silva/go-zen"
-    "github.com/Pavan-Silva/go-zen/middleware"
+    "github.com/Pavan-Silva/go-zen/v2"
+    "github.com/Pavan-Silva/go-zen/v2/middleware"
 )
 
 func main() {

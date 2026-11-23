@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Pavan-Silva/go-zen/internal/system"
+	"github.com/Pavan-Silva/go-zen/v2/internal/system"
 )
 
 func TestUIHTML(t *testing.T) {

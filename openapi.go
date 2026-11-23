@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/Pavan-Silva/go-zen/internal/log"
-	"github.com/Pavan-Silva/go-zen/scalar"
+	"github.com/Pavan-Silva/go-zen/v2/internal/log"
+	"github.com/Pavan-Silva/go-zen/v2/scalar"
 	"github.com/swaggo/swag"
 )
 

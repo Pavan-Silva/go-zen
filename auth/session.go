@@ -2,7 +2,7 @@ package auth
 
 import (
 	"errors"
-	"github.com/Pavan-Silva/go-zen"
+	"github.com/Pavan-Silva/go-zen/v2"
 	"net/http"
 	"sync"
 	"time"

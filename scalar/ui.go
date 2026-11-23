@@ -11,8 +11,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Pavan-Silva/go-zen/internal/log"
-	"github.com/Pavan-Silva/go-zen/internal/system"
+	"github.com/Pavan-Silva/go-zen/v2/internal/log"
+	"github.com/Pavan-Silva/go-zen/v2/internal/system"
 )
 
 //go:embed assets/dist/*
