@@ -7,19 +7,19 @@ import (
 	"testing"
 )
 
-func TestTSRRedirectPreservesQuery(t *testing.T) {
+func TestPathCleanRedirectPreservesQuery(t *testing.T) {
 	r := New(":0")
-	r.GET("/slash", func(c Ctx) error { return c.String(200, "ok") })
+	r.GET("/users/{id}", func(c Ctx) error { return c.String(200, "ok") })
 
-	req := httptest.NewRequest("GET", "/slash/?page=2&q=hello", nil)
+	req := httptest.NewRequest("GET", "/users//42?page=2&q=hello", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	if w.Code != http.StatusMovedPermanently {
-		t.Fatalf("status = %d, want 301", w.Code)
+	if w.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("status = %d, want 307", w.Code)
 	}
-	if loc := w.Header().Get("Location"); loc != "/slash?page=2&q=hello" {
-		t.Fatalf("Location = %q, want %q", loc, "/slash?page=2&q=hello")
+	if loc := w.Header().Get("Location"); loc != "/users/42?page=2&q=hello" {
+		t.Fatalf("Location = %q, want %q", loc, "/users/42?page=2&q=hello")
 	}
 }
 

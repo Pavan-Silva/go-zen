@@ -309,8 +309,8 @@ func TestRouter_MethodNotAllowed(t *testing.T) {
 	}
 }
 
-// Root middleware must run for unmatched routes (404).
-func TestRouter_NotFoundThroughMiddleware(t *testing.T) {
+// ServeMux owns unmatched-route responses; root middleware does not run for 404s.
+func TestRouter_NotFoundNative(t *testing.T) {
 	r := New(":0")
 	r.Use(func(c Ctx) error {
 		c.Response.Header().Set("X-Middleware", "ran")
@@ -318,8 +318,7 @@ func TestRouter_NotFoundThroughMiddleware(t *testing.T) {
 		return nil
 	})
 	r.GET("/exists", func(c Ctx) error {
-		c.String(200, "ok")
-		return nil
+		return c.String(200, "ok")
 	})
 
 	req := httptest.NewRequest("GET", "/notfound", nil)
@@ -329,13 +328,16 @@ func TestRouter_NotFoundThroughMiddleware(t *testing.T) {
 	if w.Code != 404 {
 		t.Fatalf("status = %d, want 404", w.Code)
 	}
-	if w.Header().Get("X-Middleware") != "ran" {
-		t.Fatalf("X-Middleware = %q, want root middleware to run for 404s", w.Header().Get("X-Middleware"))
+	if w.Body.String() != "404 page not found\n" {
+		t.Fatalf("body = %q, want ServeMux's default 404", w.Body.String())
+	}
+	if w.Header().Get("X-Middleware") != "" {
+		t.Fatalf("X-Middleware = %q, want root middleware to be skipped", w.Header().Get("X-Middleware"))
 	}
 }
 
-// Root middleware must run for 405 responses and the Allow header must survive.
-func TestRouter_MethodNotAllowedThroughMiddleware(t *testing.T) {
+// ServeMux owns method mismatches, including Allow; root middleware is skipped.
+func TestRouter_MethodNotAllowedNative(t *testing.T) {
 	r := New(":0")
 	r.Use(func(c Ctx) error {
 		c.Response.Header().Set("X-Middleware", "ran")
@@ -343,8 +345,7 @@ func TestRouter_MethodNotAllowedThroughMiddleware(t *testing.T) {
 		return nil
 	})
 	r.GET("/only-get", func(c Ctx) error {
-		c.String(200, "ok")
-		return nil
+		return c.String(200, "ok")
 	})
 
 	req := httptest.NewRequest("POST", "/only-get", nil)
@@ -354,11 +355,11 @@ func TestRouter_MethodNotAllowedThroughMiddleware(t *testing.T) {
 	if w.Code != 405 {
 		t.Fatalf("status = %d, want 405", w.Code)
 	}
-	if w.Header().Get("X-Middleware") != "ran" {
-		t.Fatalf("X-Middleware = %q, want root middleware to run for 405s", w.Header().Get("X-Middleware"))
-	}
 	if !strings.Contains(w.Header().Get("Allow"), "GET") {
 		t.Fatalf("Allow = %q, want it to contain GET", w.Header().Get("Allow"))
+	}
+	if w.Header().Get("X-Middleware") != "" {
+		t.Fatalf("X-Middleware = %q, want root middleware to be skipped", w.Header().Get("X-Middleware"))
 	}
 }
 
@@ -398,31 +399,20 @@ func TestRouter_SubtreeMethodNotAllowedWithoutSlash(t *testing.T) {
 	}
 }
 
-// Root middleware must run for trailing-slash redirects.
-func TestRouter_TSRThroughMiddleware(t *testing.T) {
+// ServeMux only redirects leaf paths in one direction; /slash/ does not match
+// /slash and is reported as not found.
+func TestRouter_LeafTrailingSlashIsNotRedirected(t *testing.T) {
 	r := New(":0")
-	r.Use(func(c Ctx) error {
-		c.Response.Header().Set("X-Middleware", "ran")
-		c.Next()
-		return nil
-	})
 	r.GET("/slash", func(c Ctx) error {
-		c.String(200, "ok")
-		return nil
+		return c.String(200, "ok")
 	})
 
 	req := httptest.NewRequest("GET", "/slash/", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	if w.Code != 301 {
-		t.Fatalf("status = %d, want 301", w.Code)
-	}
-	if w.Header().Get("X-Middleware") != "ran" {
-		t.Fatalf("X-Middleware = %q, want root middleware to run for TSR redirects", w.Header().Get("X-Middleware"))
-	}
-	if w.Header().Get("Location") != "/slash" {
-		t.Fatalf("Location = %q, want %q", w.Header().Get("Location"), "/slash")
+	if w.Code != 404 {
+		t.Fatalf("status = %d, want 404", w.Code)
 	}
 }
 
@@ -441,51 +431,6 @@ func TestRouter_UseAfterRoutes(t *testing.T) {
 	}
 	if ran {
 		t.Fatal("middleware registered after routes must not run on earlier routes")
-	}
-}
-
-func TestRouter_NoRouteCustom(t *testing.T) {
-	r := New(":0")
-	r.NoRoute(func(c Ctx) error {
-		c.String(404, "custom not found")
-		return nil
-	})
-
-	req := httptest.NewRequest("GET", "/notfound", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 404 {
-		t.Fatalf("status = %d, want 404", w.Code)
-	}
-	if w.Body.String() != "custom not found" {
-		t.Fatalf("body = %q, want %q", w.Body.String(), "custom not found")
-	}
-}
-
-func TestRouter_NoMethodCustom(t *testing.T) {
-	r := New(":0")
-	r.NoMethod(func(c Ctx) error {
-		c.String(405, "custom 405")
-		return nil
-	})
-	r.GET("/only-get", func(c Ctx) error {
-		c.String(200, "ok")
-		return nil
-	})
-
-	req := httptest.NewRequest("POST", "/only-get", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 405 {
-		t.Fatalf("status = %d, want 405", w.Code)
-	}
-	if w.Body.String() != "custom 405" {
-		t.Fatalf("body = %q, want %q", w.Body.String(), "custom 405")
-	}
-	if !strings.Contains(w.Header().Get("Allow"), "GET") {
-		t.Fatalf("Allow = %q, want it to contain GET", w.Header().Get("Allow"))
 	}
 }
 

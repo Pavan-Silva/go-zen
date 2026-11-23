@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -43,9 +42,7 @@ func DefaultConfig() Config {
 type Engine struct {
 	RouterGroup
 	router             *http.ServeMux
-	rootFallback       *fallbackAdapter
-	fallbackMu         sync.Mutex   // serializes fallback pattern registration
-	mu                 sync.RWMutex // guards mutable config: chains, overrides, validator
+	mu                 sync.RWMutex // guards mutable config: validator and flags
 	server             *http.Server
 	shutdownTimeout    time.Duration
 	maxRequestBody     int64
@@ -54,11 +51,6 @@ type Engine struct {
 	JSONSerializer     JSONSerializer
 	XMLSerializer      XMLSerializer
 	MaxMultipartMemory int64
-	noRoute            []HandlerFunc
-	noMethod           []HandlerFunc
-	noRouteChain       HandlerFunc
-	noMethodChain      HandlerFunc
-	tsrChain           HandlerFunc
 }
 
 // New creates an Engine with the given listen address and optional custom Config.
@@ -86,9 +78,6 @@ func New(addr string, config ...Config) *Engine {
 	}
 
 	e.RouterGroup = RouterGroup{prefix: "", engine: e, middleware: nil}
-	e.rootFallback = &fallbackAdapter{engine: e, root: true}
-	e.router.Handle("/", e.rootFallback)
-	e.rebuildNoRouteChains()
 
 	e.server = &http.Server{
 		Addr:              addr,
@@ -105,9 +94,9 @@ func New(addr string, config ...Config) *Engine {
 
 // ServeHTTP implements http.Handler using net/http.ServeMux.
 //
-// ServeMux owns routing, method dispatch, 404/405 selection, path cleaning and
-// subtree redirects. Zen registers real handlers for the fallback cases, so
-// this entrypoint only applies the body limit and delegates.
+// ServeMux owns routing, method dispatch, 404/405 selection with Allow, path
+// cleaning, and subtree redirects. This entrypoint only applies the body limit
+// and delegates.
 func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if e.maxRequestBody > 0 && r.ContentLength > e.maxRequestBody {
 		e.serveError(w, r, &HTTPError{
@@ -117,8 +106,6 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if e.maxRequestBody > 0 && r.Body != nil {
-		// Use the original writer so net/http's request-too-large signal
-		// reaches the server (trackedWriter does not forward it).
 		r.Body = http.MaxBytesReader(w, r.Body, e.maxRequestBody)
 	}
 
@@ -161,87 +148,6 @@ func (e *Engine) handleError(w http.ResponseWriter, r *http.Request, err error) 
 	if err := c.JSON(response.Status, &response); err != nil {
 		log.Error("HTTP error response failed: method=%s path=%s error=%v", r.Method, r.URL.Path, err)
 	}
-}
-
-// NoRoute registers handlers that run when no route matches the request.
-// They replace the default 404 response and run after the root middleware
-// chain. Handlers are responsible for writing the response.
-func (e *Engine) NoRoute(handlers ...HandlerFunc) {
-	if len(handlers) == 0 {
-		panic("zen: NoRoute requires at least one handler")
-	}
-	e.mu.Lock()
-	e.noRoute = handlers
-	e.rebuildNoRouteChainsLocked()
-	e.mu.Unlock()
-}
-
-// NoMethod registers handlers that run when a path matches but the request
-// method does not. They replace the default 405 response and run after the
-// root middleware chain. The Allow header is set before they run.
-func (e *Engine) NoMethod(handlers ...HandlerFunc) {
-	if len(handlers) == 0 {
-		panic("zen: NoMethod requires at least one handler")
-	}
-	e.mu.Lock()
-	e.noMethod = handlers
-	e.rebuildNoRouteChainsLocked()
-	e.mu.Unlock()
-}
-
-// rebuildNoRouteChains compiles the 404, 405, and trailing-slash-redirect
-// handler chains from the current root middleware and any NoRoute/NoMethod
-// overrides. Called whenever the root middleware list or overrides change.
-func (e *Engine) rebuildNoRouteChains() {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.rebuildNoRouteChainsLocked()
-}
-
-// rebuildNoRouteChainsLocked is the lock-free implementation of
-// rebuildNoRouteChains. Callers must hold e.mu for writing.
-func (e *Engine) rebuildNoRouteChainsLocked() {
-	base := e.RouterGroup.middleware
-
-	default404 := func(c Ctx) error {
-		c.Response.WriteHeader(http.StatusNotFound)
-		_, _ = c.Response.Write([]byte("404 page not found\n"))
-		return nil
-	}
-	default405 := func(c Ctx) error {
-		c.Response.WriteHeader(http.StatusMethodNotAllowed)
-		_, _ = c.Response.Write([]byte("405 method not allowed\n"))
-		return nil
-	}
-	defaultTSR := func(c Ctx) error {
-		u := *c.Request.URL // copy so the request URL is not mutated
-		path := u.Path
-		if len(path) == 0 {
-			path = "/"
-		} else if path[len(path)-1] == '/' {
-			path = path[:len(path)-1]
-		} else {
-			path = path + "/"
-		}
-		u.Path = path
-		u.RawPath = "" // no longer matches the toggled path
-		return c.Redirect(http.StatusMovedPermanently, u.String())
-	}
-
-	e.noRouteChain = compileChainWithFallback(base, e.noRoute, default404)
-	e.noMethodChain = compileChainWithFallback(base, e.noMethod, default405)
-	e.tsrChain = compileChainWithFallback(base, nil, defaultTSR)
-}
-
-// compileChainWithFallback compiles a chain of root middleware plus optional
-// override handlers. When no override handlers are provided, the fallback
-// handler (the default 404/405/redirect) is appended as the terminal element.
-func compileChainWithFallback(base, extra []HandlerFunc, fallback HandlerFunc) HandlerFunc {
-	chain := slices.Concat(base, extra)
-	if len(extra) == 0 {
-		chain = append(chain, fallback)
-	}
-	return compileChain(chain)
 }
 
 // File serves a single file at the given path pattern via http.ServeFile.
