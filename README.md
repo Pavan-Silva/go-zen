@@ -2,20 +2,21 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/Pavan-Silva/go-zen/v2.svg)](https://pkg.go.dev/github.com/Pavan-Silva/go-zen/v2)
 
-A lightweight, high-performance HTTP framework for Go built on `net/http`. Zero-allocation radix tree routing, batteries-included middleware, and a minimal API.
+A lightweight HTTP framework for Go built on `net/http`, with a minimal API and batteries-included middleware.
 
 > **Disclaimer:** Zen is built for learning and experimentation. It may contain bugs, incomplete features, or breaking changes. Use at your own risk in production environments.
 
 ## Features
 
-- **Radix tree router** - per-method radix tree with zero-alloc path params, 405 detection, trailing-slash redirect
-- **Request binding** - bind JSON, XML, form, query, headers, and path params via struct tags
+- **`net/http.ServeMux` routing** - method-aware patterns, wildcards, 405 detection, and trailing-slash redirects
+- **Payload binding** - `BindJSON` and `BindXML` decode request bodies with optional validation; read headers, path params, and query params through direct accessors
+- **Explicit errors** - handlers and response helpers return `error`; return `c.JSON(...)` directly or a `zen.HTTPError` to send a structured response
 - **Pluggable validation** - `go-playground/validator` integration with optional auto-validation
-- **OpenAPI generation** - auto-generated 3.0.3 spec + Swagger UI, zero cost when unused
+- **OpenAPI generation** - auto-generated 3.0.3 spec + Scalar UI, zero cost when unused
 - **Auth** - JWT, Basic, API Key, Session, OAuth2, OIDC with RBAC/PBAC (separate `auth` package)
-- **8 built-in middleware** - Recover, Logger, CORS, CSRF, Compress, Rate Limit, Body Limit, Pprof
+- **7 built-in middleware** - Recover, Logger, CORS, CSRF, Compress, Pprof, Request ID
 - **Structured logger** - colored output, slog levels (FATAL/ERROR/WARN/INFO/DEBUG/TRACE), NO_COLOR support
-- **Zero external router dependencies** - pure `net/http` + `slog`
+- **Go 1.27** - modern standard library, including `encoding/json/v2`
 
 ## Installation
 
@@ -37,17 +38,36 @@ func main() {
     r := zen.New(":8080")
     r.Use(middleware.Recover, middleware.Logger)
 
-    r.GET("/hello", func(c *zen.Ctx) {
-        c.String(200, "Hello, World!")
+    r.GET("/hello", func(c *zen.Ctx) error {
+        return c.String(200, "Hello, World!")
     })
 
-    r.GET("/users/:id", func(c *zen.Ctx) {
+    r.GET("/users/{id}", func(c *zen.Ctx) error {
         id := c.Param("id")
-        c.JSON(200, map[string]string{"id": id})
+        return c.JSON(200, map[string]string{"id": id})
     })
 
     r.Run()
 }
+```
+
+Handlers return `error`. Return a response helper directly (`return c.JSON(...)`) or an `error` value; the engine turns non-nil errors into a JSON error response. Use `zen.BadRequest`, `zen.NotFound`, `zen.Unauthorized`, and `zen.Forbidden` for common cases.
+
+### Binding payloads
+
+Only request-body payloads are bound. Query params, path params, and headers are read with direct accessors.
+
+```go
+r.POST("/users/{id}", func(c *zen.Ctx) error {
+    var payload User
+    if err := c.BindJSON(&payload); err != nil {
+        return zen.BadRequest(err.Error())
+    }
+
+    id := c.Param("id")
+    token := c.Header("Authorization")
+    return c.JSON(201, payload)
+})
 ```
 
 ## Documentation
