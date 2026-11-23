@@ -43,9 +43,7 @@ func DefaultConfig() Config {
 type Engine struct {
 	RouterGroup
 	router             *http.ServeMux
-	mirror             *http.ServeMux
-	mirrorPaths        map[string]struct{}
-	mu                 sync.RWMutex // guards mutable config: chains, overrides, validator, mirrorPaths
+	mu                 sync.RWMutex // guards mutable config: chains, overrides, validator
 	pool               sync.Pool
 	writerPool         sync.Pool
 	probePool          sync.Pool
@@ -75,8 +73,6 @@ func New(addr string, config ...Config) *Engine {
 
 	e := &Engine{
 		router:             http.NewServeMux(),
-		mirror:             http.NewServeMux(),
-		mirrorPaths:        make(map[string]struct{}),
 		shutdownTimeout:    cfg.ShutdownTimeout,
 		maxRequestBody:     cfg.MaxRequestBodyBytes,
 		JSONSerializer:     jsonSerializer{},

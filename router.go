@@ -14,44 +14,38 @@ const (
 	routeKindTSR
 )
 
-// classify uses the real mux for method matching and a method-less mirror mux
-// to answer "does any route exist for this path?" without running user code.
-// That answer separates 404 (no path) from 405 (path exists, method differs)
-// and lets zen keep its bidirectional trailing-slash redirects.
+// classify uses ServeMux directly. A non-empty pattern is a real match (or a
+// ServeMux-managed redirect with a matched pattern). An empty pattern means a
+// synthetic 404/405 handler or a path-cleaning redirect for a leaf route; we
+// probe that handler's status to tell them apart without running user code.
 func (e *Engine) classify(r *http.Request, probe *probeWriter) (routeKind, string) {
-	_, mirrorPattern := e.mirror.Handler(r)
-	if mirrorPattern == "" {
-		// ServeMux only redirects in one direction for subtree patterns;
-		// check the toggled path to keep zen's bidirectional 301 behavior.
-		if alt := toggleTrailingSlash(r.URL.Path); alt != "" {
-			altReq := new(http.Request)
-			*altReq = *r
-			urlCopy := *r.URL
-			urlCopy.Path = alt
-			urlCopy.RawPath = ""
-			altReq.URL = &urlCopy
-			if h, pattern := e.mirror.Handler(altReq); pattern != "" {
-				probe.reset()
-				h.ServeHTTP(probe, altReq)
-				if probe.status != http.StatusMovedPermanently {
-					return routeKindTSR, ""
-				}
-			}
-		}
-		return routeKindNoRoute, ""
-	}
-
-	routerHandler, pattern := e.router.Handler(r)
+	h, pattern := e.router.Handler(r)
 	if pattern != "" {
 		return routeKindMatched, ""
 	}
 
-	// The path exists in the mirror but the real mux rejected the method.
-	// Probe the synthetic 405 handler to recover the Allow header.
 	probe.reset()
-	routerHandler.ServeHTTP(probe, r)
-	if probe.status == http.StatusMethodNotAllowed {
+	h.ServeHTTP(probe, r)
+	switch probe.status {
+	case http.StatusMethodNotAllowed:
 		return routeKindNoMethod, probe.header.Get("Allow")
+	case http.StatusMovedPermanently, http.StatusTemporaryRedirect:
+		// ServeMux's own path-cleaning redirect for a leaf route.
+		return routeKindMatched, ""
+	}
+
+	// ServeMux only redirects one way for subtree patterns; check the toggled
+	// path to keep zen's bidirectional trailing-slash behavior.
+	if alt := toggleTrailingSlash(r.URL.Path); alt != "" {
+		altReq := new(http.Request)
+		*altReq = *r
+		urlCopy := *r.URL
+		urlCopy.Path = alt
+		urlCopy.RawPath = ""
+		altReq.URL = &urlCopy
+		if _, altPattern := e.router.Handler(altReq); altPattern != "" {
+			return routeKindTSR, ""
+		}
 	}
 	return routeKindNoRoute, ""
 }

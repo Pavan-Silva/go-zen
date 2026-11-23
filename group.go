@@ -112,14 +112,9 @@ func (g *RouterGroup) registerRoute(method, fullPath string, handlers []HandlerF
 	g.engine.mu.Lock()
 	chain := slices.Concat(g.middleware, routeMiddleware, []HandlerFunc{handler})
 	compiled := compileChain(chain)
-
-	path := normalizeRoutePath(fullPath)
-	if _, exists := g.engine.mirrorPaths[path]; !exists {
-		g.engine.mirror.Handle(path, http.NotFoundHandler())
-		g.engine.mirrorPaths[path] = struct{}{}
-	}
 	g.engine.mu.Unlock()
 
+	path := normalizeRoutePath(fullPath)
 	pattern := method + " " + path
 	g.engine.router.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		state, _ := r.Context().Value(requestStateKey{}).(*requestState)
