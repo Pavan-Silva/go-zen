@@ -10,14 +10,6 @@ import (
 // zenCtxKey is used for storing Ctx inside standard request context instances.
 type zenCtxKey struct{}
 
-// requestStateKey carries per-request framework state through ServeMux.
-type requestStateKey struct{}
-
-type requestState struct {
-	c   *Ctx
-	err *error
-}
-
 // Ctx is the per-request context container for zen handlers and middleware components.
 // Valid ONLY for the explicit lifetime of the request—never preserve references beyond handler returns.
 type Ctx struct {

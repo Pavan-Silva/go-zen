@@ -45,8 +45,9 @@
 // # Context and Lifecycle
 //
 // A zen.Ctx is created per request via sync.Pool and released back after the
-// request completes. The hot path avoids context.WithValue entirely; FromRequest
-// is only needed for interop with standard http.Handler patterns.
+// request completes. Matched routes go straight from ServeMux to a handler
+// adapter; no per-request state is threaded back through ServeHTTP. FromRequest
+// remains available for interop with standard http.Handler patterns.
 //
 // # Performance
 //

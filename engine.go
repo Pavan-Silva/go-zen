@@ -106,22 +106,60 @@ func New(addr string, config ...Config) *Engine {
 }
 
 // ServeHTTP implements http.Handler using net/http.ServeMux.
+//
+// Only unmatched requests need special handling. Matched requests go straight
+// through ServeMux to a handlerAdapter, which owns the Ctx lifecycle and turns
+// a returned error into a response. This keeps the hot path free of request
+// context allocations.
 func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	v := e.pool.Get()
-	c, ok := v.(*Ctx)
-	if !ok {
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+	if e.maxRequestBody > 0 && r.ContentLength > e.maxRequestBody {
+		e.serveError(w, r, &HTTPError{
+			Status:  http.StatusRequestEntityTooLarge,
+			Message: http.StatusText(http.StatusRequestEntityTooLarge),
+		})
 		return
 	}
+	if e.maxRequestBody > 0 && r.Body != nil {
+		// Use the original writer so net/http's request-too-large signal
+		// reaches the server (trackedWriter does not forward it).
+		r.Body = http.MaxBytesReader(w, r.Body, e.maxRequestBody)
+	}
 
+	probe := e.probePool.Get().(*probeWriter)
+	kind, allow := e.classify(r, probe)
+	probe.reset()
+	e.probePool.Put(probe)
+
+	switch kind {
+	case routeKindNoRoute:
+		e.mu.RLock()
+		chain := e.noRouteChain
+		e.mu.RUnlock()
+		e.serveWithCtx(w, r, chain)
+	case routeKindNoMethod:
+		w.Header().Set("Allow", allow)
+		e.mu.RLock()
+		chain := e.noMethodChain
+		e.mu.RUnlock()
+		e.serveWithCtx(w, r, chain)
+	case routeKindTSR:
+		e.mu.RLock()
+		chain := e.tsrChain
+		e.mu.RUnlock()
+		e.serveWithCtx(w, r, chain)
+	default:
+		e.router.ServeHTTP(w, r)
+	}
+}
+
+// serveWithCtx runs a zen chain for a request, owning the pooled Ctx and
+// trackedWriter. It converts a returned error into a JSON response.
+func (e *Engine) serveWithCtx(w http.ResponseWriter, r *http.Request, chain HandlerFunc) {
 	tw := e.writerPool.Get().(*trackedWriter)
 	tw.reset(w)
-	probe := e.probePool.Get().(*probeWriter)
-
-	var handlerErr error
-	state := &requestState{c: c, err: &handlerErr}
-	req := r.WithContext(context.WithValue(r.Context(), requestStateKey{}, state))
-	req = req.WithContext(context.WithValue(req.Context(), zenCtxKey{}, c))
+	c := e.pool.Get().(*Ctx)
+	req := r.WithContext(context.WithValue(r.Context(), zenCtxKey{}, c))
+	c.reset(tw, req, e)
 
 	defer func() {
 		// Request copies own MultipartForm; net/http only cleans the original.
@@ -130,47 +168,22 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		c.reset(nil, nil, nil)
 		e.pool.Put(c)
-		probe.reset()
-		e.probePool.Put(probe)
 		tw.reset(nil)
 		e.writerPool.Put(tw)
 	}()
 
-	e.mu.RLock()
-	noRouteChain := e.noRouteChain
-	noMethodChain := e.noMethodChain
-	tsrChain := e.tsrChain
-	e.mu.RUnlock()
-
-	if e.maxRequestBody > 0 && req.ContentLength > e.maxRequestBody {
-		handlerErr = &HTTPError{Status: http.StatusRequestEntityTooLarge, Message: http.StatusText(http.StatusRequestEntityTooLarge)}
-	} else {
-		if e.maxRequestBody > 0 && req.Body != nil {
-			// Pass the original writer so net/http's request-too-large signal
-			// reaches the server (trackedWriter does not forward it).
-			req.Body = http.MaxBytesReader(w, req.Body, e.maxRequestBody)
-		}
-
-		kind, allow := e.classify(req, probe)
-		switch kind {
-		case routeKindNoRoute:
-			c.reset(tw, req, e)
-			handlerErr = noRouteChain(c)
-		case routeKindNoMethod:
-			c.reset(tw, req, e)
-			tw.Header().Set("Allow", allow)
-			handlerErr = noMethodChain(c)
-		case routeKindTSR:
-			c.reset(tw, req, e)
-			handlerErr = tsrChain(c)
-		default:
-			e.router.ServeHTTP(tw, req)
-		}
+	if err := chain(c); err != nil {
+		e.handleError(tw, req, err)
 	}
+}
 
-	if handlerErr != nil {
-		e.handleError(tw, req, handlerErr)
-	}
+// serveError writes an error response without invoking a handler chain.
+func (e *Engine) serveError(w http.ResponseWriter, r *http.Request, err error) {
+	tw := e.writerPool.Get().(*trackedWriter)
+	tw.reset(w)
+	e.handleError(tw, r, err)
+	tw.reset(nil)
+	e.writerPool.Put(tw)
 }
 
 // handleError writes a single consistent error response for errors returned by

@@ -1,7 +1,6 @@
 package zen
 
 import (
-	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -52,8 +51,7 @@ func (g *RouterGroup) Group(prefix string, middleware ...HandlerFunc) *RouterGro
 func (g *RouterGroup) HandleRaw(pattern string, handler http.Handler) {
 	method, path := splitPattern(pattern)
 	g.registerRoute(method, g.prefix+path, []HandlerFunc{func(c *Ctx) error {
-		req := c.Request.WithContext(context.WithValue(c.Request.Context(), zenCtxKey{}, c))
-		handler.ServeHTTP(c.Response, req)
+		handler.ServeHTTP(c.Response, c.Request)
 		return nil
 	}})
 }
@@ -116,18 +114,19 @@ func (g *RouterGroup) registerRoute(method, fullPath string, handlers []HandlerF
 
 	path := normalizeRoutePath(fullPath)
 	pattern := method + " " + path
-	g.engine.router.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		state, _ := r.Context().Value(requestStateKey{}).(*requestState)
-		if state == nil || state.c == nil {
-			c := &Ctx{}
-			c.reset(w, r, g.engine)
-			_ = compiled(c)
-			return
-		}
-		c := state.c
-		c.reset(w, r, g.engine)
-		*state.err = compiled(c)
-	}))
+	g.engine.router.Handle(pattern, &handlerAdapter{engine: g.engine, chain: compiled})
+}
+
+// handlerAdapter adapts a compiled zen chain to http.Handler. It keeps the
+// middleware chain and engine pointer in one value registered on ServeMux,
+// avoiding a closure and request-context lookup on every request.
+type handlerAdapter struct {
+	engine *Engine
+	chain  HandlerFunc
+}
+
+func (a *handlerAdapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	a.engine.serveWithCtx(w, r, a.chain)
 }
 
 // compileChain builds a nested closure chain where each middleware forwards to
