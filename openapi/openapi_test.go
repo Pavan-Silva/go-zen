@@ -185,3 +185,40 @@ func TestRegisterRoutes(t *testing.T) {
 		t.Fatalf("expected 200 from doc endpoint, got %d", rec2.Code)
 	}
 }
+
+func TestEnable(t *testing.T) {
+	instance := registerFakeSwag(t, openapiSampleSpec)
+	e := zen.New(":0")
+
+	if doc := Enable(e, instance); doc == nil {
+		t.Fatal("Enable returned nil")
+	}
+
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openapi.json", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"swagger"`) {
+		t.Fatalf("expected generated spec from Enable, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRegisterRoutesSubgroup(t *testing.T) {
+	doc := New(Config{SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
+	e := zen.New(":0")
+	doc.RegisterRoutes(e.Group("/api"))
+
+	for _, path := range []string{"/api/openapi.json", "/api/docs", "/api/openapi/ui/scalar.js"} {
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s = %d, want 200; body: %s", path, rec.Code, rec.Body.String())
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/docs", nil))
+	for _, want := range []string{`url: "/api/openapi.json"`, `src="/api/openapi/ui/scalar.js"`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("docs HTML missing %q: %s", want, rec.Body.String())
+		}
+	}
+}

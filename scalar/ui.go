@@ -1,7 +1,7 @@
 // Package scalar embeds the Scalar documentation UI assets and renders the
 // HTML bootstrap for the openapi package. The embed stays here so the UI files
-// live next to the //go:embed directive; openapi.New(cfg).RegisterRoutes wires
-// everything together.
+// live next to the //go:embed directive; openapi.Enable wires everything
+// together.
 package scalar
 
 import (
@@ -43,14 +43,15 @@ func init() {
 	uiTemplate = string(data)
 }
 
-// UIHTML renders the documentation bootstrap page for the given spec path and
-// UI init options.
-func UIHTML(specPath string, opts map[string]any) string {
+// UIHTML renders the documentation bootstrap page for the given spec URL,
+// asset URL prefix (which must end in "/"), and UI init options.
+func UIHTML(specPath, assetsPath string, opts map[string]any) string {
 	// The embedded UI HTML may contain literal '%' characters (CSS, JS), so
 	// positional format verbs must be substituted with strings.Replace instead
 	// of fmt.Sprintf, which would corrupt them.
 	html := strings.Replace(uiTemplate, "%[1]s", specPath, 1)
 	html = strings.Replace(html, "%[2]s", system.Version, 1)
+	html = strings.ReplaceAll(html, "%[3]s", assetsPath)
 
 	if extraOpts := swaggerUIOptionsString(opts); extraOpts != "" {
 		html = strings.Replace(html, "// ui-extra-options", extraOpts, 1)

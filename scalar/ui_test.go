@@ -8,12 +8,15 @@ import (
 )
 
 func TestUIHTML(t *testing.T) {
-	body := UIHTML("/openapi.json", nil)
+	body := UIHTML("/openapi.json", "/openapi/ui/", nil)
 	if !strings.Contains(body, "createApiReference") {
 		t.Fatal("expected Scalar createApiReference bootstrap in HTML")
 	}
 	if !strings.Contains(body, `url: "/openapi.json"`) {
 		t.Fatal("expected default spec URL in HTML")
+	}
+	if !strings.Contains(body, `src="/openapi/ui/scalar.js"`) {
+		t.Fatal("expected default asset URL in HTML")
 	}
 }
 
@@ -24,7 +27,7 @@ func TestUIHTMLLiteralPercent(t *testing.T) {
 	uiTemplate = `<html><div style="width:100%">url="%[1]s" v="%[2]s"</div></html>`
 	t.Cleanup(func() { uiTemplate = prevTemplate })
 
-	html := UIHTML("/spec.json", nil)
+	html := UIHTML("/spec.json", "/assets/", nil)
 
 	if strings.Contains(html, "%!") {
 		t.Fatalf("HTML corrupted by format-verb interpretation: %s", html)

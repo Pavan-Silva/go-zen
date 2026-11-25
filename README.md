@@ -105,10 +105,10 @@ r.GET("/admin", rbac.RequireRole("admin"), func(c zen.Ctx) error {
     return c.JSON(200, auth.GetUser(c))
 })
 
-openapi.New(openapi.Config{}).RegisterRoutes(&r.RouterGroup)
+openapi.Enable(r) // or openapi.Enable(r, "v1") for swag init --instanceName v1
 ```
 
-`auth.GetUser(c)` and `auth.GetClaim(c, key)` replace the old `Ctx` methods. Role/permission checks are `rbac.HasRole(user.Roles, ...)`, `rbac.HasPermission(user.Roles, ...)` and their `Require*` middleware counterparts.
+`auth.GetUser(c)` and `auth.GetClaim(c, key)` replace the old `Ctx` methods. Role/permission checks are `rbac.HasRole(user.Roles, ...)`, `rbac.HasPermission(user.Roles, ...)` and their `Require*` middleware counterparts. For custom docs paths or UI options, use `openapi.New(openapi.Config{...}).RegisterRoutes(&r.RouterGroup)`.
 
 ### Binding payloads
 
