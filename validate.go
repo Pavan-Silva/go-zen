@@ -6,18 +6,8 @@ import (
 	"github.com/go-playground/validator/v10"
 )
 
-// Validator is the interface for request validation.
-// Implement this to plug in any validation library.
-//
-// Example:
-//
-//	type CustomValidator struct {
-//	    validator *validator.Validate
-//	}
-//
-//	func (cv *CustomValidator) Validate(i any) error {
-//	    return cv.validator.Struct(i)
-//	}
+// Validator validates request structs. Implement it to plug in a validation
+// library.
 type Validator interface {
 	Validate(i any) error
 }

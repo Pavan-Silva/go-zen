@@ -6,7 +6,9 @@ import "encoding/xml"
 // Implementations handle serializing Go values to XML for responses
 // and deserializing XML request bodies into Go values.
 type XMLSerializer interface {
+	// Serialize writes v to the response.
 	Serialize(c *Ctx, v any) error
+	// Deserialize decodes the request body into v.
 	Deserialize(c *Ctx, v any) error
 }
 

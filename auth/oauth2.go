@@ -29,7 +29,7 @@ type OAuth2Auth struct {
 	ClientID                   string                           // Client ID for the introspection endpoint.
 	ClientSecret               string                           // Client secret for token introspection.
 	HTTPClient                 *http.Client                     // HTTP client used for introspection requests.
-	ClaimsFunc                 func(claims jwt.MapClaims) *User // Optional function mapping JWT claims to a User.
+	ClaimsFunc                 func(claims jwt.MapClaims) *User // Optional function mapping introspection claims to a User.
 }
 
 // Authenticate validates the access token using OAuth2 token introspection.

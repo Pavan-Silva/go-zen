@@ -28,7 +28,9 @@ func (w *bufferWriter) WriteHeader(int)     {}
 // Implementations handle serializing Go values to JSON for responses
 // and deserializing JSON request bodies into Go values.
 type JSONSerializer interface {
+	// Serialize writes v to the response, optionally indented.
 	Serialize(c *Ctx, v any, indent string) error
+	// Deserialize decodes the request body into v.
 	Deserialize(c *Ctx, v any) error
 }
 

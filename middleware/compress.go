@@ -31,8 +31,7 @@ func Compress() zen.HandlerFunc {
 	return CompressWithLevel(gzip.DefaultCompression)
 }
 
-// CompressWithLevel returns compression middleware with a specific gzip level,
-// utilizing isolated sync pools per level to prevent cross-contamination.
+// CompressWithLevel returns gzip compression middleware with the given level.
 func CompressWithLevel(level int) zen.HandlerFunc {
 	// Isolated local pools bound strictly to this function's lexical scope (closure)
 	var gzipPool = sync.Pool{

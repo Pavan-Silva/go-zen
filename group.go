@@ -103,11 +103,7 @@ func (g *RouterGroup) registerRoute(method, fullPath string, handlers []HandlerF
 	e.router.Handle(pattern, &handlerAdapter{engine: e, chain: compiled})
 }
 
-// handlerAdapter adapts a compiled zen chain to http.Handler. It keeps the
-// middleware chain and engine pointer in one value registered on ServeMux,
-// avoiding a closure and request-context lookup on every request. Ctx is a
-// stack value, so the hot path has no pool traffic, request copy, or response
-// wrapper.
+// handlerAdapter adapts a compiled chain to http.Handler.
 type handlerAdapter struct {
 	engine *Engine
 	chain  HandlerFunc

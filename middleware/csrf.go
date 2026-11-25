@@ -19,12 +19,12 @@ func DefaultCrossOriginProtectionConfig() CrossOriginProtectionConfig {
 	return CrossOriginProtectionConfig{}
 }
 
-// CrossOriginProtection returns a native CSRF defensive firewall using Go's modern http engine.
+// CrossOriginProtection returns CSRF middleware using http.CrossOriginProtection.
 func CrossOriginProtection() zen.HandlerFunc {
 	return CrossOriginProtectionWithConfig(DefaultCrossOriginProtectionConfig())
 }
 
-// CrossOriginProtectionWithConfig mounts the Go native CrossOriginProtection middleware.
+// CrossOriginProtectionWithConfig returns the same middleware with custom settings.
 func CrossOriginProtectionWithConfig(config CrossOriginProtectionConfig) zen.HandlerFunc {
 	// Initialize the official standard library engine
 	cop := http.NewCrossOriginProtection()

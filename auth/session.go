@@ -15,6 +15,7 @@ type SessionAuth struct {
 
 // SessionStore looks up sessions by ID.
 type SessionStore interface {
+	// Get returns the user for sessionID, or an error if it is missing or expired.
 	Get(sessionID string) (*User, error)
 }
 

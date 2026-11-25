@@ -76,7 +76,7 @@ func (c *Ctx) SSEvent(event string, data any) error {
 	return nil
 }
 
-// writeSSEData streams data fragments directly into the response writer socket buffer.
+// writeSSEData writes one SSE data block.
 func (c *Ctx) writeSSEData(w http.ResponseWriter, data any) error {
 	switch value := data.(type) {
 	case string:

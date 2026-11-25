@@ -30,19 +30,13 @@ type Config struct {
 	ShutdownTimeout     time.Duration
 }
 
-// DefaultConfig returns a Config with standard timeout and buffer values.
-// Timeouts and MaxHeaderBytes default to 0 to bypass the Go standard library's
-// tracking loops, matching raw net/http performance baselines.
+// DefaultConfig returns a Config with a 5s shutdown timeout.
 func DefaultConfig() Config {
 	return Config{ShutdownTimeout: 5 * time.Second}
 }
 
-// Engine is the top-level application container. It embeds a root RouterGroup
-// and owns an http.ServeMux and the http.Server.
-//
-// Configure the engine (routes, middleware, validator, serializers, limits)
-// before calling Run or serving requests concurrently. Configuration is not
-// synchronized against in-flight requests.
+// Engine is the application container. Configure routes, middleware,
+// validators, and limits before serving requests.
 type Engine struct {
 	RouterGroup
 	router             *http.ServeMux
@@ -104,11 +98,7 @@ func New(addr string, config ...Config) *Engine {
 	return e
 }
 
-// ServeHTTP implements http.Handler using net/http.ServeMux.
-//
-// ServeMux owns routing, method dispatch, 404/405 selection with Allow, path
-// cleaning, and subtree redirects. This entrypoint only applies the body limit
-// and delegates.
+// ServeHTTP implements http.Handler.
 func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if e.maxRequestBody > 0 && r.ContentLength > e.maxRequestBody {
 		e.handleError(w, r, &HTTPError{
@@ -117,6 +107,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+
 	if e.maxRequestBody > 0 && r.Body != nil {
 		r.Body = http.MaxBytesReader(w, r.Body, e.maxRequestBody)
 	}
@@ -134,19 +125,21 @@ func (e *Engine) handleError(w http.ResponseWriter, r *http.Request, err error) 
 	}
 
 	httpErr := NewHTTPError(err)
-	var maxBytesErr *http.MaxBytesError
-	if errors.As(err, &maxBytesErr) {
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		httpErr = &HTTPError{Status: http.StatusRequestEntityTooLarge, Message: http.StatusText(http.StatusRequestEntityTooLarge)}
 	}
+
 	// Copy before adjusting so reused/sentinel HTTPError values are never mutated.
 	response := *httpErr
 	if response.Status < 400 {
 		response.Status = http.StatusInternalServerError
 	}
+
 	if response.Status >= 500 && response.Status < 600 {
 		log.Error("HTTP handler error: method=%s path=%s error=%v", r.Method, r.URL.Path, err)
 		response.Message = http.StatusText(http.StatusInternalServerError)
 	}
+
 	if err := c.JSON(response.Status, &response); err != nil {
 		log.Error("HTTP error response failed: method=%s path=%s error=%v", r.Method, r.URL.Path, err)
 	}

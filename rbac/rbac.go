@@ -90,17 +90,9 @@ func WithRoles(configs ...Role) Option {
 	}
 }
 
-// Apply registers role definitions for permission checks. It may be called
-// only once at startup, before serving; a second call returns an error. With
-// no options Apply falls back to loading
-// DefaultConfigPath, so Apply() is the non-panicking counterpart of Must(). The
-// source is configured with function options:
-//
-//	Apply()                                // loads configs/rbac.json
-//	Apply(WithFile("rbac.json"))           // any JSON config file
-//	Apply(WithRoles(Role{...}))            // programmatic definitions
-//
-// Apply returns an error only when a configured file cannot be read or parsed.
+// Apply registers role definitions for permission checks. Call it once at
+// startup: a second call returns an error. With no options it loads
+// DefaultConfigPath; use WithFile or WithRoles to supply the definitions.
 func Apply(opts ...Option) error {
 	// Registration is a one-time startup action. Reject re-registration rather
 	// than guarding it with a mutex; concurrent Apply calls are not supported.

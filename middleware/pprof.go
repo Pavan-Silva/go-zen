@@ -21,11 +21,7 @@ func DefaultPprofConfig() PprofConfig {
 	}
 }
 
-// RegisterPprof mounts Go's runtime profiling tools directly onto the Zen router.
-// This bypasses intermediate mux wrappers, ensuring compatibility with standard
-// visualization tools like `go tool pprof`.
-//
-// Example:
+// RegisterPprof mounts Go's pprof endpoints at /debug/pprof.
 //
 //	r := zen.New(":8080")
 //	middleware.RegisterPprof(r)

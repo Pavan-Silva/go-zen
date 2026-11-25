@@ -29,7 +29,7 @@ type Config struct {
 	DocPath          string         // Path to serve the docs UI (default "/docs").
 	DisableUI        bool           // When true, no documentation UI is served.
 	SwagInstance     string         // Name of the registered swag instance (default swag.Name; matches "swag init --instanceName").
-	SwaggerUIOptions map[string]any // Extra init options forwarded to Scalar.createApiReference (kept name for compatibility).
+	SwaggerUIOptions map[string]any // Options passed to the Scalar UI initializer.
 }
 
 // OpenAPI serves a swaggo-generated OpenAPI specification and the embedded
@@ -132,7 +132,7 @@ func (o *OpenAPI) writeDoc(w http.ResponseWriter, specPath, assetsPath string) {
 	_, _ = w.Write([]byte(scalar.UIHTML(specPath, assetsPath, o.cfg.SwaggerUIOptions)))
 }
 
-// SpecHandler returns an http.Handler that serves /openapi.json.
+// SpecHandler returns an http.Handler that serves the configured spec path.
 func (o *OpenAPI) SpecHandler() http.Handler {
 	return http.HandlerFunc(o.writeSpec)
 }
@@ -145,15 +145,8 @@ func (o *OpenAPI) DocHandler() http.Handler {
 	})
 }
 
-// RegisterRoutes mounts the spec endpoint and, unless DisableUI is set, the
-// docs UI and its embedded assets on the given router group. Pass a subgroup
-// to mount under a prefix, or the engine's root group:
-//
-//	openapi.Enable(r)                       // engine, default paths
-//	openapi.New(cfg).RegisterRoutes(myGroup) // subgroup, custom paths
-//
-// The spec URL and asset URLs rendered into the UI include the group prefix,
-// so subgroup mounts work without extra configuration.
+// RegisterRoutes mounts the spec and docs endpoints on r. Rendered spec and
+// asset URLs include r's prefix.
 func (o *OpenAPI) RegisterRoutes(r *zen.RouterGroup) {
 	prefix := r.Prefix()
 	specPath := joinPath(prefix, o.cfg.SpecPath)

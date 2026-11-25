@@ -17,10 +17,9 @@ type contextStore struct {
 	values map[string]any
 }
 
-// Ctx is the lightweight per-request value passed to handlers and middleware.
-// It is intentionally a value type: copying it never allocates, and middleware
-// can replace Response or Request before calling Next to alter downstream
-// handling. Valid only for the lifetime of the request.
+// Ctx is the per-request value passed to handlers and middleware. It is valid
+// for the lifetime of the request; middleware may replace Response or Request
+// before calling Next.
 type Ctx struct {
 	Response   http.ResponseWriter
 	Request    *http.Request
@@ -42,10 +41,8 @@ func (c *Ctx) Next() error {
 	return err
 }
 
-// Set stores a value in the request-scoped store. The store is attached to the
-// shared *http.Request, so it is visible to every Ctx copy in the chain —
-// including the one used by the engine's ErrorHandler — without an allocation
-// on requests that never call Set.
+// Set stores a request-scoped value visible to every Ctx copy and to the
+// error handler.
 func (c *Ctx) Set(key string, val any) {
 	if c.Request == nil {
 		c.Request = &http.Request{}

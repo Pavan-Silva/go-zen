@@ -11,9 +11,8 @@ import (
 )
 
 // Recover catches panics, logs the stack trace, and returns an error so the
-// engine emits a clean 500. If a response was already committed, the engine
-// logs instead of overwriting it.
-// Must be registered first (outermost) to catch panics from subsequent handlers.
+// engine emits a clean 500. It must be registered first (outermost) to catch
+// panics from subsequent handlers.
 //
 // Example:
 //

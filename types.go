@@ -2,10 +2,8 @@ package zen
 
 import "net/http"
 
-// HandlerFunc is the universal type for both route handlers and middleware.
-// Ctx is passed by value so the hot path allocates nothing beyond ServeMux's
-// own path matching. Handlers return an error to let Engine produce a
-// consistent error response.
+// HandlerFunc handles a request or acts as middleware; a returned error
+// produces an error response.
 type HandlerFunc func(Ctx) error
 
 // SkipFunc decides whether a request should bypass middleware (auth, RBAC, etc.).

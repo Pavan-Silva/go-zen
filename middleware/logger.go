@@ -36,11 +36,6 @@ var logBufPool = sync.Pool{
 }
 
 // Logger logs HTTP requests with method, path, status code, and response time.
-//
-// The log line is emitted from a deferred call so requests that panic are
-// still logged (the recovery middleware further up the chain then produces
-// the error response), and the wrapped ResponseWriter is always restored and
-// returned to its pool.
 func Logger(c zen.Ctx) error {
 	start := time.Now()
 

@@ -13,9 +13,11 @@ type HTTPError struct {
 	Data    any    `json:"data,omitzero"`
 }
 
+// Error returns the error message.
 func (e *HTTPError) Error() string { return e.Message }
 
 // NewHTTPError returns the status-bearing error in err, or a 500 HTTPError.
+// It returns nil when err is nil.
 func NewHTTPError(err error) *HTTPError {
 	if err == nil {
 		return nil

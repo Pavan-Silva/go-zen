@@ -8,17 +8,8 @@ import (
 	"github.com/Pavan-Silva/go-zen/v2"
 )
 
-// SlogLogger logs one structured record per request with method, path, status,
-// duration, client IP, and response size. When the RequestID middleware runs
-// upstream, the record also carries its request_id. Records for 5xx responses
-// or handler errors are emitted at error level; all others at info level.
-// Handler errors are surfaced in the error attribute: the engine writes the
-// error response after middleware returns, so the status field reflects what
-// the handler wrote itself.
-//
-// Pass a logger to use it, or call SlogLogger() to use slog.Default(). The
-// deferred log also covers panics, which Recover middleware can turn into a
-// response further up the chain.
+// SlogLogger logs one structured record per request. With no argument it uses
+// slog.Default(); 5xx responses and handler errors are logged at error level.
 func SlogLogger(logger ...*slog.Logger) zen.HandlerFunc {
 	var log *slog.Logger
 	if len(logger) > 0 && logger[0] != nil {

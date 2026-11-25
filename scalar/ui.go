@@ -1,7 +1,4 @@
-// Package scalar embeds the Scalar documentation UI assets and renders the
-// HTML bootstrap for the openapi package. The embed stays here so the UI files
-// live next to the //go:embed directive; openapi.Enable wires everything
-// together.
+// Package scalar embeds the Scalar documentation UI assets used by openapi.
 package scalar
 
 import (
