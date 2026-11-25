@@ -63,8 +63,12 @@ func (o *OIDCAuth) Authenticate(r *http.Request) (*User, error) {
 		if o.KeyFunc == nil {
 			return nil, ErrOIDCKeyFuncNotConfigured
 		}
-		if _, err := jwt.Parse(token, o.KeyFunc); err != nil {
-			return nil, fmt.Errorf("access token verification failed: %w", err)
+		parsed, err := jwt.Parse(token, o.KeyFunc)
+		if err != nil || parsed == nil || !parsed.Valid {
+			if err != nil {
+				return nil, fmt.Errorf("access token verification failed: %w", err)
+			}
+			return nil, errors.New("access token is invalid")
 		}
 	}
 

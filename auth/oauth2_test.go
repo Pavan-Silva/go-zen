@@ -106,6 +106,29 @@ func TestOAuth2Auth_Expired(t *testing.T) {
 	}
 }
 
+func TestOAuth2Auth_ExpiresThisSecond(t *testing.T) {
+	introspectServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		info := OAuth2TokenInfo{
+			Active:    true,
+			Subject:   "user-1",
+			ExpiresAt: time.Now().Unix(),
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(info); err != nil {
+			t.Fatal(err)
+		}
+	}))
+	defer introspectServer.Close()
+
+	auth := &OAuth2Auth{TokenIntrospectionEndpoint: introspectServer.URL}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Authorization", "Bearer token")
+
+	if _, err := auth.Authenticate(req); err == nil {
+		t.Fatal("token expiring in the current second must be treated as expired")
+	}
+}
+
 func TestOAuth2Auth_NoBearer(t *testing.T) {
 	auth := &OAuth2Auth{
 		TokenIntrospectionEndpoint: "http://example.com/introspect",

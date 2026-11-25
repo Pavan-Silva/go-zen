@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Pavan-Silva/go-zen/v2"
@@ -19,10 +20,26 @@ func (a *testAuthenticator) Authenticate(_ *http.Request) (*auth.User, error) {
 	return a.user, nil
 }
 
+// resetRegistry isolates a test from the package-global role registry.
+func resetRegistry(t *testing.T) {
+	t.Helper()
+	defs, perms := roleDefs.Load(), rolePerms.Load()
+	wasRegistered := registered.Load()
+	roleDefs.Store(nil)
+	rolePerms.Store(nil)
+	registered.Store(false)
+	t.Cleanup(func() {
+		roleDefs.Store(defs)
+		rolePerms.Store(perms)
+		registered.Store(wasRegistered)
+	})
+}
+
 // seedRoles installs the shared role graph used by the permission middleware
 // tests: viewer owns docs:read, editor owns docs:write and inherits viewer,
 // admin owns admin:system.
-func seedRoles() {
+func seedRoles(t *testing.T) {
+	resetRegistry(t)
 	Must(WithRoles(
 		Role{Name: "viewer", Permissions: []string{"docs:read"}},
 		Role{Name: "editor", Permissions: []string{"docs:write"}, InheritsFrom: []string{"viewer"}},
@@ -99,7 +116,7 @@ func TestRequireAllRoles_Denied(t *testing.T) {
 }
 
 func TestRequireAnyPermission(t *testing.T) {
-	seedRoles()
+	seedRoles(t)
 	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"viewer"}})
 	r.GET("/docs", RequireAnyPermission("admin:system", "docs:read"), func(c zen.Ctx) error { return c.String(200, "ok") })
 
@@ -111,7 +128,7 @@ func TestRequireAnyPermission(t *testing.T) {
 }
 
 func TestRequireAllPermissions(t *testing.T) {
-	seedRoles()
+	seedRoles(t)
 	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"editor"}})
 	r.GET("/docs", RequireAllPermissions("docs:read", "docs:write"), func(c zen.Ctx) error { return c.String(200, "ok") })
 
@@ -123,7 +140,7 @@ func TestRequireAllPermissions(t *testing.T) {
 }
 
 func TestRequireAllPermissions_Denied(t *testing.T) {
-	seedRoles()
+	seedRoles(t)
 	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"viewer"}})
 	r.GET("/docs", RequireAllPermissions("docs:read", "docs:write"), func(c zen.Ctx) error { return c.String(200, "ok") })
 
@@ -135,7 +152,7 @@ func TestRequireAllPermissions_Denied(t *testing.T) {
 }
 
 func TestRequirePermission_Allowed(t *testing.T) {
-	seedRoles()
+	seedRoles(t)
 	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"editor"}})
 	r.GET("/docs", RequirePermission("docs:write"), func(c zen.Ctx) error { return c.String(200, "ok") })
 
@@ -147,7 +164,7 @@ func TestRequirePermission_Allowed(t *testing.T) {
 }
 
 func TestRequirePermission_Denied(t *testing.T) {
-	seedRoles()
+	seedRoles(t)
 	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"viewer"}})
 	r.GET("/admin", RequirePermission("admin:system"), func(c zen.Ctx) error { return c.String(200, "ok") })
 
@@ -155,6 +172,23 @@ func TestRequirePermission_Denied(t *testing.T) {
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/admin", nil))
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403; body: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestRequireRole_DenialUsesJSONError(t *testing.T) {
+	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"viewer"}})
+	r.GET("/admin", RequireRole("admin"), func(c zen.Ctx) error { return c.String(200, "ok") })
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/admin", nil))
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", w.Code)
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want application/json", ct)
+	}
+	if !strings.Contains(w.Body.String(), `"message"`) {
+		t.Fatalf("body = %q, want structured error", w.Body.String())
 	}
 }
 
@@ -170,6 +204,7 @@ func TestRequirePermission_NoUser(t *testing.T) {
 }
 
 func TestMust_DefaultConfigPath(t *testing.T) {
+	resetRegistry(t)
 	if DefaultConfigPath != "configs/rbac.json" {
 		t.Fatalf("DefaultConfigPath = %q, want configs/rbac.json", DefaultConfigPath)
 	}
@@ -202,6 +237,7 @@ func TestMust_DefaultConfigPath(t *testing.T) {
 }
 
 func TestMust_CustomFile(t *testing.T) {
+	resetRegistry(t)
 	cfg := filepath.Join(t.TempDir(), "rbac.json")
 	writeTestFile(t, cfg, `{"roles": [{"name": "admin", "permissions": ["users:delete"]}]}`)
 
@@ -212,6 +248,7 @@ func TestMust_CustomFile(t *testing.T) {
 }
 
 func TestMust_MissingConfigPanics(t *testing.T) {
+	resetRegistry(t)
 	defer func() {
 		if recover() == nil {
 			t.Fatal("expected panic for missing config file")
@@ -221,6 +258,7 @@ func TestMust_MissingConfigPanics(t *testing.T) {
 }
 
 func TestMust_InvalidConfigPanics(t *testing.T) {
+	resetRegistry(t)
 	cfg := filepath.Join(t.TempDir(), "rbac.json")
 	writeTestFile(t, cfg, `{"roles": [{"name": "viewer",`)
 
@@ -233,6 +271,7 @@ func TestMust_InvalidConfigPanics(t *testing.T) {
 }
 
 func TestMust_InlineRoles(t *testing.T) {
+	resetRegistry(t)
 	Must(
 		WithRoles(Role{Name: "admin", Permissions: []string{"users:delete"}}),
 		WithRoles(Role{Name: "editor", Permissions: []string{"posts:write"}, InheritsFrom: []string{"viewer"}}),
@@ -254,6 +293,7 @@ func TestMust_InlineRoles(t *testing.T) {
 }
 
 func TestMust_MixedFileAndRoles(t *testing.T) {
+	resetRegistry(t)
 	cfg := filepath.Join(t.TempDir(), "rbac.json")
 	writeTestFile(t, cfg, `{"roles": [{"name": "viewer", "permissions": ["posts:read"]}]}`)
 
@@ -263,6 +303,22 @@ func TestMust_MixedFileAndRoles(t *testing.T) {
 	}
 	if !HasPermission([]string{"editor"}, "posts:read") {
 		t.Fatal("editor should inherit viewer's permission from the config file")
+	}
+}
+
+func TestApply_MultipleWithRolesAccumulate(t *testing.T) {
+	resetRegistry(t)
+	if err := Apply(
+		WithRoles(Role{Name: "alpha", Permissions: []string{"alpha:read"}}),
+		WithRoles(Role{Name: "beta", Permissions: []string{"beta:write"}}),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if !HasPermission([]string{"alpha"}, "alpha:read") {
+		t.Fatal("first WithRoles was overwritten")
+	}
+	if !HasPermission([]string{"beta"}, "beta:write") {
+		t.Fatal("second WithRoles was not registered")
 	}
 }
 

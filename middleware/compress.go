@@ -260,6 +260,11 @@ func (w *compressResponseWriter) writeFinal() {
 }
 
 func (w *compressResponseWriter) Flush() {
+	// Flush commits the response in net/http even with no buffered body.
+	if w.gz == nil && !w.direct && w.bodyBuffer.Len() == 0 && !w.wroteHeader {
+		w.wroteHeader = true
+		w.ResponseWriter.WriteHeader(w.status)
+	}
 	if w.gz != nil {
 		_ = w.gz.Flush()
 	} else if w.bodyBuffer.Len() > 0 && !w.direct {

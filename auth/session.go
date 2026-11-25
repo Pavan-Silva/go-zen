@@ -60,8 +60,14 @@ func NewInMemorySessionStore(ttl time.Duration) *InMemorySessionStore {
 		stop:     make(chan struct{}),
 	}
 	if ttl > 0 {
+		interval := ttl / 2
+		if interval < time.Second {
+			interval = time.Second
+		} else if interval > time.Minute {
+			interval = time.Minute
+		}
 		go func() {
-			ticker := time.NewTicker(time.Minute)
+			ticker := time.NewTicker(interval)
 			defer ticker.Stop()
 			for {
 				select {
@@ -88,16 +94,16 @@ func (s *InMemorySessionStore) StopCleanup() {
 
 // Get retrieves a session by ID.
 func (s *InMemorySessionStore) Get(sessionID string) (*User, error) {
-	s.mu.RLock()
+	// Re-check expiry under the write lock so a concurrent Set cannot refresh
+	// a session between the lookup and its deletion.
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	entry, ok := s.sessions[sessionID]
-	s.mu.RUnlock()
 	if !ok {
 		return nil, errors.New("invalid session")
 	}
-	if s.ttl > 0 && time.Now().After(entry.expiresAt) {
-		s.mu.Lock()
+	if s.ttl > 0 && !time.Now().Before(entry.expiresAt) {
 		delete(s.sessions, sessionID)
-		s.mu.Unlock()
 		return nil, errors.New("session expired")
 	}
 	return entry.user, nil

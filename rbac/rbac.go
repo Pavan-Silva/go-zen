@@ -8,6 +8,7 @@ package rbac
 import (
 	jsonv1 "encoding/json"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -50,11 +51,15 @@ type registry struct {
 	roles map[string]map[string]struct{}
 }
 
-var rolePerms atomic.Pointer[registry]
-
-// roleDefs holds the raw role definitions so inheritance can be resolved
-// across separate registration batches. It is swapped alongside rolePerms.
-var roleDefs atomic.Pointer[map[string]Role]
+var (
+	rolePerms atomic.Pointer[registry]
+	// roleDefs holds the raw role definitions so inheritance can be resolved
+	// across separate registration batches. It is swapped alongside rolePerms.
+	roleDefs atomic.Pointer[map[string]Role]
+	// registered guards the one-time startup registration. Checks read the
+	// immutable snapshots above without a lock.
+	registered atomic.Bool
+)
 
 // Option configures role registration for Apply. Use WithFile to load roles
 // from a JSON config file or WithRoles to provide them inline; both may be
@@ -81,12 +86,13 @@ func WithFile(path string) Option {
 // the file roles are registered first, then these definitions.
 func WithRoles(configs ...Role) Option {
 	return func(o *options) {
-		o.roles = configs
+		o.roles = append(o.roles, configs...)
 	}
 }
 
-// Apply registers role definitions for permission checks. Call it once at
-// startup, before serving. With no options Apply falls back to loading
+// Apply registers role definitions for permission checks. It may be called
+// only once at startup, before serving; a second call returns an error. With
+// no options Apply falls back to loading
 // DefaultConfigPath, so Apply() is the non-panicking counterpart of Must(). The
 // source is configured with function options:
 //
@@ -96,6 +102,12 @@ func WithRoles(configs ...Role) Option {
 //
 // Apply returns an error only when a configured file cannot be read or parsed.
 func Apply(opts ...Option) error {
+	// Registration is a one-time startup action. Reject re-registration rather
+	// than guarding it with a mutex; concurrent Apply calls are not supported.
+	if !registered.CompareAndSwap(false, true) {
+		return errors.New("rbac: roles already registered; call Apply once at startup")
+	}
+
 	o := &options{}
 	for _, opt := range opts {
 		if opt != nil {
@@ -108,6 +120,7 @@ func Apply(opts ...Option) error {
 	}
 
 	if err := applyFile(o.file); err != nil {
+		registered.Store(false)
 		return err
 	}
 	if len(o.roles) > 0 {

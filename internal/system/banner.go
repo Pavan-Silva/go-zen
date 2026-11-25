@@ -3,6 +3,7 @@ package system
 
 import (
 	"net"
+	"os"
 )
 
 // Version is the current release version.
@@ -15,6 +16,9 @@ var Version = "1.6.0"
 // terminals auto-detect and make clickable.
 func Banner(addr string, secure bool) string {
 	orange, gray, reset := "\033[38;2;206;145;120m", "\033[38;2;140;140;140m", "\033[0m"
+	if os.Getenv("NO_COLOR") != "" {
+		orange, gray, reset = "", "", ""
+	}
 
 	return "\n" +
 		orange + "▌" + reset + " ZEN  " + gray + "v" + Version + reset + "\n" +

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -379,6 +380,21 @@ func TestInMemorySessionStore_Expiration(t *testing.T) {
 	if err == nil {
 		t.Fatal("should error for expired session")
 	}
+}
+
+func TestInMemorySessionStore_ConcurrentGetSet(t *testing.T) {
+	store := NewInMemorySessionStore(time.Minute)
+	defer store.StopCleanup()
+	store.Set("sess", &User{ID: "1"})
+
+	var wg sync.WaitGroup
+	for range 50 {
+		wg.Go(func() {
+			_, _ = store.Get("sess")
+			store.Set("sess", &User{ID: "1"})
+		})
+	}
+	wg.Wait()
 }
 
 func TestInMemorySessionStore_CleanupExpired(t *testing.T) {

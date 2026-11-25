@@ -15,6 +15,7 @@ func mustApplyRoles(t *testing.T, configs ...Role) {
 }
 
 func TestWithRoles_Inheritance(t *testing.T) {
+	resetRegistry(t)
 	mustApplyRoles(t,
 		Role{Name: "viewer", Permissions: []string{"posts:read"}},
 		Role{Name: "editor", Permissions: []string{"posts:write"}, InheritsFrom: []string{"viewer"}},
@@ -34,6 +35,7 @@ func TestWithRoles_Inheritance(t *testing.T) {
 }
 
 func TestWithRoles_TransitiveInheritance(t *testing.T) {
+	resetRegistry(t)
 	mustApplyRoles(t,
 		Role{Name: "a", Permissions: []string{"x"}},
 		Role{Name: "b", InheritsFrom: []string{"a"}},
@@ -46,6 +48,7 @@ func TestWithRoles_TransitiveInheritance(t *testing.T) {
 }
 
 func TestWithRoles_CyclicInheritance(t *testing.T) {
+	resetRegistry(t)
 	mustApplyRoles(t,
 		Role{Name: "a", InheritsFrom: []string{"b"}},
 		Role{Name: "b", InheritsFrom: []string{"a"}},
@@ -57,6 +60,7 @@ func TestWithRoles_CyclicInheritance(t *testing.T) {
 }
 
 func TestHasPermission_EdgeCases(t *testing.T) {
+	resetRegistry(t)
 	mustApplyRoles(t, Role{Name: "viewer", Permissions: []string{"posts:read"}})
 
 	if HasPermission(nil, "posts:read") {
@@ -114,6 +118,7 @@ func TestHasRole_Helpers(t *testing.T) {
 }
 
 func TestHasAnyAllPermissions(t *testing.T) {
+	resetRegistry(t)
 	mustApplyRoles(t, Role{Name: "viewer", Permissions: []string{"posts:read"}})
 	roles := []string{"viewer"}
 
@@ -142,18 +147,30 @@ func TestHasAnyAllPermissions(t *testing.T) {
 }
 
 func TestApply_CrossBatchInheritance(t *testing.T) {
-	mustApplyRoles(t, Role{Name: "viewer", Permissions: []string{"posts:read"}})
-	mustApplyRoles(t, Role{Name: "editor", Permissions: []string{"posts:write"}, InheritsFrom: []string{"viewer"}})
+	resetRegistry(t)
+	mustApplyRoles(t,
+		Role{Name: "viewer", Permissions: []string{"posts:read"}},
+		Role{Name: "editor", Permissions: []string{"posts:write"}, InheritsFrom: []string{"viewer"}},
+	)
 
 	if !HasPermission([]string{"editor"}, "posts:write") {
 		t.Error("editor should own its permission")
 	}
 	if !HasPermission([]string{"editor"}, "posts:read") {
-		t.Error("editor should inherit viewer from an earlier batch")
+		t.Error("editor should inherit viewer from the same registration")
+	}
+}
+
+func TestApply_SecondCallFails(t *testing.T) {
+	resetRegistry(t)
+	mustApplyRoles(t, Role{Name: "viewer", Permissions: []string{"posts:read"}})
+	if err := Apply(WithRoles(Role{Name: "editor"})); err == nil {
+		t.Fatal("second Apply call should be rejected")
 	}
 }
 
 func TestApply_WithFile(t *testing.T) {
+	resetRegistry(t)
 	path := filepath.Join(t.TempDir(), "rbac.json")
 	if err := os.WriteFile(path, []byte(`{
 		"roles": [
@@ -177,6 +194,7 @@ func TestApply_WithFile(t *testing.T) {
 }
 
 func TestApply_MissingFileReturnsError(t *testing.T) {
+	resetRegistry(t)
 	err := Apply(WithFile(filepath.Join(t.TempDir(), "does-not-exist.json")))
 	if err == nil {
 		t.Fatal("expected an error for a missing config file")
@@ -187,6 +205,7 @@ func TestApply_MissingFileReturnsError(t *testing.T) {
 }
 
 func TestApply_ZeroOptionsUsesDefaultPath(t *testing.T) {
+	resetRegistry(t)
 	oldWD, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

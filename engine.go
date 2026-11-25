@@ -179,6 +179,8 @@ func (e *Engine) staticFS(prefix string, filesystem http.FileSystem) {
 	fsHandler := http.StripPrefix(prefix, http.FileServer(filesystem))
 
 	handler := rawHandler(fsHandler)
+	// ServeMux's trailing "{any...}" also matches the bare prefix, so index
+	// files at the root are served without a separate "/" registration.
 	if prefix == "/" {
 		e.GET("/{any...}", handler)
 		e.HEAD("/{any...}", handler)

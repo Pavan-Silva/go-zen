@@ -27,6 +27,13 @@ func TestBanner_Version(t *testing.T) {
 	}
 }
 
+func TestBanner_NoColor(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	if banner := Banner(":8080", false); strings.Contains(banner, "\033[") {
+		t.Fatalf("NO_COLOR banner should contain no ANSI escapes: %q", banner)
+	}
+}
+
 func TestBanner_DefaultVersion(t *testing.T) {
 	if Version == "" {
 		t.Fatal("version must not be empty")

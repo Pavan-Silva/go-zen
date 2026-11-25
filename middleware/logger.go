@@ -52,7 +52,14 @@ func Logger(c zen.Ctx) error {
 
 	c.Response = rw
 
+	var handlerErr error
 	defer func() {
+		// handleError runs after this middleware returns, so the wrapped
+		// writer still reports 200 unless we account for the returned error.
+		if handlerErr != nil && !rw.wrote {
+			rw.status = zen.NewHTTPError(handlerErr).Status
+		}
+
 		duration := time.Since(start)
 		method := c.Request.Method
 		path := c.Request.URL.Path
@@ -95,7 +102,8 @@ func Logger(c zen.Ctx) error {
 		rwPool.Put(rw)
 	}()
 
-	return c.Next()
+	handlerErr = c.Next()
+	return handlerErr
 }
 
 // responseWriter wraps http.ResponseWriter to capture status codes and body sizes.
@@ -130,6 +138,11 @@ func (rw *responseWriter) Unwrap() http.ResponseWriter {
 
 // Flush implements http.Flusher.
 func (rw *responseWriter) Flush() {
+	// Flush implicitly commits 200 in net/http; do the same here so later
+	// WriteHeader calls are ignored and logs show the committed status.
+	if !rw.wrote {
+		rw.WriteHeader(http.StatusOK)
+	}
 	if flusher, ok := rw.ResponseWriter.(http.Flusher); ok {
 		flusher.Flush()
 	}

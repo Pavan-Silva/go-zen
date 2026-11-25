@@ -2,6 +2,8 @@ package zen
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"sync"
@@ -54,12 +56,15 @@ func TestContext_GetNilStore(t *testing.T) {
 }
 
 func TestContext_ConcurrentAccess(t *testing.T) {
-	base := &Ctx{}
-	base.Set("init", true)
+	// Give each goroutine its own Request but a shared store; *http.Request is
+	// not safe for concurrent mutation, while contextStore is.
+	store := &contextStore{values: make(map[string]any, 4)}
+	r := httptest.NewRequest("GET", "/", nil).WithContext(context.WithValue(context.Background(), ctxStoreKey{}, store))
+
 	var wg sync.WaitGroup
 	for i := range 20 {
 		wg.Go(func() {
-			c := *base // each goroutine gets its own Ctx but shares the locked store
+			c := Ctx{Request: r.WithContext(r.Context())}
 			n := i
 			key := "goroutine_" + strconv.Itoa(n)
 			c.Set(key, n)
@@ -74,6 +79,36 @@ func TestContext_ConcurrentAccess(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+func TestContext_ValuesVisibleUpstreamAndInErrorHandler(t *testing.T) {
+	r := New(":0")
+	var upstream any
+	var inErrorHandler any
+	r.ErrorHandler = func(c Ctx, _ error) {
+		inErrorHandler, _ = c.Get("inner")
+		_ = c.String(http.StatusInternalServerError, "handled")
+	}
+	r.GET("/x",
+		func(c Ctx) error {
+			err := c.Next()
+			upstream, _ = c.Get("inner")
+			return err
+		},
+		func(c Ctx) error {
+			c.Set("inner", "value")
+			return errors.New("boom")
+		},
+	)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/x", nil))
+	if upstream != "value" {
+		t.Errorf("upstream saw %v, want value", upstream)
+	}
+	if inErrorHandler != "value" {
+		t.Errorf("ErrorHandler saw %v, want value", inErrorHandler)
+	}
 }
 
 func TestContext_Keys(t *testing.T) {

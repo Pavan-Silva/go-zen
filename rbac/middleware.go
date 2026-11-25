@@ -23,7 +23,7 @@ func Must(opts ...Option) {
 // when no authenticated *auth.User is present or check reports unauthorized.
 func authorize(check func(zen.Ctx) bool, onError ...func(zen.Ctx) error) zen.HandlerFunc {
 	errFunc := func(c zen.Ctx) error {
-		return c.Error(http.StatusForbidden, http.StatusText(http.StatusForbidden))
+		return zen.Forbidden(http.StatusText(http.StatusForbidden))
 	}
 	if len(onError) > 0 && onError[0] != nil {
 		errFunc = onError[0]

@@ -48,7 +48,12 @@ func Middleware(authenticator Authenticator, skip ...zen.SkipFunc) zen.HandlerFu
 
 		user, err := authenticator.Authenticate(c.Request)
 		if err != nil {
-			return c.Error(http.StatusUnauthorized, http.StatusText(http.StatusUnauthorized))
+			// Let authenticators that need it (e.g. BasicAuth) add headers
+			// such as WWW-Authenticate before the engine writes the error.
+			if challenger, ok := authenticator.(interface{ Challenge(http.ResponseWriter) }); ok {
+				challenger.Challenge(c.Response)
+			}
+			return zen.Unauthorized(http.StatusText(http.StatusUnauthorized))
 		}
 
 		c.Set("user", user)
@@ -91,7 +96,7 @@ func RequireClaim(key string, expected any, onError ...func(zen.Ctx) error) zen.
 // when no authenticated *User is present or check reports unauthorized.
 func authorize(check func(zen.Ctx) bool, onError ...func(zen.Ctx) error) zen.HandlerFunc {
 	errFunc := func(c zen.Ctx) error {
-		return c.Error(http.StatusForbidden, http.StatusText(http.StatusForbidden))
+		return zen.Forbidden(http.StatusText(http.StatusForbidden))
 	}
 	if len(onError) > 0 && onError[0] != nil {
 		errFunc = onError[0]

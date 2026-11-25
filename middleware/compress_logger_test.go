@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -182,6 +183,34 @@ func TestLogger_RestoresResponseWriter(t *testing.T) {
 	}
 	if w.Header().Get("X-After") != "1" {
 		t.Error("header set after Next() did not reach the real ResponseWriter")
+	}
+}
+
+func TestLogger_LogsReturnedErrorStatus(t *testing.T) {
+	old := os.Stdout
+	rd, wr, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = wr
+
+	r := zen.New(":0")
+	r.Use(Logger)
+	r.GET("/boom", func(zen.Ctx) error { return errors.New("boom") })
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
+
+	_ = wr.Close()
+	os.Stdout = old
+	out, _ := io.ReadAll(rd)
+	_ = rd.Close()
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", w.Code)
+	}
+	if !strings.Contains(string(out), "500") {
+		t.Fatalf("returned error logged as non-500: %q", string(out))
 	}
 }
 

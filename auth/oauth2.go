@@ -58,7 +58,7 @@ func (o *OAuth2Auth) Authenticate(r *http.Request) (*User, error) {
 	}
 
 	// Check expiry
-	if tokenInfo.ExpiresAt > 0 && time.Now().Unix() > tokenInfo.ExpiresAt {
+	if tokenInfo.ExpiresAt > 0 && time.Now().Unix() >= tokenInfo.ExpiresAt {
 		return nil, fmt.Errorf("token has expired")
 	}
 

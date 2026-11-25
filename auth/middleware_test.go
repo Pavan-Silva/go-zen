@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Pavan-Silva/go-zen/v2"
@@ -53,6 +54,43 @@ func TestMiddleware_Failure(t *testing.T) {
 
 	if w.Code != 401 {
 		t.Fatalf("status = %d, want 401", w.Code)
+	}
+}
+
+func TestMiddleware_FailureUsesJSONError(t *testing.T) {
+	r := zen.New(":0")
+	r.Use(Middleware(&testAuthenticator{err: errUnauth}))
+	r.GET("/protected", func(c zen.Ctx) error { return c.String(200, "ok") })
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", w.Code)
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want application/json", ct)
+	}
+	if !strings.Contains(w.Body.String(), `"message"`) {
+		t.Fatalf("body = %q, want structured error", w.Body.String())
+	}
+}
+
+func TestMiddleware_BasicAuthChallenge(t *testing.T) {
+	r := zen.New(":0")
+	r.Use(Middleware(&BasicAuth{Realm: "admin", Validate: func(string, string) (*User, error) {
+		return nil, errUnauth
+	}}))
+	r.GET("/protected", func(c zen.Ctx) error { return c.String(200, "ok") })
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", w.Code)
+	}
+	if got := w.Header().Get("WWW-Authenticate"); got != `Basic realm="admin"` {
+		t.Fatalf("WWW-Authenticate = %q, want Basic realm=\"admin\"", got)
 	}
 }
 
@@ -126,6 +164,23 @@ func TestGetClaim(t *testing.T) {
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/claim", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
+	}
+}
+
+func TestGetUserInErrorHandler(t *testing.T) {
+	r := zen.New(":0")
+	r.Use(Middleware(&testAuthenticator{user: &User{ID: "1"}}))
+	var seen *User
+	r.ErrorHandler = func(c zen.Ctx, _ error) {
+		seen = GetUser(c)
+		_ = c.String(http.StatusInternalServerError, "handled")
+	}
+	r.GET("/boom", func(_ zen.Ctx) error { return errUnauth })
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
+	if seen == nil || seen.ID != "1" {
+		t.Fatalf("ErrorHandler saw user %v, want ID 1", seen)
 	}
 }
 

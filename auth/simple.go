@@ -29,9 +29,9 @@ func (b *BasicAuth) Authenticate(r *http.Request) (*User, error) {
 // Challenge sets the WWW-Authenticate header for a 401 response per RFC 7617.
 // The realm identifies the protection space; if empty, defaults to "restricted".
 func (b *BasicAuth) Challenge(w http.ResponseWriter) {
-	realm := b.Realm
-	if realm == "" {
-		realm = "restricted"
+	realm := "restricted"
+	if b != nil && b.Realm != "" {
+		realm = b.Realm
 	}
 	w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Basic realm=%q`, realm))
 }

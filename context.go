@@ -42,8 +42,10 @@ func (c *Ctx) Next() error {
 	return err
 }
 
-// Set stores a value in the request-scoped store. The updated request is
-// written back to Ctx so downstream middleware and handlers can read it.
+// Set stores a value in the request-scoped store. The store is attached to the
+// shared *http.Request, so it is visible to every Ctx copy in the chain —
+// including the one used by the engine's ErrorHandler — without an allocation
+// on requests that never call Set.
 func (c *Ctx) Set(key string, val any) {
 	if c.Request == nil {
 		c.Request = &http.Request{}
@@ -51,7 +53,8 @@ func (c *Ctx) Set(key string, val any) {
 	store, ok := c.Request.Context().Value(ctxStoreKey{}).(*contextStore)
 	if !ok {
 		store = &contextStore{values: make(map[string]any, 4)}
-		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), ctxStoreKey{}, store))
+		updated := c.Request.WithContext(context.WithValue(c.Request.Context(), ctxStoreKey{}, store))
+		*c.Request = *updated
 	}
 	store.mu.Lock()
 	store.values[key] = val

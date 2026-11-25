@@ -29,6 +29,14 @@ All notable changes to this project are documented in this file.
 - `RouterGroup.HandleRaw` and `zen.WrapMiddleware`; the handler API is now entirely `func(Ctx) error`. File serving uses an internal `http.Handler` bridge and API docs mount `zen.HandlerFunc` adapters from the `openapi` package; `Engine` still implements `http.Handler` so zen apps can be mounted in any standard server or mux
 - root-package auth/docs surface: `Engine.EnableAuth`, `Engine.EnableRBAC`, `Engine.EnableRBACRoles`, `Engine.EnableAPIDocs`, `zen.User`, `zen.Authenticator`, `zen.EnableAuth`, `Ctx.GetUser`, `Ctx.GetClaim`, `User.Has*`, `zen.Require*`, `zen.Skip*`, `zen.OpenAPIConfig`, and `zen.NewOpenAPI` — use the `auth`, `rbac`, and `openapi` packages instead
 
+### Fixed
+
+- `Ctx.Set` values are now visible to outer middleware and to `ErrorHandler`; auth denials flow through the engine's structured JSON error path, and BasicAuth emits its `WWW-Authenticate` challenge on 401
+- `rbac.WithRoles` accumulates across options; `rbac.Apply` is one-time at startup (a second call returns an error) instead of synchronizing concurrent registration
+- `Logger` reports the status of returned handler errors, and `Flush` commits 200 in the logger and compression wrappers
+- session expiry is re-checked under the write lock; OIDC rejects invalid parsed tokens; OAuth2 treats a token expiring in the current second as expired
+- the startup banner honors `NO_COLOR`; docs describe Swagger 2.0 (the format swag emits), not OpenAPI 3.0.3
+
 ## v1.6.0
 
 ### Changed

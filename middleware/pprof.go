@@ -27,7 +27,7 @@ func DefaultPprofConfig() PprofConfig {
 //
 // Example:
 //
-//	r := zen.New()
+//	r := zen.New(":8080")
 //	middleware.RegisterPprof(r)
 func RegisterPprof(r *zen.Engine) {
 	RegisterPprofWithConfig(r, DefaultPprofConfig())

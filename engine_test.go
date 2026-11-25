@@ -437,16 +437,22 @@ func TestRouter_StaticFS_RootPrefix(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tmpDir, "hello.txt"), []byte("hello"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "index.html"), []byte("<h1>home</h1>"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	r := New(":0")
 	r.StaticFS("/", os.DirFS(tmpDir))
 
-	req := httptest.NewRequest("GET", "/hello.txt", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
+	for _, tc := range []struct{ path, body string }{
+		{"/hello.txt", "hello"},
+		{"/", "<h1>home</h1>"},
+	} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
+		if w.Code != 200 || !strings.Contains(w.Body.String(), tc.body) {
+			t.Errorf("GET %s = %d %q, want 200 containing %q", tc.path, w.Code, w.Body.String(), tc.body)
+		}
 	}
 }
 
