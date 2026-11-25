@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Pavan-Silva/go-zen/v2"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -56,7 +55,7 @@ func fetchJSON(client *http.Client, req *http.Request, out any) (err error) {
 }
 
 // userFromClaims maps JWT claims to a User using the optional claims function.
-func userFromClaims(claimsFunc func(jwt.MapClaims) *zen.User, claims jwt.MapClaims) *zen.User {
+func userFromClaims(claimsFunc func(jwt.MapClaims) *User, claims jwt.MapClaims) *User {
 	if claimsFunc != nil {
 		return claimsFunc(claims)
 	}

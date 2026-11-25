@@ -1,0 +1,217 @@
+package auth
+
+import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/Pavan-Silva/go-zen/v2"
+)
+
+type testAuthenticator struct {
+	user *User
+	err  error
+}
+
+func (a *testAuthenticator) Authenticate(_ *http.Request) (*User, error) {
+	return a.user, a.err
+}
+
+var errUnauth = errors.New("unauthorized")
+
+func TestMiddleware_Success(t *testing.T) {
+	r := zen.New(":0")
+	r.Use(Middleware(&testAuthenticator{
+		user: &User{ID: "1", Username: "john", Roles: []string{"admin"}},
+	}))
+
+	var captured *User
+	r.GET("/protected", func(c zen.Ctx) error {
+		captured = GetUser(c)
+		return c.String(200, "ok")
+	})
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
+
+	if w.Code != 200 {
+		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+	if captured == nil || captured.ID != "1" {
+		t.Fatalf("user not captured: %v", captured)
+	}
+}
+
+func TestMiddleware_Failure(t *testing.T) {
+	r := zen.New(":0")
+	r.Use(Middleware(&testAuthenticator{err: errUnauth}))
+	r.GET("/protected", func(c zen.Ctx) error { return c.String(200, "ok") })
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
+
+	if w.Code != 401 {
+		t.Fatalf("status = %d, want 401", w.Code)
+	}
+}
+
+func TestMiddleware_Skip(t *testing.T) {
+	r := zen.New(":0")
+	r.Use(Middleware(&testAuthenticator{err: errUnauth}, SkipPaths("/public")))
+
+	var captured bool
+	r.GET("/public", func(c zen.Ctx) error {
+		captured = true
+		return c.String(200, "ok")
+	})
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/public", nil))
+
+	if !captured {
+		t.Fatal("handler should be called for skipped path")
+	}
+	if w.Code != 200 {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+}
+
+func TestMiddleware_PanicsOnNilAuthenticator(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic for nil Authenticator")
+		}
+	}()
+	Middleware(nil)
+}
+
+func TestMiddleware_PanicsOnMultipleSkippers(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic for multiple SkipFuncs")
+		}
+	}()
+	Middleware(&testAuthenticator{}, SkipPaths("/a"), SkipPaths("/b"))
+}
+
+func TestGetUser_Nil(t *testing.T) {
+	r := zen.New(":0")
+	r.GET("/no-auth", func(c zen.Ctx) error {
+		if u := GetUser(c); u != nil {
+			t.Fatal("GetUser should return nil when not authenticated")
+		}
+		return c.String(200, "ok")
+	})
+	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/no-auth", nil))
+}
+
+func TestGetClaim(t *testing.T) {
+	r := zen.New(":0")
+	r.Use(Middleware(&testAuthenticator{
+		user: &User{ID: "1", Username: "john", Claims: map[string]any{"tenant": "acme"}},
+	}))
+	r.GET("/claim", func(c zen.Ctx) error {
+		value, ok := GetClaim(c, "tenant")
+		if !ok || value != "acme" {
+			t.Fatalf("GetClaim = %v, %v; want acme, true", value, ok)
+		}
+		if _, ok := GetClaim(c, "missing"); ok {
+			t.Fatal("GetClaim should report a missing claim")
+		}
+		return c.String(200, "ok")
+	})
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/claim", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+}
+
+func TestGetClaim_NoUser(t *testing.T) {
+	r := zen.New(":0")
+	r.GET("/no-auth", func(c zen.Ctx) error {
+		if _, ok := GetClaim(c, "tenant"); ok {
+			t.Fatal("GetClaim should be empty without an authenticated user")
+		}
+		return c.String(200, "ok")
+	})
+	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/no-auth", nil))
+}
+
+func TestRequireClaim_AllowsMatchingClaim(t *testing.T) {
+	r := zen.New(":0")
+	r.Use(Middleware(&testAuthenticator{
+		user: &User{ID: "1", Username: "john", Claims: map[string]any{"tenant": "acme"}},
+	}))
+	r.GET("/documents", RequireClaim("tenant", "acme"), func(c zen.Ctx) error {
+		return c.String(200, "ok")
+	})
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/documents", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+}
+
+func TestRequireClaim_DeniesMismatchedClaim(t *testing.T) {
+	r := zen.New(":0")
+	r.Use(Middleware(&testAuthenticator{
+		user: &User{ID: "1", Username: "john", Claims: map[string]any{"tenant": "other"}},
+	}))
+	r.GET("/documents", RequireClaim("tenant", "acme"), func(c zen.Ctx) error {
+		return c.String(200, "ok")
+	})
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/documents", nil))
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", w.Code)
+	}
+}
+
+func TestSkipPaths(t *testing.T) {
+	skip := SkipPaths("/health", "/ready")
+	for _, tt := range []struct {
+		path string
+		want bool
+	}{
+		{"/health", true}, {"/ready", true}, {"/users", false}, {"/health/check", false},
+	} {
+		if got := skip(httptest.NewRequest("GET", tt.path, nil)); got != tt.want {
+			t.Errorf("SkipPaths(%q) = %v, want %v", tt.path, got, tt.want)
+		}
+	}
+}
+
+func TestSkipPrefixes(t *testing.T) {
+	skip := SkipPrefixes("/public", "/api/v1")
+	for _, tt := range []struct {
+		path string
+		want bool
+	}{
+		{"/public", true}, {"/public/css/style.css", true}, {"/api/v1/users", true},
+		{"/users", false}, {"/api/v2/users", false}, {"/", false},
+	} {
+		if got := skip(httptest.NewRequest("GET", tt.path, nil)); got != tt.want {
+			t.Errorf("SkipPrefixes(%q) = %v, want %v", tt.path, got, tt.want)
+		}
+	}
+}
+
+func TestSkipMethodsAndPaths(t *testing.T) {
+	skip := SkipMethodsAndPaths("GET", "/health", "/ready")
+	for _, tt := range []struct {
+		method, path string
+		want         bool
+	}{
+		{"GET", "/health", true}, {"GET", "/ready", true},
+		{"POST", "/health", false}, {"GET", "/users", false},
+	} {
+		if got := skip(httptest.NewRequest(tt.method, tt.path, nil)); got != tt.want {
+			t.Errorf("SkipMethodsAndPaths(%s %s) = %v, want %v", tt.method, tt.path, got, tt.want)
+		}
+	}
+}

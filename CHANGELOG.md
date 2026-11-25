@@ -15,6 +15,8 @@ All notable changes to this project are documented in this file.
 - **middleware**: removed the `RateLimiter`, `Timeout`, and `BodyLimit` middlewares
 - **errors**: engine-level errors now produce JSON responses through the same error path as handler errors
 - **configuration**: engine/group configuration (routes, middleware, validator, serializers, limits) is startup-only and no longer guarded by an internal mutex; configure before `Run` or concurrent `ServeHTTP`
+- **packages**: add-ons are fully separated from the core. Identity and authentication live in `auth` (`auth.User`, `auth.Authenticator`, `auth.Middleware`, `auth.GetUser`, `auth.GetClaim`, `auth.RequireClaim`, skip helpers), authorization lives in `rbac` (`rbac.Must`, `rbac.RequireRole`, `rbac.RequirePermission`, and friends), and swag/Scalar docs live in the new `openapi` package (`openapi.Config`, `openapi.New(cfg).RegisterRoutes`). Dependencies flow one way: `zen` ← `auth` ← `rbac` and `zen` ← `openapi` ← `scalar`; the core imports none of them
+- **addon api**: `r.Use(zen.EnableAuth(...))` becomes `r.Use(auth.Middleware(...))`; `c.GetUser()`/`c.GetClaim(k)` become `auth.GetUser(c)`/`auth.GetClaim(c, k)`; `Engine.EnableRBAC*()` becomes `rbac.Must(rbac.WithFile(...))` or `rbac.Apply(...)`; `user.HasPermission(p)` becomes `rbac.HasPermission(user.Roles, p)`; `r.EnableAPIDocs()` becomes `openapi.New(cfg).RegisterRoutes(&r.RouterGroup)`
 
 ### Removed
 
@@ -24,7 +26,8 @@ All notable changes to this project are documented in this file.
 - `NoRoute` and `NoMethod`; `ServeMux` now owns 404/405 responses and `Allow` headers. Root middleware does not run for unmatched paths or method mismatches
 - the custom fallback adapters and reverse trailing-slash redirect. ServeMux redirects only one way for leaf routes; register both variants if both must match
 - legacy `:param` and `*path` wildcard normalization; route patterns must use ServeMux syntax (`{name}`, `{name...}`)
-- `RouterGroup.HandleRaw` and `zen.WrapMiddleware`; the handler API is now entirely `func(Ctx) error`. File serving and API docs use an internal `http.Handler` bridge; `Engine` still implements `http.Handler` so zen apps can be mounted in any standard server or mux
+- `RouterGroup.HandleRaw` and `zen.WrapMiddleware`; the handler API is now entirely `func(Ctx) error`. File serving uses an internal `http.Handler` bridge and API docs mount `zen.HandlerFunc` adapters from the `openapi` package; `Engine` still implements `http.Handler` so zen apps can be mounted in any standard server or mux
+- root-package auth/docs surface: `Engine.EnableAuth`, `Engine.EnableRBAC`, `Engine.EnableRBACRoles`, `Engine.EnableAPIDocs`, `zen.User`, `zen.Authenticator`, `zen.EnableAuth`, `Ctx.GetUser`, `Ctx.GetClaim`, `User.Has*`, `zen.Require*`, `zen.Skip*`, `zen.OpenAPIConfig`, and `zen.NewOpenAPI` — use the `auth`, `rbac`, and `openapi` packages instead
 
 ## v1.6.0
 

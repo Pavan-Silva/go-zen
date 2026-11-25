@@ -12,8 +12,8 @@ A lightweight HTTP framework for Go built on `net/http`, with a minimal API and 
 - **Payload binding** - `BindJSON` and `BindXML` decode request bodies with optional validation; read headers, path params, and query params through direct accessors
 - **Explicit errors** - handlers and response helpers return `error`; return `c.JSON(...)` directly or a `zen.HTTPError` to send a structured response
 - **Pluggable validation** - `go-playground/validator` integration with optional auto-validation
-- **OpenAPI generation** - auto-generated 3.0.3 spec + Scalar UI, zero cost when unused
-- **Auth** - JWT, Basic, API Key, Session, OAuth2, OIDC with RBAC (separate `auth` package)
+- **OpenAPI generation** - separate `openapi` package: swag-generated 3.0.3 spec + Scalar UI, zero cost when unused
+- **Auth and RBAC** - separate `auth` (JWT, Basic, API Key, Session, OAuth2, OIDC) and `rbac` (roles, permissions, middleware) packages; the core has no auth dependencies
 - **8 built-in middleware** - Recover, Logger, Slog Logger, CORS, CSRF, Compress, Pprof, Request ID
 - **Structured logging** - `middleware.SlogLogger` emits per-request `log/slog` records; internal framework logging uses colored output with NO_COLOR support
 - **Go 1.27** - modern standard library, including `encoding/json/v2`
@@ -53,7 +53,7 @@ func main() {
 
 Handlers return `error`. Return a response helper directly (`return c.JSON(...)`) or an `error` value; the engine turns non-nil errors into a JSON error response. Use `zen.BadRequest`, `zen.NotFound`, `zen.Unauthorized`, and `zen.Forbidden` for common cases.
 
-### Errors, shutdown, and interop
+### Errors and shutdown
 
 Customize error responses with `ErrorHandler`; it also receives engine-level errors such as body-limit rejections:
 
@@ -80,6 +80,35 @@ Add structured request logging with the slog middleware:
 ```go
 r.Use(middleware.SlogLogger(slog.Default()))
 ```
+
+### Auth, RBAC, and API docs
+
+Authentication, authorization, and docs are independent add-on packages. Install only what you use:
+
+```go
+import (
+    "github.com/Pavan-Silva/go-zen/v2"
+    "github.com/Pavan-Silva/go-zen/v2/auth"
+    "github.com/Pavan-Silva/go-zen/v2/openapi"
+    "github.com/Pavan-Silva/go-zen/v2/rbac"
+)
+
+rbac.Must(rbac.WithFile("configs/rbac.json"))
+
+r.Use(auth.Middleware(&auth.BasicAuth{
+    Validate: func(username, password string) (*auth.User, error) {
+        return &auth.User{ID: "1", Username: username, Roles: []string{"admin"}}, nil
+    },
+}, auth.SkipPaths("/health")))
+
+r.GET("/admin", rbac.RequireRole("admin"), func(c zen.Ctx) error {
+    return c.JSON(200, auth.GetUser(c))
+})
+
+openapi.New(openapi.Config{}).RegisterRoutes(&r.RouterGroup)
+```
+
+`auth.GetUser(c)` and `auth.GetClaim(c, key)` replace the old `Ctx` methods. Role/permission checks are `rbac.HasRole(user.Roles, ...)`, `rbac.HasPermission(user.Roles, ...)` and their `Require*` middleware counterparts.
 
 ### Binding payloads
 

@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Pavan-Silva/go-zen/v2"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -151,9 +150,9 @@ func TestJWTAuth_Nil(t *testing.T) {
 
 func TestBasicAuth_Authenticate(t *testing.T) {
 	auth := &BasicAuth{
-		Validate: func(username, password string) (*zen.User, error) {
+		Validate: func(username, password string) (*User, error) {
 			if username == "john" && password == "secret" {
-				return &zen.User{ID: "1", Username: username}, nil
+				return &User{ID: "1", Username: username}, nil
 			}
 			return nil, errors.New("invalid credentials")
 		},
@@ -173,7 +172,7 @@ func TestBasicAuth_Authenticate(t *testing.T) {
 
 func TestBasicAuth_Invalid(t *testing.T) {
 	auth := &BasicAuth{
-		Validate: func(username, password string) (*zen.User, error) {
+		Validate: func(username, password string) (*User, error) {
 			return nil, errors.New("invalid")
 		},
 	}
@@ -189,8 +188,8 @@ func TestBasicAuth_Invalid(t *testing.T) {
 
 func TestBasicAuth_Missing(t *testing.T) {
 	auth := &BasicAuth{
-		Validate: func(username, password string) (*zen.User, error) {
-			return &zen.User{ID: "1"}, nil
+		Validate: func(username, password string) (*User, error) {
+			return &User{ID: "1"}, nil
 		},
 	}
 
@@ -222,9 +221,9 @@ func TestBasicAuth_Challenge(t *testing.T) {
 func TestAPIKeyAuth_Header(t *testing.T) {
 	auth := &APIKeyAuth{
 		HeaderName: "X-API-Key",
-		Validate: func(key string) (*zen.User, error) {
+		Validate: func(key string) (*User, error) {
 			if key == "valid-key" {
-				return &zen.User{ID: "1"}, nil
+				return &User{ID: "1"}, nil
 			}
 			return nil, errors.New("invalid key")
 		},
@@ -245,9 +244,9 @@ func TestAPIKeyAuth_Header(t *testing.T) {
 func TestAPIKeyAuth_QueryParam(t *testing.T) {
 	auth := &APIKeyAuth{
 		QueryParam: "api_key",
-		Validate: func(key string) (*zen.User, error) {
+		Validate: func(key string) (*User, error) {
 			if key == "valid-key" {
-				return &zen.User{ID: "1"}, nil
+				return &User{ID: "1"}, nil
 			}
 			return nil, errors.New("invalid key")
 		},
@@ -267,8 +266,8 @@ func TestAPIKeyAuth_QueryParam(t *testing.T) {
 func TestAPIKeyAuth_Missing(t *testing.T) {
 	auth := &APIKeyAuth{
 		HeaderName: "X-API-Key",
-		Validate: func(key string) (*zen.User, error) {
-			return &zen.User{ID: "1"}, nil
+		Validate: func(key string) (*User, error) {
+			return &User{ID: "1"}, nil
 		},
 	}
 
@@ -290,7 +289,7 @@ func TestAPIKeyAuth_Nil(t *testing.T) {
 
 func TestSessionAuth(t *testing.T) {
 	store := NewInMemorySessionStore(0) // no expiration
-	store.Set("session123", &zen.User{ID: "1", Username: "john"})
+	store.Set("session123", &User{ID: "1", Username: "john"})
 
 	auth := &SessionAuth{
 		CookieName: "session_id",
@@ -341,7 +340,7 @@ func TestSessionAuth_InvalidSession(t *testing.T) {
 
 func TestInMemorySessionStore(t *testing.T) {
 	store := NewInMemorySessionStore(0) // no expiration
-	user := &zen.User{ID: "1", Username: "john"}
+	user := &User{ID: "1", Username: "john"}
 
 	store.Set("sess1", user)
 
@@ -362,7 +361,7 @@ func TestInMemorySessionStore(t *testing.T) {
 func TestInMemorySessionStore_Expiration(t *testing.T) {
 	store := NewInMemorySessionStore(50 * time.Millisecond)
 	defer store.StopCleanup()
-	user := &zen.User{ID: "1", Username: "john"}
+	user := &User{ID: "1", Username: "john"}
 
 	store.Set("sess1", user)
 
@@ -386,8 +385,8 @@ func TestInMemorySessionStore_CleanupExpired(t *testing.T) {
 	store := NewInMemorySessionStore(50 * time.Millisecond)
 	defer store.StopCleanup()
 
-	store.Set("sess1", &zen.User{ID: "1"})
-	store.Set("sess2", &zen.User{ID: "2"})
+	store.Set("sess1", &User{ID: "1"})
+	store.Set("sess2", &User{ID: "2"})
 
 	// Wait for expiration
 	time.Sleep(100 * time.Millisecond)

@@ -1,4 +1,4 @@
-package zen
+package openapi
 
 import (
 	"encoding/json"
@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Pavan-Silva/go-zen/v2"
 	"github.com/swaggo/swag"
 )
 
@@ -31,8 +32,8 @@ const openapiSampleSpec = `{
   "paths": {"/users/{id}": {"get": {"summary": "Get user"}}}
 }`
 
-func TestNewOpenAPI(t *testing.T) {
-	doc := NewOpenAPI(OpenAPIConfig{})
+func TestNew(t *testing.T) {
+	doc := New(Config{})
 	if doc.cfg.SpecPath != "/openapi.json" {
 		t.Fatalf("expected default spec path /openapi.json, got %s", doc.cfg.SpecPath)
 	}
@@ -44,8 +45,8 @@ func TestNewOpenAPI(t *testing.T) {
 	}
 }
 
-func TestOpenAPIConfigCustomPaths(t *testing.T) {
-	doc := NewOpenAPI(OpenAPIConfig{SpecPath: "/api/openapi.json", DocPath: "/api/docs"})
+func TestConfigCustomPaths(t *testing.T) {
+	doc := New(Config{SpecPath: "/api/openapi.json", DocPath: "/api/docs"})
 	if doc.cfg.SpecPath != "/api/openapi.json" {
 		t.Fatalf("expected /api/openapi.json, got %s", doc.cfg.SpecPath)
 	}
@@ -54,8 +55,8 @@ func TestOpenAPIConfigCustomPaths(t *testing.T) {
 	}
 }
 
-func TestOpenAPISpecJSON(t *testing.T) {
-	doc := NewOpenAPI(OpenAPIConfig{SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
+func TestSpecJSON(t *testing.T) {
+	doc := New(Config{SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
 
 	data, err := doc.SpecJSON()
 	if err != nil {
@@ -77,15 +78,15 @@ func TestOpenAPISpecJSON(t *testing.T) {
 	}
 }
 
-func TestOpenAPISpecJSONMissingRegistration(t *testing.T) {
-	doc := NewOpenAPI(OpenAPIConfig{SwagInstance: "does-not-exist-" + t.Name()})
+func TestSpecJSONMissingRegistration(t *testing.T) {
+	doc := New(Config{SwagInstance: "does-not-exist-" + t.Name()})
 	if _, err := doc.SpecJSON(); err == nil {
 		t.Fatal("expected error when no swag documentation is registered")
 	}
 }
 
-func TestOpenAPIWriteSpecUnavailable(t *testing.T) {
-	doc := NewOpenAPI(OpenAPIConfig{SwagInstance: "missing-" + t.Name()})
+func TestWriteSpecUnavailable(t *testing.T) {
+	doc := New(Config{SwagInstance: "missing-" + t.Name()})
 	handler := doc.SpecHandler()
 
 	w := httptest.NewRecorder()
@@ -100,8 +101,8 @@ func TestOpenAPIWriteSpecUnavailable(t *testing.T) {
 	}
 }
 
-func TestOpenAPIWriteSpec(t *testing.T) {
-	doc := NewOpenAPI(OpenAPIConfig{SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
+func TestWriteSpec(t *testing.T) {
+	doc := New(Config{SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
 	handler := doc.SpecHandler()
 
 	w := httptest.NewRecorder()
@@ -121,8 +122,8 @@ func TestOpenAPIWriteSpec(t *testing.T) {
 	}
 }
 
-func TestOpenAPIDocHandler(t *testing.T) {
-	doc := NewOpenAPI(OpenAPIConfig{})
+func TestDocHandler(t *testing.T) {
+	doc := New(Config{})
 	handler := doc.DocHandler()
 
 	w := httptest.NewRecorder()
@@ -141,9 +142,9 @@ func TestOpenAPIDocHandler(t *testing.T) {
 	}
 }
 
-func TestOpenAPIDocDisabled(t *testing.T) {
-	doc := NewOpenAPI(OpenAPIConfig{SpecPath: "/spec.json", DisableUI: true, SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
-	e := New(":0")
+func TestDocDisabled(t *testing.T) {
+	doc := New(Config{SpecPath: "/spec.json", DisableUI: true, SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
+	e := zen.New(":0")
 	doc.RegisterRoutes(&e.RouterGroup)
 
 	rec := httptest.NewRecorder()
@@ -161,10 +162,10 @@ func TestOpenAPIDocDisabled(t *testing.T) {
 	}
 }
 
-func TestOpenAPIRegisterRoutes(t *testing.T) {
-	doc := NewOpenAPI(OpenAPIConfig{SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
+func TestRegisterRoutes(t *testing.T) {
+	doc := New(Config{SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
 
-	e := New(":0")
+	e := zen.New(":0")
 	doc.RegisterRoutes(&e.RouterGroup)
 
 	rec := httptest.NewRecorder()
@@ -183,55 +184,4 @@ func TestOpenAPIRegisterRoutes(t *testing.T) {
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("expected 200 from doc endpoint, got %d", rec2.Code)
 	}
-}
-
-func TestEngineEnableAPIDocs(t *testing.T) {
-	r := New(":0")
-	r.EnableAPIDocs()
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/openapi.json", nil)
-	r.ServeHTTP(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 without registered docs, got %d", rec.Code)
-	}
-
-	rec2 := httptest.NewRecorder()
-	req2 := httptest.NewRequest(http.MethodGet, "/docs", nil)
-	r.ServeHTTP(rec2, req2)
-	if rec2.Code != http.StatusOK {
-		t.Fatalf("expected 200 from doc endpoint, got %d", rec2.Code)
-	}
-}
-
-func TestEngineEnableAPIDocsConfigOptions(t *testing.T) {
-	r := New(":0")
-	swag.Register("cfg-"+t.Name(), fakeSwag{doc: openapiSampleSpec})
-	r.EnableAPIDocs(
-		OpenAPIConfig{SpecPath: "/spec.json", DocPath: "/api/docs", SwagInstance: "cfg-" + t.Name()},
-		func(c *OpenAPIConfig) { c.DisableUI = true },
-	)
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/spec.json", nil)
-	r.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 from custom spec path, got %d (body %s)", rec.Code, rec.Body.String())
-	}
-
-	rec2 := httptest.NewRecorder()
-	req2 := httptest.NewRequest(http.MethodGet, "/api/docs", nil)
-	r.ServeHTTP(rec2, req2)
-	if rec2.Code != http.StatusNotFound {
-		t.Fatalf("expected 404 when UI disabled, got %d", rec2.Code)
-	}
-}
-
-func TestEngineEnableAPIDocsPanicsOnBadArg(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected panic for unsupported argument type")
-		}
-	}()
-	New(":0").EnableAPIDocs("nope")
 }

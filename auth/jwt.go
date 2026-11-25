@@ -1,7 +1,7 @@
-// Package auth provides authentication providers (JWT, OAuth2, OIDC, Basic,
-// API key, session, password) built on top of the zen core's authentication
-// types. Each provider implements zen.Authenticator and returns *zen.User
-// values; authorization is resolved through the standalone rbac package.
+// Package auth provides identity, authentication middleware, and providers
+// (JWT, OAuth2, OIDC, Basic, API key, session, password). Each provider
+// implements Authenticator and returns *User values; authorization is
+// resolved through the standalone rbac package.
 package auth
 
 import (
@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Pavan-Silva/go-zen/v2"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -19,9 +18,9 @@ import (
 // fields are the single source of truth used both to verify incoming tokens
 // (Authenticate) and to issue new ones (Generate).
 type JWTAuth struct {
-	Secret        []byte                               // Secret key used to verify token signatures.
-	SigningMethod jwt.SigningMethod                    // Expected signing method (e.g. jwt.SigningMethodHS256).
-	ClaimsFunc    func(claims jwt.MapClaims) *zen.User // Optional function to map JWT claims to a User pointer.
+	Secret        []byte                           // Secret key used to verify token signatures.
+	SigningMethod jwt.SigningMethod                // Expected signing method (e.g. jwt.SigningMethodHS256).
+	ClaimsFunc    func(claims jwt.MapClaims) *User // Optional function to map JWT claims to a User pointer.
 }
 
 // validate reports whether the adapter carries the minimum configuration
@@ -43,7 +42,7 @@ func (j *JWTAuth) validate() error {
 }
 
 // Authenticate extracts and validates a JWT token from the request.
-func (j *JWTAuth) Authenticate(r *http.Request) (*zen.User, error) {
+func (j *JWTAuth) Authenticate(r *http.Request) (*User, error) {
 	if err := j.validate(); err != nil {
 		return nil, err
 	}
@@ -122,9 +121,9 @@ func (j *JWTAuth) keyFunc(token *jwt.Token) (any, error) {
 // defaultUserMapper constructs a User from JWT claims. The "roles" claim
 // (array) or the "role" claim (single name) populates User.Roles; "scope" and
 // "authorities" claims are kept in User.Claims for business logic and are not
-// used for authorization (permissions are defined via Engine.EnableRBAC).
-func defaultUserMapper(claims jwt.MapClaims) *zen.User {
-	user := &zen.User{
+// used for authorization (permissions are defined via rbac.Apply/rbac.Must).
+func defaultUserMapper(claims jwt.MapClaims) *User {
+	user := &User{
 		Claims: claims,
 	}
 

@@ -34,13 +34,17 @@
 //
 //	var req CreateUserRequest
 //	if err := c.BindJSON(&req); err != nil {
-//	    c.Error(400, "invalid request")
-//	    return
+//	    return c.Error(400, "invalid request")
 //	}
 //	if err := c.Validate(&req); err != nil {
-//	    c.Error(400, err.Error())
-//	    return
+//	    return c.Error(400, err.Error())
 //	}
+//
+// # Add-on packages
+//
+// Identity/authentication, authorization, and API docs are separate packages:
+// auth, rbac, and openapi. Import only the ones you use; the core has no
+// dependency on them.
 //
 // # Context and Lifecycle
 //

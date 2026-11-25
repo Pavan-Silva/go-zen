@@ -1,7 +1,7 @@
 // Package scalar embeds the Scalar documentation UI assets and renders the
-// HTML bootstrap for zen's OpenAPI serving (see zen.OpenAPI). The embed stays
-// here so the UI files live next to the //go:embed directive; zen's
-// EnableAPIDocs wires everything together.
+// HTML bootstrap for the openapi package. The embed stays here so the UI files
+// live next to the //go:embed directive; openapi.New(cfg).RegisterRoutes wires
+// everything together.
 package scalar
 
 import (

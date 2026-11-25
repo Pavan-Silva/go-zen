@@ -87,7 +87,7 @@ func WithRoles(configs ...Role) Option {
 
 // Apply registers role definitions for permission checks. Call it once at
 // startup, before serving. With no options Apply falls back to loading
-// DefaultConfigPath, so Apply() is equivalent to Engine.EnableRBAC(). The
+// DefaultConfigPath, so Apply() is the non-panicking counterpart of Must(). The
 // source is configured with function options:
 //
 //	Apply()                                // loads configs/rbac.json
