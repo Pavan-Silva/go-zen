@@ -527,22 +527,10 @@ func TestPathCleanRedirectPreservesQuery(t *testing.T) {
 	}
 }
 
-func TestPathParamNames_EscapedBraces(t *testing.T) {
-	got := pathParamNames(`GET /literal\{fixed\}/{id}`)
-	if len(got) != 1 || got[0] != "id" {
-		t.Fatalf("pathParamNames = %v, want [id]", got)
-	}
-}
-
 func TestRouter_LiteralBracesInPattern(t *testing.T) {
 	app := New(":0")
-	// ServeMux spells literal braces in patterns as %7B/%7D; pathParamNames
-	// also accepts backslash-escaped braces (see TestPathParamNames_EscapedBraces).
+	// ServeMux spells literal braces in patterns as %7B/%7D.
 	app.GET(`/literal%7Btag%7D/{id}`, func(c Ctx) error {
-		params := c.Params()
-		if len(params) != 1 || params["id"] != "42" {
-			t.Errorf("Params() = %v, want only id=42", params)
-		}
 		return c.String(http.StatusOK, c.Param("id"))
 	})
 

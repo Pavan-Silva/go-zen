@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -67,7 +68,9 @@ func TestSlogLogger_ErrorLevel(t *testing.T) {
 
 	app := zen.New(":0")
 	app.Use(SlogLogger(logger))
-	app.GET("/boom", func(c zen.Ctx) error { return zen.BadRequest("bad input") })
+	app.GET("/boom", func(c zen.Ctx) error {
+		return &zen.HTTPError{Status: http.StatusBadRequest, Message: "bad input"}
+	})
 
 	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/boom", nil))
 

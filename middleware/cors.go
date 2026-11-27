@@ -63,7 +63,7 @@ func CORS(config CORSConfig) zen.HandlerFunc {
 		if !allowAll {
 			if _, allowed := allowedOriginsMap[origin]; !allowed {
 				// Abort with forbidden status.
-				return zen.Forbidden("CORS: Origin Disallowed")
+				return &zen.HTTPError{Status: http.StatusForbidden, Message: "CORS: Origin Disallowed"}
 			}
 		}
 

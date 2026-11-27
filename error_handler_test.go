@@ -72,7 +72,9 @@ func TestErrorHandler_UsesMiddlewareResponseWriter(t *testing.T) {
 		c.Response = w.ResponseWriter
 		return err
 	})
-	app.GET("/boom", func(c Ctx) error { return BadRequest("bad input") })
+	app.GET("/boom", func(c Ctx) error {
+		return &HTTPError{Status: http.StatusBadRequest, Message: "bad input"}
+	})
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))

@@ -6,6 +6,12 @@ import (
 	"strings"
 )
 
+// Installer registers a bundle of routes on a router group. Install it before
+// serving requests.
+type Installer interface {
+	Install(*RouterGroup)
+}
+
 // RouterGroup groups routes under a common prefix with optional shared middleware.
 // An Engine embeds a root RouterGroup; Group creates child groups.
 type RouterGroup struct {
@@ -49,9 +55,6 @@ func FromHTTPHandler(handler http.Handler) HandlerFunc {
 		return nil
 	}
 }
-
-// rawHandler is the internal name used by core routes.
-func rawHandler(handler http.Handler) HandlerFunc { return FromHTTPHandler(handler) }
 
 // Prefix returns the full path prefix of this group.
 func (g *RouterGroup) Prefix() string { return g.prefix }
@@ -117,23 +120,18 @@ func (g *RouterGroup) registerRoute(method, fullPath string, handlers []HandlerF
 		path = "/" + path
 	}
 	pattern := method + " " + path
-	names := pathParamNames(pattern)
-	if names == nil {
-		names = []string{} // distinguish "no wildcards" from "not cached"
-	}
 	e := g.engine
-	e.router.Handle(pattern, &handlerAdapter{engine: e, chain: compiled, paramNames: names})
+	e.router.Handle(pattern, &handlerAdapter{engine: e, chain: compiled})
 }
 
 // handlerAdapter adapts a compiled chain to http.Handler.
 type handlerAdapter struct {
-	engine     *Engine
-	chain      HandlerFunc
-	paramNames []string // wildcard names cached from the registered pattern
+	engine *Engine
+	chain  HandlerFunc
 }
 
 func (a *handlerAdapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	c := Ctx{Response: w, Request: r, engine: a.engine, state: &ctxState{}, paramNames: a.paramNames}
+	c := Ctx{Response: w, Request: r, engine: a.engine, state: &ctxState{}}
 	if err := a.chain(c); err != nil {
 		_ = c.Fail(err)
 	}

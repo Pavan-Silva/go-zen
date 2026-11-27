@@ -4,7 +4,6 @@ import (
 	"context"
 	"maps"
 	"net/http"
-	"net/url"
 	"sync"
 )
 
@@ -24,17 +23,19 @@ type ctxState struct {
 	errorRendered bool
 }
 
+// HandlerFunc handles a request or acts as middleware; a returned error
+// produces an error response.
+type HandlerFunc func(Ctx) error
+
 // Ctx is the per-request value passed to handlers and middleware. It is valid
 // for the lifetime of the request; middleware may replace Response or Request
 // before calling Next.
 type Ctx struct {
-	Response   http.ResponseWriter
-	Request    *http.Request
-	queryCache url.Values
-	paramNames []string // cached wildcard names for the matched route
-	next       HandlerFunc
-	engine     *Engine
-	state      *ctxState
+	Response http.ResponseWriter
+	Request  *http.Request
+	next     HandlerFunc
+	engine   *Engine
+	state    *ctxState
 }
 
 // Fail renders err through the response writer currently installed on c.
@@ -146,7 +147,6 @@ func (c *Ctx) Keys() map[string]any {
 // shared; the map itself is duplicated.
 func (c *Ctx) Copy() *Ctx {
 	cp := *c
-	cp.queryCache = nil
 	if c.Request == nil {
 		return &cp
 	}

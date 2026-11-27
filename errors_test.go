@@ -6,27 +6,10 @@ import (
 	"testing"
 )
 
-func TestHTTPErrorConstructors(t *testing.T) {
-	tests := []struct {
-		name    string
-		err     *HTTPError
-		status  int
-		message string
-	}{
-		{"BadRequest", BadRequest("bad input"), http.StatusBadRequest, "bad input"},
-		{"NotFound", NotFound("missing"), http.StatusNotFound, "missing"},
-		{"Unauthorized", Unauthorized("login"), http.StatusUnauthorized, "login"},
-		{"Forbidden", Forbidden("denied"), http.StatusForbidden, "denied"},
-		{"InternalServerError", InternalServerError("boom"), http.StatusInternalServerError, "boom"},
-		{"RequestEntityTooLarge", RequestEntityTooLarge("too big"), http.StatusRequestEntityTooLarge, "too big"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if tc.err.Status != tc.status || tc.err.Message != tc.message || tc.err.Error() != tc.message {
-				t.Fatalf("error = %+v, want status %d and message %q", tc.err, tc.status, tc.message)
-			}
-		})
+func TestHTTPError(t *testing.T) {
+	err := &HTTPError{Status: http.StatusBadRequest, Message: "bad input"}
+	if err.Status != http.StatusBadRequest || err.Message != "bad input" || err.Error() != "bad input" {
+		t.Fatalf("error = %+v, want status %d and message %q", err, http.StatusBadRequest, "bad input")
 	}
 }
 
@@ -40,7 +23,7 @@ func TestNewHTTPError(t *testing.T) {
 		t.Fatalf("NewHTTPError = %+v, want a 500 with the original message", got)
 	}
 
-	sentinel := RequestEntityTooLarge("limit")
+	sentinel := &HTTPError{Status: http.StatusRequestEntityTooLarge, Message: "limit"}
 	if got := NewHTTPError(sentinel); got != sentinel {
 		t.Fatalf("NewHTTPError = %v, want the original status-bearing error", got)
 	}

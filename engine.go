@@ -115,7 +115,10 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if e.maxRequestBody > 0 && r.ContentLength > e.maxRequestBody {
-		e.handleError(w, r, RequestEntityTooLarge(http.StatusText(http.StatusRequestEntityTooLarge)))
+		e.handleError(w, r, &HTTPError{
+			Status:  http.StatusRequestEntityTooLarge,
+			Message: http.StatusText(http.StatusRequestEntityTooLarge),
+		})
 		return
 	}
 
@@ -150,7 +153,10 @@ func (e *Engine) renderError(c *Ctx, err error) {
 	explicitError := errors.As(err, &explicit)
 	httpErr := NewHTTPError(err)
 	if isBodyTooLarge(err) {
-		httpErr = RequestEntityTooLarge(http.StatusText(http.StatusRequestEntityTooLarge))
+		httpErr = &HTTPError{
+			Status:  http.StatusRequestEntityTooLarge,
+			Message: http.StatusText(http.StatusRequestEntityTooLarge),
+		}
 		explicitError = false
 	}
 
@@ -175,7 +181,7 @@ func (e *Engine) renderError(c *Ctx, err error) {
 
 // File serves a single file at the given path pattern via http.ServeFile.
 func (e *Engine) File(pattern, filePath string) {
-	e.GET(pattern, rawHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	e.GET(pattern, FromHTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, filePath)
 	})))
 }
@@ -199,7 +205,7 @@ func (e *Engine) staticFS(prefix string, filesystem http.FileSystem) {
 
 	fsHandler := http.StripPrefix(prefix, http.FileServer(filesystem))
 
-	handler := rawHandler(fsHandler)
+	handler := FromHTTPHandler(fsHandler)
 	// ServeMux routes HEAD requests to GET patterns (Go 1.22+), so no separate
 	// HEAD registration is needed. Omitting them also keeps more specific GET
 	// routes registered by the user unambiguous.
@@ -253,37 +259,18 @@ func (e *Engine) DefaultValidator() *validator.Validate {
 }
 
 // Run starts the HTTP server and blocks until a shutdown signal is received.
-// Listen errors are logged; use RunE to receive them. Run is single-use after
+// It returns startup listen errors; a graceful shutdown (including one
+// triggered by an external Shutdown call) returns nil. Run is single-use after
 // Shutdown: a server that has been shut down cannot listen again, so create a
 // new Engine to restart.
-func (e *Engine) Run() {
-	if err := e.RunE(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Error("Server error: %v", err)
-	}
-}
-
-// RunE starts the HTTP server and blocks until a shutdown signal is received.
-// It returns startup listen errors; a graceful shutdown (including one
-// triggered by an external Shutdown call) returns nil. Like Run, RunE is
-// single-use after Shutdown.
-func (e *Engine) RunE() error {
+func (e *Engine) Run() error {
 	return e.runServer(e.server.ListenAndServe, false)
 }
 
-// RunTLS starts the HTTPS server with the given certificate and key files,
-// and blocks until a shutdown signal is received. Listen errors are logged;
-// use RunTLSE to receive them. RunTLS is single-use after Shutdown.
-func (e *Engine) RunTLS(certFile, keyFile string) {
-	if err := e.RunTLSE(certFile, keyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Error("Server error: %v", err)
-	}
-}
-
-// RunTLSE starts the HTTPS server with the given certificate and key files and
+// RunTLS starts the HTTPS server with the given certificate and key files and
 // blocks until a shutdown signal is received. It returns startup listen errors;
-// a graceful shutdown returns nil. Like RunTLS, RunTLSE is single-use after
-// Shutdown.
-func (e *Engine) RunTLSE(certFile, keyFile string) error {
+// a graceful shutdown returns nil. Like Run, RunTLS is single-use after Shutdown.
+func (e *Engine) RunTLS(certFile, keyFile string) error {
 	return e.runServer(func() error {
 		return e.server.ListenAndServeTLS(certFile, keyFile)
 	}, true)
@@ -320,7 +307,7 @@ func (e *Engine) Shutdown(ctx context.Context) error {
 }
 
 // Internal execution runner for handling system interrupts and process execution loops.
-// It returns startup listen errors to the RunE/RunTLSE caller.
+// It returns startup listen errors to the Run/RunTLS caller.
 func (e *Engine) runServer(listen func() error, secure bool) error {
 	if !e.disableBanner {
 		fmt.Print(system.Banner(e.server.Addr, secure))

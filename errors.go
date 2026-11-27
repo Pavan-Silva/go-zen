@@ -22,11 +22,12 @@ func NewHTTPError(err error) *HTTPError {
 	if err == nil {
 		return nil
 	}
-	var he *HTTPError
-	if errors.As(err, &he) {
+
+	if he, ok := errors.AsType[*HTTPError](err); ok {
 		return he
 	}
-	return InternalServerError(err.Error())
+
+	return &HTTPError{Status: http.StatusInternalServerError, Message: err.Error()}
 }
 
 // isBodyTooLarge reports whether err was caused by the configured request body limit.
@@ -41,42 +42,17 @@ func classifyBindError(err error) error {
 	if err == nil {
 		return nil
 	}
-	var httpErr *HTTPError
-	if errors.As(err, &httpErr) {
+
+	if httpErr, ok := errors.AsType[*HTTPError](err); ok {
 		return httpErr
 	}
+
 	if isBodyTooLarge(err) {
-		return RequestEntityTooLarge(http.StatusText(http.StatusRequestEntityTooLarge))
+		return &HTTPError{
+			Status:  http.StatusRequestEntityTooLarge,
+			Message: http.StatusText(http.StatusRequestEntityTooLarge),
+		}
 	}
-	return BadRequest(err.Error())
-}
 
-// BadRequest returns a 400 HTTPError.
-func BadRequest(message string) *HTTPError {
-	return &HTTPError{Status: http.StatusBadRequest, Message: message}
-}
-
-// NotFound returns a 404 HTTPError.
-func NotFound(message string) *HTTPError {
-	return &HTTPError{Status: http.StatusNotFound, Message: message}
-}
-
-// Unauthorized returns a 401 HTTPError.
-func Unauthorized(message string) *HTTPError {
-	return &HTTPError{Status: http.StatusUnauthorized, Message: message}
-}
-
-// Forbidden returns a 403 HTTPError.
-func Forbidden(message string) *HTTPError {
-	return &HTTPError{Status: http.StatusForbidden, Message: message}
-}
-
-// InternalServerError returns a 500 HTTPError.
-func InternalServerError(message string) *HTTPError {
-	return &HTTPError{Status: http.StatusInternalServerError, Message: message}
-}
-
-// RequestEntityTooLarge returns a 413 HTTPError.
-func RequestEntityTooLarge(message string) *HTTPError {
-	return &HTTPError{Status: http.StatusRequestEntityTooLarge, Message: message}
+	return &HTTPError{Status: http.StatusBadRequest, Message: err.Error()}
 }

@@ -18,7 +18,7 @@ import (
 func TestRouter_RunServer_HandlesListenError(t *testing.T) {
 	app := New(":0")
 
-	app.runServer(func() error {
+	_ = app.runServer(func() error {
 		return errors.New("listen failed")
 	}, false)
 }
@@ -83,8 +83,7 @@ func TestEngine_RunTLS_StartsAndServes(t *testing.T) {
 	port := freePort(t)
 	e := New("127.0.0.1:" + port)
 	e.GET("/secure", func(c Ctx) error {
-		c.String(200, "secure")
-		return nil
+		return c.String(200, "secure")
 	})
 
 	errCh := make(chan error, 1)
@@ -218,26 +217,26 @@ func TestEngine_Shutdown_TimeoutSkipsHooks(t *testing.T) {
 	_ = e.server.Close()
 }
 
-func TestEngine_RunE_ListenError(t *testing.T) {
+func TestEngine_Run_ListenError(t *testing.T) {
 	e := New("bad-address")
-	if err := e.RunE(); err == nil {
-		t.Fatal("RunE() = nil, want the listen error")
+	if err := e.Run(); err == nil {
+		t.Fatal("Run() = nil, want the listen error")
 	}
 }
 
-func TestEngine_RunTLSE_ListenError(t *testing.T) {
+func TestEngine_RunTLS_ListenError(t *testing.T) {
 	e := New("bad-address")
-	if err := e.RunTLSE("cert.pem", "key.pem"); err == nil {
-		t.Fatal("RunTLSE() = nil, want the listen error")
+	if err := e.RunTLS("cert.pem", "key.pem"); err == nil {
+		t.Fatal("RunTLS() = nil, want the listen error")
 	}
 }
 
-func TestEngine_RunE_StopsOnShutdown(t *testing.T) {
+func TestEngine_Run_StopsOnShutdown(t *testing.T) {
 	port := freePort(t)
 	e := New("127.0.0.1:" + port)
 
 	done := make(chan error, 1)
-	go func() { done <- e.RunE() }()
+	go func() { done <- e.Run() }()
 	waitListen(t, e.server.Addr, 5*time.Second)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -249,10 +248,10 @@ func TestEngine_RunE_StopsOnShutdown(t *testing.T) {
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Fatalf("RunE() = %v, want nil after graceful shutdown", err)
+			t.Fatalf("Run() = %v, want nil after graceful shutdown", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("RunE did not return after Shutdown")
+		t.Fatal("Run did not return after Shutdown")
 	}
 }
 
@@ -275,7 +274,7 @@ func TestEngine_DisableBanner(t *testing.T) {
 			_ = w.Close()
 		}()
 
-		_ = e.RunE()
+		_ = e.Run()
 		_ = w.Close()
 		out, err := io.ReadAll(r)
 		if err != nil {

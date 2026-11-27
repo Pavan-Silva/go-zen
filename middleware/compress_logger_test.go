@@ -111,7 +111,7 @@ func TestCompress_ReturnedErrorBeforeCommit_Clean400(t *testing.T) {
 		if _, err := io.WriteString(c.Response, "partial-data"); err != nil {
 			return err
 		}
-		return zen.BadRequest("bad input")
+		return &zen.HTTPError{Status: http.StatusBadRequest, Message: "bad input"}
 	})
 
 	req := httptest.NewRequest("GET", "/bad", nil)

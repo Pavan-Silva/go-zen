@@ -2,6 +2,7 @@ package zen
 
 import (
 	"reflect"
+	"strings"
 
 	"github.com/go-playground/validator/v10"
 )
@@ -37,6 +38,17 @@ func (v *defaultValidate) Validate(i any) error {
 	}
 
 	return v.inst.Struct(i)
+}
+
+// jsonTagName extracts the JSON field name from a struct tag. It handles
+// comma-separated options (e.g. "name,omitempty" returns "name") and returns
+// an empty string when the tag is empty or set to "-".
+func jsonTagName(tag reflect.StructTag) string {
+	name, _, _ := strings.Cut(tag.Get("json"), ",")
+	if name == "" || name == "-" {
+		return ""
+	}
+	return name
 }
 
 // newValidator creates and configures the default go-playground/validator instance.

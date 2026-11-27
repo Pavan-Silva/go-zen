@@ -52,7 +52,7 @@ func main() {
 }
 ```
 
-Handlers return `error`. Return a response helper directly (`return c.JSON(...)`) or an `error` value; the engine turns non-nil errors into a JSON error response. Use the `HTTPError` constructors `zen.BadRequest`, `zen.NotFound`, `zen.Unauthorized`, `zen.Forbidden`, `zen.InternalServerError`, and `zen.RequestEntityTooLarge` for common cases, build `&zen.HTTPError{Status: ..., Message: ..., Data: ...}` for other statuses, or use `zen.NewHTTPError(err)` to unwrap a status-bearing error (plain errors become 500). Explicit 5xx messages are preserved; other 5xx responses use the canonical status text.
+Handlers return `error`. Return a response helper directly (`return c.JSON(...)`) or an `error` value; when no response was committed, the engine turns non-nil errors into a JSON error response. Build `&zen.HTTPError{Status: ..., Message: ..., Data: ...}` for status-bearing errors, or use `zen.NewHTTPError(err)` to unwrap one (plain errors become 500). Explicit 5xx messages are preserved; other 5xx responses use the canonical status text.
 
 ### Installing features
 
@@ -106,20 +106,24 @@ app.ErrorHandler = func(c zen.Ctx, err error) {
 }
 ```
 
-`Run`/`RunTLS` shut down on SIGINT/SIGTERM and log listen errors. `RunE()` and `RunTLSE(certFile, keyFile)` return those errors instead; a graceful shutdown returns nil. All four use the same shutdown path and are single-use after `Shutdown` (create a new engine to restart). For programmatic control, call `Shutdown(ctx)`; register cleanup with `OnShutdown`. Shutdown is idempotent: hooks run at most once after in-flight requests drain, and are skipped when the shutdown context expires (the error is returned to the caller). Pass `zen.Config{DisableBanner: true}` to `zen.New` to suppress the startup banner (useful for embedded or non-interactive services):
+`Run` and `RunTLS(certFile, keyFile)` shut down on SIGINT/SIGTERM and return listen errors; a graceful shutdown returns nil. Both use the same shutdown path as `Shutdown(ctx)` and are single-use after `Shutdown` (create a new engine to restart). For programmatic control, call `Shutdown(ctx)`; register cleanup with `OnShutdown`. Shutdown is idempotent: hooks run at most once after in-flight requests drain, and are skipped when the shutdown context expires (the error is returned to the caller). Pass `zen.Config{DisableBanner: true}` to `zen.New` to suppress the startup banner (useful for embedded or non-interactive services):
 
 ```go
 app.OnShutdown(func() { db.Close() })
 
-go app.Run()
+go func() {
+    if err := app.Run(); err != nil {
+        log.Print(err)
+    }
+}()
 // later:
 ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 defer cancel()
 _ = app.Shutdown(ctx)
 
-// error-returning startup, without the banner:
+// startup without the banner:
 svc := zen.New(":8081", zen.Config{DisableBanner: true})
-if err := svc.RunE(); err != nil {
+if err := svc.Run(); err != nil {
     log.Fatal(err)
 }
 ```
@@ -175,7 +179,7 @@ Only request-body payloads are bound. Query params, path params, and headers are
 app.POST("/users/{id}", func(c zen.Ctx) error {
     var payload User
     if err := c.BindJSON(&payload); err != nil {
-        return zen.BadRequest(err.Error())
+        return &zen.HTTPError{Status: http.StatusBadRequest, Message: err.Error()}
     }
 
     id := c.Param("id")

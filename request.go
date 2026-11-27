@@ -5,23 +5,12 @@ import (
 	"mime"
 	"net"
 	"net/http"
-	"net/url"
-	"slices"
 	"strings"
 )
 
-// queryParams returns the cached parsed query parameters from the request URL,
-// initializing the cache on first access.
-func (c *Ctx) queryParams() url.Values {
-	if c.queryCache == nil {
-		if c.Request != nil && c.Request.URL != nil {
-			c.queryCache = c.Request.URL.Query()
-		} else {
-			c.queryCache = url.Values{}
-		}
-	}
-	return c.queryCache
-}
+// SkipFunc decides whether a request should bypass middleware (auth, RBAC, etc.).
+// It receives the current request and returns true for routes to skip.
+type SkipFunc func(*http.Request) bool
 
 // QueryParam returns the first value of a query parameter from the request URL.
 // Returns an empty string if the parameter is not present.
@@ -34,42 +23,7 @@ func (c *Ctx) QueryParam(key string) string {
 	if c.Request == nil || c.Request.URL == nil {
 		return ""
 	}
-	// If the full query map was already built (e.g. by QueryParams), use it.
-	// Otherwise, look the key up directly in the raw query, avoiding the
-	// url.Values map allocation for the common case of reading only a few
-	// params. The result matches url.Values.Get over url.ParseQuery output:
-	// first match wins, '+' decodes to space, percent escapes are decoded,
-	// segments containing ';' are skipped, and pairs that fail to unescape
-	// are skipped.
-	if c.queryCache != nil {
-		return c.queryCache.Get(key)
-	}
-	return rawQueryParam(c.Request.URL.RawQuery, key)
-}
-
-// rawQueryParam returns the first value for name parsed directly from a raw
-// URL query string. It avoids allocating the full url.Values map for
-// single-key lookups; url.QueryUnescape has a no-escape fast path, so plain
-// keys and values are compared without allocating.
-func rawQueryParam(query, name string) string {
-	for query != "" {
-		var seg string
-		seg, query, _ = strings.Cut(query, "&")
-		if seg == "" || strings.Contains(seg, ";") {
-			continue
-		}
-		key, value, _ := strings.Cut(seg, "=")
-		k, err := url.QueryUnescape(key)
-		if err != nil || k != name {
-			continue
-		}
-		v, err := url.QueryUnescape(value)
-		if err != nil {
-			continue
-		}
-		return v
-	}
-	return ""
+	return c.Request.URL.Query().Get(key)
 }
 
 // Param returns the URL path parameter for the given key.
@@ -85,20 +39,14 @@ func (c *Ctx) Param(key string) string {
 	return c.Request.PathValue(key)
 }
 
-// QueryParams returns a copy of all query parameters from the request URL as a
-// map. Each key maps to a slice of values (e.g. ?a=1&a=2 -> {"a": ["1", "2"]}).
-// Mutating the result never affects the cached values used by QueryParam.
+// QueryParams returns all query parameters from the request URL as a map. Each
+// key maps to a slice of values (e.g. ?a=1&a=2 -> {"a": ["1", "2"]}). The map is
+// freshly parsed on every call, so callers may mutate it freely.
 func (c *Ctx) QueryParams() map[string][]string {
 	if c.Request == nil || c.Request.URL == nil {
 		return nil
 	}
-
-	values := c.queryParams()
-	cp := make(url.Values, len(values))
-	for key, v := range values {
-		cp[key] = slices.Clone(v)
-	}
-	return cp
+	return c.Request.URL.Query()
 }
 
 // DefaultQuery returns the query parameter value for the given key, falling
@@ -129,27 +77,6 @@ func (c *Ctx) DefaultParam(key, defaultVal string) string {
 		return defaultVal
 	}
 	return v
-}
-
-// Params returns all matched URL path parameters as a map. Wildcard names are
-// cached on the route at registration; a Ctx created outside routing falls
-// back to parsing the request pattern once.
-func (c *Ctx) Params() map[string]string {
-	if c.Request == nil {
-		return nil
-	}
-	names := c.paramNames
-	if names == nil {
-		names = pathParamNames(c.Request.Pattern)
-	}
-	if len(names) == 0 {
-		return nil
-	}
-	m := make(map[string]string, len(names))
-	for _, name := range names {
-		m[name] = c.Request.PathValue(name)
-	}
-	return m
 }
 
 // ClientIP returns the request's client IP address by checking X-Forwarded-For

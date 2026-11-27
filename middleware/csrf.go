@@ -49,7 +49,10 @@ func CrossOriginProtectionWithConfig(config CrossOriginProtectionConfig) zen.Han
 			if config.DenyHandler != nil {
 				return config.DenyHandler(c)
 			}
-			return zen.Forbidden(http.StatusText(http.StatusForbidden))
+			return &zen.HTTPError{
+				Status:  http.StatusForbidden,
+				Message: http.StatusText(http.StatusForbidden),
+			}
 		}
 
 		return c.Next()

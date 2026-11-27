@@ -1,7 +1,6 @@
 package zen
 
 import (
-	"net/http"
 	"net/http/httptest"
 	"testing"
 )
@@ -59,34 +58,6 @@ func TestDefaultQuery_Empty(t *testing.T) {
 
 	if got := c.DefaultQuery("page", "1"); got != "1" {
 		t.Fatalf("DefaultQuery = %q, want %q", got, "1")
-	}
-}
-
-func TestParams(t *testing.T) {
-	r := httptest.NewRequest("GET", "/users/42/hello-world", nil)
-	r.Pattern = "GET /users/{id}/{slug}"
-	r.SetPathValue("id", "42")
-	r.SetPathValue("slug", "hello-world")
-	c := &Ctx{Request: r}
-
-	m := c.Params()
-	if len(m) != 2 {
-		t.Fatalf("Params() len = %d, want 2", len(m))
-	}
-	if m["id"] != "42" {
-		t.Fatalf("id = %q, want %q", m["id"], "42")
-	}
-	if m["slug"] != "hello-world" {
-		t.Fatalf("slug = %q, want %q", m["slug"], "hello-world")
-	}
-}
-
-func TestParams_Empty(t *testing.T) {
-	c := &Ctx{}
-
-	m := c.Params()
-	if len(m) != 0 {
-		t.Fatalf("Params() len = %d, want 0", len(m))
 	}
 }
 
@@ -160,80 +131,7 @@ func TestClientIP_RemoteAddrNoPort(t *testing.T) {
 	}
 }
 
-func TestQueryParam_Caching(t *testing.T) {
-	r := httptest.NewRequest("GET", "/test?a=1&b=2&msg=hello%20world", nil)
-	c := &Ctx{Request: r}
-
-	if c.queryCache != nil {
-		t.Fatal("queryCache should initially be nil")
-	}
-
-	a1 := c.QueryParam("a")
-	if a1 != "1" {
-		t.Fatalf("a = %q, want 1", a1)
-	}
-
-	// Single-key lookups scan the raw query without building the full map.
-	if c.queryCache != nil {
-		t.Fatal("queryCache should not be populated by single-key QueryParam lookups")
-	}
-
-	if got := c.QueryParam("msg"); got != "hello world" {
-		t.Fatalf("msg = %q, want %q", got, "hello world")
-	}
-
-	// Reading all params builds and caches the map; later lookups use it.
-	qp := c.QueryParams()
-	if len(qp) != 3 {
-		t.Fatalf("QueryParams() len = %d, want 3", len(qp))
-	}
-	if c.queryCache == nil {
-		t.Fatal("queryCache should be populated after QueryParams")
-	}
-
-	b1 := c.QueryParam("b")
-	if b1 != "2" {
-		t.Fatalf("b = %q, want 2", b1)
-	}
-}
-
-func BenchmarkQueryParam_Cached(b *testing.B) {
-	r := httptest.NewRequest("GET", "/test?a=1&b=2&c=3&d=4", nil)
-	c := &Ctx{Request: r}
-	_ = c.QueryParams() // populate queryCache so lookups use the cached map
-
-	b.ReportAllocs()
-	for b.Loop() {
-		_ = c.QueryParam("a")
-		_ = c.QueryParam("b")
-		_ = c.QueryParam("c")
-		_ = c.QueryParam("d")
-	}
-}
-
-func TestParams_UsesCachedNames(t *testing.T) {
-	app := New(":0")
-	app.GET("/users/{id}", func(c Ctx) error {
-		first := c.Params()
-		c.Request.Pattern = "GET /changed/{other}"
-		second := c.Params()
-		if first["id"] != "42" || second["id"] != "42" {
-			t.Errorf("params first=%v second=%v, want id=42", first, second)
-		}
-		if _, ok := second["other"]; ok {
-			t.Errorf("Params reparsed mutated request Pattern: %v", second)
-		}
-		return c.String(http.StatusOK, "ok")
-	})
-
-	w := httptest.NewRecorder()
-	app.ServeHTTP(w, httptest.NewRequest("GET", "/users/42", nil))
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-}
-
-func TestQueryParams_ReturnsCopy(t *testing.T) {
+func TestQueryParams_ReturnsFreshMap(t *testing.T) {
 	c := &Ctx{Request: httptest.NewRequest("GET", "/search?q=golang&tags=go", nil)}
 	qp := c.QueryParams()
 	qp["q"][0] = "mutated"
