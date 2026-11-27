@@ -43,28 +43,21 @@ func TestContext_Set_UpdatesExisting(t *testing.T) {
 }
 
 func TestContext_GetNilStore(t *testing.T) {
-	r := httptest.NewRequest("GET", "/", nil)
-	c := &Ctx{Request: r}
-	c.Set("a", 1)
-
-	c.Request = r.WithContext(context.Background())
-
-	_, ok := c.Get("a")
-	if ok {
+	c := &Ctx{Request: httptest.NewRequest("GET", "/", nil)}
+	if _, ok := c.Get("a"); ok {
 		t.Fatal("Get with nil store should return false")
 	}
 }
 
 func TestContext_ConcurrentAccess(t *testing.T) {
-	// Give each goroutine its own Request but a shared store; *http.Request is
-	// not safe for concurrent mutation, while contextStore is.
-	store := &contextStore{values: make(map[string]any, 4)}
-	r := httptest.NewRequest("GET", "/", nil).WithContext(context.WithValue(context.Background(), ctxStoreKey{}, store))
+	// Give each goroutine its own Ctx copy but a shared state; contextStore is
+	// safe for concurrent access.
+	state := &ctxState{store: &contextStore{values: make(map[string]any, 4)}}
 
 	var wg sync.WaitGroup
 	for i := range 20 {
 		wg.Go(func() {
-			c := Ctx{Request: r.WithContext(r.Context())}
+			c := Ctx{state: state}
 			n := i
 			key := "goroutine_" + strconv.Itoa(n)
 			c.Set(key, n)
@@ -191,6 +184,15 @@ func TestContext_Copy(t *testing.T) {
 	c.Set("a", 99)
 	if v, _ := cp.Get("a"); v != 1 {
 		t.Fatal("Copy() should be independent of original")
+	}
+
+	// setting on the copy must not reset its copied store
+	cp.Set("c", true)
+	if v, ok := cp.Get("b"); !ok || v != "two" {
+		t.Fatal("Set on copy should preserve copied values")
+	}
+	if v, ok := cp.Get("c"); !ok || v != true {
+		t.Fatal("Set on copy should store new values")
 	}
 }
 

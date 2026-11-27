@@ -34,6 +34,34 @@ func TestQueryParams_Empty(t *testing.T) {
 	}
 }
 
+func TestQueryParam_MatchesURLQuery(t *testing.T) {
+	tests := []struct {
+		name  string
+		query string
+		key   string
+	}{
+		{"first match", "a=1&a=2", "a"},
+		{"plus", "msg=hello+world", "msg"},
+		{"escaped value", "msg=hello%20world", "msg"},
+		{"escaped key", "my%20key=value", "my key"},
+		{"empty value", "a=", "a"},
+		{"semicolon skipped", "a=bad;b=1&a=good", "a"},
+		{"invalid escape skipped", "a=%zz&a=good", "a"},
+		{"missing", "a=1", "b"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest("GET", "/search?"+tt.query, nil)
+			c := &Ctx{Request: r}
+			want := r.URL.Query().Get(tt.key)
+			if got := c.QueryParam(tt.key); got != want {
+				t.Fatalf("QueryParam(%q) = %q, want %q", tt.key, got, want)
+			}
+		})
+	}
+}
+
 func TestDefaultQuery_Present(t *testing.T) {
 	r := httptest.NewRequest("GET", "/items?page=3", nil)
 	c := &Ctx{Request: r}

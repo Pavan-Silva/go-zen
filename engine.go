@@ -111,11 +111,6 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, ok := r.Context().Value(ctxStoreKey{}).(*contextStore); !ok {
-		store := &contextStore{values: make(map[string]any, 4)}
-		r = r.WithContext(context.WithValue(r.Context(), ctxStoreKey{}, store))
-	}
-
 	if e.maxRequestBody > 0 && r.ContentLength > e.maxRequestBody {
 		e.handleError(w, r, NewHTTPError(http.StatusRequestEntityTooLarge, http.StatusText(http.StatusRequestEntityTooLarge)))
 		return
@@ -131,7 +126,10 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // handleError writes a single consistent error response for errors returned by
 // handlers or engine-level checks.
 func (e *Engine) handleError(w http.ResponseWriter, r *http.Request, err error) {
-	c := Ctx{Response: w, Request: r, engine: e, state: &ctxState{}}
+	state := acquireCtxState()
+	defer releaseCtxState(state)
+
+	c := Ctx{Response: w, Request: r, engine: e, state: state}
 	e.renderError(&c, err)
 }
 
@@ -148,33 +146,40 @@ func (e *Engine) renderError(c *Ctx, err error) {
 		method, path = c.Request.Method, c.Request.URL.Path
 	}
 
-	var explicit *HTTPError
-	explicitError := errors.As(err, &explicit)
+	explicit, explicitError := errors.AsType[*HTTPError](err)
 	httpErr := explicit
 	if httpErr == nil {
 		httpErr = NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
-	if isBodyTooLarge(err) {
+	if !explicitError && isBodyTooLarge(err) {
 		httpErr = NewHTTPError(http.StatusRequestEntityTooLarge, http.StatusText(http.StatusRequestEntityTooLarge))
-		explicitError = false
 	}
 
-	// Copy before adjusting so reused/sentinel HTTPError values are never mutated.
-	response := *httpErr
-	invalidStatus := response.Status < 400
+	// Work on fields instead of copying HTTPError. The fast path never needs a
+	// heap object; the full JSON path is isolated in writeFullError.
+	status, message, data := httpErr.Status, httpErr.Message, httpErr.Data
+	invalidStatus := status < 400
 	if invalidStatus {
-		response.Status = http.StatusInternalServerError
+		status = http.StatusInternalServerError
 	}
 
-	if response.Status >= 500 && response.Status < 600 {
+	if status >= 500 && status < 600 {
 		log.Error("HTTP handler error: method=%s path=%s error=%v", method, path, err)
 		if !explicitError || invalidStatus {
-			response.Message = http.StatusText(http.StatusInternalServerError)
+			message = http.StatusText(http.StatusInternalServerError)
 		}
 	}
 
-	if err := c.JSON(response.Status, &response); err != nil {
-		log.Error("HTTP error response failed: method=%s path=%s error=%v", method, path, err)
+	_, customJSON := c.jsonSerializer()
+
+	var renderErr error
+	if !customJSON && data == nil {
+		renderErr = c.writeErrorJSON(status, message)
+	} else {
+		renderErr = c.writeFullError(status, message, data)
+	}
+	if renderErr != nil {
+		log.Error("HTTP error response failed: method=%s path=%s error=%v", method, path, renderErr)
 	}
 }
 

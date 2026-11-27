@@ -5,6 +5,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -23,7 +24,40 @@ func (c *Ctx) QueryParam(key string) string {
 	if c.Request == nil || c.Request.URL == nil {
 		return ""
 	}
-	return c.Request.URL.Query().Get(key)
+	return rawQueryParam(c.Request.URL.RawQuery, key)
+}
+
+// rawQueryParam returns the first value for key without building a url.Values
+// map. It matches URL.Query().Get: first match wins, '+' decodes to space,
+// percent escapes are decoded, segments containing ';' are skipped, and pairs
+// with invalid escapes are skipped.
+func rawQueryParam(query, key string) string {
+	for query != "" {
+		var segment string
+		segment, query, _ = strings.Cut(query, "&")
+		if segment == "" || strings.Contains(segment, ";") {
+			continue
+		}
+
+		rawKey, rawValue, _ := strings.Cut(segment, "=")
+		if strings.ContainsAny(rawKey, "+%") {
+			decoded, err := url.QueryUnescape(rawKey)
+			if err != nil || decoded != key {
+				continue
+			}
+		} else if rawKey != key {
+			continue
+		}
+
+		if !strings.ContainsAny(rawValue, "+%") {
+			return rawValue
+		}
+		value, err := url.QueryUnescape(rawValue)
+		if err == nil {
+			return value
+		}
+	}
+	return ""
 }
 
 // Param returns the URL path parameter for the given key.

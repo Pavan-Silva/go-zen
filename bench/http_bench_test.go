@@ -22,10 +22,15 @@ func init() {
 var (
 	sinkString string
 	sinkError  error
-	sinkAny    any
-	sinkBytes  []byte
 	okBytes    = []byte("ok")
+	jsonBytes  = []byte(`{"name":"Ada","email":"ada@example.com"}`)
 )
+
+func writeOK(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, sinkError = w.Write(okBytes)
+}
 
 type benchWriter struct {
 	header http.Header
@@ -109,8 +114,7 @@ func BenchmarkDispatchStatic(b *testing.B) {
 	b.Run("std", func(b *testing.B) {
 		mux := http.NewServeMux()
 		mux.HandleFunc("GET /ping", func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-			_, sinkError = w.Write(okBytes)
+			writeOK(w)
 		})
 		runHTTP(b, mux, httptest.NewRequest(http.MethodGet, target, nil), nil)
 	})
@@ -141,8 +145,7 @@ func BenchmarkDispatchParam(b *testing.B) {
 		mux := http.NewServeMux()
 		mux.HandleFunc("GET /users/{id}", func(w http.ResponseWriter, r *http.Request) {
 			sinkString = r.PathValue("id")
-			w.WriteHeader(http.StatusOK)
-			_, sinkError = w.Write(okBytes)
+			writeOK(w)
 		})
 		runHTTP(b, mux, httptest.NewRequest(http.MethodGet, target, nil), nil)
 	})
@@ -192,8 +195,7 @@ func BenchmarkMiddleware(b *testing.B) {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { next.ServeHTTP(w, r) })
 		}
 		var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.WriteHeader(http.StatusOK)
-			_, sinkError = w.Write(okBytes)
+			writeOK(w)
 		})
 		for range 3 {
 			h = mw(h)
@@ -242,6 +244,16 @@ func BenchmarkJSONResponse(b *testing.B) {
 		runHTTP(b, mux, httptest.NewRequest(http.MethodGet, target, nil), nil)
 	})
 
+	b.Run("std-literal", func(b *testing.B) {
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /json", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, sinkError = w.Write(jsonBytes)
+		})
+		runHTTP(b, mux, httptest.NewRequest(http.MethodGet, target, nil), nil)
+	})
+
 	b.Run("zen", func(b *testing.B) {
 		app := zen.New(":0", zen.Config{DisableBanner: true})
 		app.GET("/json", func(c zen.Ctx) error { return c.JSON(http.StatusOK, jsonPayload) })
@@ -268,8 +280,7 @@ func BenchmarkQueryParam(b *testing.B) {
 		mux := http.NewServeMux()
 		mux.HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {
 			sinkString = r.URL.Query().Get("q")
-			w.WriteHeader(http.StatusOK)
-			_, sinkError = w.Write(okBytes)
+			writeOK(w)
 		})
 		runHTTP(b, mux, httptest.NewRequest(http.MethodGet, target, nil), nil)
 	})
@@ -315,8 +326,7 @@ func BenchmarkBindJSONNoValidation(b *testing.B) {
 		mux.HandleFunc("POST /bind", func(w http.ResponseWriter, r *http.Request) {
 			var in bindPayload
 			sinkError = json.NewDecoder(r.Body).Decode(&in)
-			w.WriteHeader(http.StatusOK)
-			_, sinkError = w.Write(okBytes)
+			writeOK(w)
 		})
 		runHTTP(b, mux, req, func() { body.reset(validBody) })
 	})
@@ -380,8 +390,7 @@ func BenchmarkBindJSONValidation(b *testing.B) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			w.WriteHeader(http.StatusOK)
-			_, sinkError = w.Write(okBytes)
+			writeOK(w)
 		})
 		runHTTP(b, mux, req, func() { body.reset(validBody) })
 	})

@@ -2,6 +2,7 @@ package zen
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -256,3 +257,49 @@ func (headerSettingSerializer) Serialize(c *Ctx, v any, _ string) error {
 }
 
 func (headerSettingSerializer) Deserialize(*Ctx, any) error { return nil }
+
+func TestWriteErrorJSONMatchesSerializer(t *testing.T) {
+	messages := []string{
+		"bad input",
+		`quote " backslash \`,
+		"line\nand\ttab",
+		"control\x01char",
+		"<html>&",
+		"unicode ✓\u2028",
+	}
+
+	for _, message := range messages {
+		want := httptest.NewRecorder()
+		wantCtx := Ctx{Response: want, state: &ctxState{}}
+		if err := wantCtx.JSON(http.StatusBadRequest, &HTTPError{Status: http.StatusBadRequest, Message: message}); err != nil {
+			t.Fatalf("JSON(%q) failed: %v", message, err)
+		}
+
+		got := httptest.NewRecorder()
+		gotCtx := Ctx{Response: got, state: &ctxState{}}
+		if err := gotCtx.writeErrorJSON(http.StatusBadRequest, message); err != nil {
+			t.Fatalf("writeErrorJSON(%q) failed: %v", message, err)
+		}
+
+		if got.Code != want.Code {
+			t.Errorf("%q status = %d, want %d", message, got.Code, want.Code)
+		}
+		if got.Header().Get("Content-Type") != want.Header().Get("Content-Type") {
+			t.Errorf("%q Content-Type = %q, want %q", message, got.Header().Get("Content-Type"), want.Header().Get("Content-Type"))
+		}
+		if got.Body.String() != want.Body.String() {
+			t.Errorf("%q body = %q, want %q", message, got.Body.String(), want.Body.String())
+		}
+	}
+}
+
+func TestWriteErrorJSONInvalidUTF8(t *testing.T) {
+	got := httptest.NewRecorder()
+	c := Ctx{Response: got, state: &ctxState{}}
+	if err := c.writeErrorJSON(http.StatusBadRequest, "bad\xff"); err == nil {
+		t.Fatal("writeErrorJSON with invalid UTF-8 should fail")
+	}
+	if got.Body.Len() != 0 {
+		t.Fatalf("body = %q, want empty", got.Body.String())
+	}
+}

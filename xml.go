@@ -1,9 +1,6 @@
 package zen
 
-import (
-	"bytes"
-	"encoding/xml"
-)
+import "encoding/xml"
 
 // XMLSerializer is the interface for XML encoding and decoding.
 // Implementations handle serializing Go values to XML for responses
@@ -36,24 +33,20 @@ func (c *Ctx) XML(status int, data any) error {
 		serializer = c.engine.XMLSerializer
 	}
 
-	buf := jsonBufferPool.Get().(*bytes.Buffer)
-	buf.Reset()
-	defer jsonBufferPool.Put(buf)
+	scratch := responseScratchPool.Get().(*responseScratch)
+	defer responseScratchPool.Put(scratch)
 
-	tmp := &Ctx{Response: newBufferWriter(buf), Request: c.Request, engine: c.engine}
+	tmp := scratch.reset(c)
 	if err := serializer.Serialize(tmp, data); err != nil {
 		return err
 	}
 
 	// Custom serializers may set headers before writing the body.
-	for k, values := range tmp.Response.Header() {
+	for k, values := range scratch.writer.Header() {
 		c.Response.Header()[k] = values
 	}
 
-	return c.writeResponse(status, contentTypeXML, func() error {
-		_, err := c.Response.Write(buf.Bytes())
-		return err
-	})
+	return c.writeBytes(status, contentTypeXML, scratch.buf.Bytes())
 }
 
 // BindXML decodes the request body as XML into dest.

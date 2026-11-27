@@ -48,6 +48,15 @@ func (c *Ctx) writeResponse(status int, contentType string, write func() error) 
 	return write()
 }
 
+// writeBytes commits the content type and status, then writes a buffered body.
+func (c *Ctx) writeBytes(status int, contentType string, body []byte) error {
+	c.setContentType(contentType)
+	c.markCommitted()
+	c.Response.WriteHeader(status)
+	_, err := c.Response.Write(body)
+	return err
+}
+
 // HTML writes an HTML string directly to the response with the given HTTP status.
 func (c *Ctx) HTML(status int, html string) error {
 	return c.writeResponse(status, contentTypeHTML, func() error {

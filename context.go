@@ -1,13 +1,10 @@
 package zen
 
 import (
-	"context"
 	"maps"
 	"net/http"
 	"sync"
 )
-
-type ctxStoreKey struct{}
 
 // contextStore holds handler-scoped values. It is allocated only when a
 // handler or middleware first calls Set.
@@ -17,10 +14,30 @@ type contextStore struct {
 }
 
 // ctxState is shared by every Ctx copy for one request. It tracks response
-// commitment so an error returned after a response started cannot overwrite it.
+// commitment and lazily holds the request-scoped value store.
 type ctxState struct {
 	committed     bool
 	errorRendered bool
+	storeOnce     sync.Once
+	store         *contextStore
+}
+
+// Only the shared state is pooled. Ctx itself is a small value handle passed
+// by value through the handler chain; pooling it would add Get/Put work and
+// stale Response/Request references without removing an allocation on the
+// normal path.
+var ctxStatePool = sync.Pool{New: func() any { return new(ctxState) }}
+
+func acquireCtxState() *ctxState {
+	state := ctxStatePool.Get().(*ctxState)
+	*state = ctxState{}
+	return state
+}
+
+func releaseCtxState(state *ctxState) {
+	if state != nil {
+		ctxStatePool.Put(state)
+	}
 }
 
 // HandlerFunc handles a request or acts as middleware; a returned error
@@ -85,20 +102,30 @@ func (c *Ctx) Next() error {
 	return err
 }
 
+// valueStore returns the request-scoped store, creating it on first Set.
+func (c *Ctx) valueStore(create bool) *contextStore {
+	if c.state == nil {
+		if !create {
+			return nil
+		}
+		c.state = &ctxState{}
+	}
+	if c.state.store != nil {
+		return c.state.store
+	}
+	if !create {
+		return nil
+	}
+	c.state.storeOnce.Do(func() {
+		c.state.store = &contextStore{values: make(map[string]any, 4)}
+	})
+	return c.state.store
+}
+
 // Set stores a request-scoped value visible to every Ctx copy and to the
 // error handler.
 func (c *Ctx) Set(key string, val any) {
-	if c.Request == nil {
-		c.Request = &http.Request{}
-	}
-
-	store, ok := c.Request.Context().Value(ctxStoreKey{}).(*contextStore)
-	if !ok {
-		store = &contextStore{values: make(map[string]any, 4)}
-		updated := c.Request.WithContext(context.WithValue(c.Request.Context(), ctxStoreKey{}, store))
-		*c.Request = *updated
-	}
-
+	store := c.valueStore(true)
 	store.mu.Lock()
 	store.values[key] = val
 	store.mu.Unlock()
@@ -106,12 +133,8 @@ func (c *Ctx) Set(key string, val any) {
 
 // Get retrieves a value from the request-scoped store.
 func (c *Ctx) Get(key string) (any, bool) {
-	if c.Request == nil {
-		return nil, false
-	}
-
-	store, ok := c.Request.Context().Value(ctxStoreKey{}).(*contextStore)
-	if !ok {
+	store := c.valueStore(false)
+	if store == nil {
 		return nil, false
 	}
 
@@ -123,12 +146,8 @@ func (c *Ctx) Get(key string) (any, bool) {
 
 // Keys returns a copy of all key-value entries in the store.
 func (c *Ctx) Keys() map[string]any {
-	if c.Request == nil {
-		return nil
-	}
-
-	store, ok := c.Request.Context().Value(ctxStoreKey{}).(*contextStore)
-	if !ok {
+	store := c.valueStore(false)
+	if store == nil {
 		return nil
 	}
 
@@ -147,19 +166,18 @@ func (c *Ctx) Keys() map[string]any {
 // shared; the map itself is duplicated.
 func (c *Ctx) Copy() *Ctx {
 	cp := *c
-	if c.Request == nil {
+	if c.state == nil {
 		return &cp
 	}
 
-	store, ok := c.Request.Context().Value(ctxStoreKey{}).(*contextStore)
-	if ok {
+	cpState := &ctxState{committed: c.state.committed, errorRendered: c.state.errorRendered}
+	if store := c.state.store; store != nil {
 		store.mu.RLock()
 		values := make(map[string]any, len(store.values))
 		maps.Copy(values, store.values)
 		store.mu.RUnlock()
-		cpStore := &contextStore{values: values}
-		cp.Request = cp.Request.WithContext(context.WithValue(cp.Request.Context(), ctxStoreKey{}, cpStore))
+		cpState.store = &contextStore{values: values}
 	}
-
+	cp.state = cpState
 	return &cp
 }

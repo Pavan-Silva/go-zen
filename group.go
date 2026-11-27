@@ -131,7 +131,10 @@ type handlerAdapter struct {
 }
 
 func (a *handlerAdapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	c := Ctx{Response: w, Request: r, engine: a.engine, state: &ctxState{}}
+	state := acquireCtxState()
+	defer releaseCtxState(state)
+
+	c := Ctx{Response: w, Request: r, engine: a.engine, state: state}
 	if err := a.chain(c); err != nil {
 		_ = c.Fail(err)
 	}
