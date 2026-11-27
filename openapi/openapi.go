@@ -40,35 +40,24 @@ type OpenAPI struct {
 	specJSON []byte
 }
 
-// Enable mounts the generated API docs on r with default paths. The optional
-// instance name selects a swag registration created with
-// "swag init --instanceName <name>"; omit it for the default instance.
-// Use New and RegisterRoutes when you need custom paths or UI options.
-func Enable(r *zen.Engine, instance ...string) *OpenAPI {
-	cfg := Config{}
-	if len(instance) > 0 {
-		cfg.SwagInstance = instance[0]
-	}
-	o := New(cfg)
-	o.RegisterRoutes(&r.RouterGroup)
-	return o
-}
+var _ zen.Installer = (*OpenAPI)(nil)
 
-// New creates an OpenAPI adapter with the given configuration.
-func New(cfg Config) *OpenAPI {
-	if cfg.SpecPath == "" {
-		cfg.SpecPath = "/openapi.json"
+// New creates an OpenAPI installer with the given configuration.
+func New(cfg ...Config) *OpenAPI {
+	c := Config{}
+	if len(cfg) > 0 {
+		c = cfg[0]
 	}
-
-	if cfg.DocPath == "" {
-		cfg.DocPath = "/docs"
+	if c.SpecPath == "" {
+		c.SpecPath = "/openapi.json"
 	}
-
-	if cfg.SwagInstance == "" {
-		cfg.SwagInstance = swag.Name
+	if c.DocPath == "" {
+		c.DocPath = "/docs"
 	}
-
-	return &OpenAPI{cfg: cfg}
+	if c.SwagInstance == "" {
+		c.SwagInstance = swag.Name
+	}
+	return &OpenAPI{cfg: c}
 }
 
 // SpecJSON returns the generated OpenAPI specification as JSON bytes. The
@@ -145,26 +134,26 @@ func (o *OpenAPI) DocHandler() http.Handler {
 	})
 }
 
-// RegisterRoutes mounts the spec and docs endpoints on r. Rendered spec and
-// asset URLs include r's prefix.
-func (o *OpenAPI) RegisterRoutes(r *zen.RouterGroup) {
-	prefix := r.Prefix()
+// Install mounts the spec and docs endpoints on g. Rendered spec and asset
+// URLs include g's prefix.
+func (o *OpenAPI) Install(g *zen.RouterGroup) {
+	prefix := g.Prefix()
 	specPath := joinPath(prefix, o.cfg.SpecPath)
 	assetsPath := joinPath(prefix, "/openapi/ui") + "/"
 
-	r.GET(o.cfg.SpecPath, func(c zen.Ctx) error {
+	g.GET(o.cfg.SpecPath, func(c zen.Ctx) error {
 		o.writeSpec(c.Response, c.Request)
 		return nil
 	})
 
 	if !o.cfg.DisableUI {
-		r.GET(o.cfg.DocPath, func(c zen.Ctx) error {
+		g.GET(o.cfg.DocPath, func(c zen.Ctx) error {
 			o.writeDoc(c.Response, specPath, assetsPath)
 			return nil
 		})
 
 		assets := http.StripPrefix(assetsPath, http.FileServer(scalar.Assets()))
-		r.GET("/openapi/ui/{path...}", func(c zen.Ctx) error {
+		g.GET("/openapi/ui/{path...}", func(c zen.Ctx) error {
 			assets.ServeHTTP(c.Response, c.Request)
 			return nil
 		})

@@ -53,6 +53,15 @@ func main() {
 
 Handlers return `error`. Return a response helper directly (`return c.JSON(...)`) or an `error` value; the engine turns non-nil errors into a JSON error response. Use `zen.BadRequest`, `zen.NotFound`, `zen.Unauthorized`, and `zen.Forbidden` for common cases.
 
+### Installing features
+
+`Use` adds per-request middleware; `Install` registers route bundles from add-on packages. Both are startup-time calls and work on any group:
+
+```go
+r.Install(openapi.New(), middleware.NewPprof())
+r.Group("/internal").Install(middleware.NewPprof())
+```
+
 ### Errors and shutdown
 
 Customize error responses with `ErrorHandler`; it also receives engine-level errors such as body-limit rejections:
@@ -105,10 +114,10 @@ r.GET("/admin", rbac.RequireRole("admin"), func(c zen.Ctx) error {
     return c.JSON(200, auth.GetUser(c))
 })
 
-openapi.Enable(r) // or openapi.Enable(r, "v1") for swag init --instanceName v1
+r.Install(openapi.New()) // or openapi.New(openapi.Config{SwagInstance: "v1"}) for swag init --instanceName v1
 ```
 
-`auth.GetUser(c)` and `auth.GetClaim(c, key)` replace the old `Ctx` methods. Role/permission checks are `rbac.HasRole(user.Roles, ...)`, `rbac.HasPermission(user.Roles, ...)` and their `Require*` middleware counterparts. For custom docs paths or UI options, use `openapi.New(openapi.Config{...}).RegisterRoutes(&r.RouterGroup)`.
+`auth.GetUser(c)` and `auth.GetClaim(c, key)` replace the old `Ctx` methods. Role/permission checks are `rbac.HasRole(user.Roles, ...)`, `rbac.HasPermission(user.Roles, ...)` and their `Require*` middleware counterparts. For custom docs paths or UI options, install `openapi.New(openapi.Config{...})` on the engine or any group.
 
 ### Binding payloads
 

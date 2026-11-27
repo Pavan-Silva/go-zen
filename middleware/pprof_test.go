@@ -15,7 +15,7 @@ import (
 // page instead of the requested profile.
 func TestPprof_CustomPrefixServesProfiles(t *testing.T) {
 	r := zen.New(":0")
-	RegisterPprofWithConfig(r, PprofConfig{Prefix: "/prof"})
+	r.Install(NewPprof(PprofConfig{Prefix: "/prof"}))
 
 	for _, path := range []string{"/prof/heap", "/prof/goroutine", "/prof/allocs"} {
 		req := httptest.NewRequest("GET", path, nil)
@@ -29,9 +29,20 @@ func TestPprof_CustomPrefixServesProfiles(t *testing.T) {
 	}
 }
 
+func TestPprof_Subgroup(t *testing.T) {
+	r := zen.New(":0")
+	r.Group("/internal").Install(NewPprof())
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/internal/debug/pprof/heap", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("subgroup profile = %d, want 200", w.Code)
+	}
+}
+
 func TestPprof_DefaultPrefixStillWorks(t *testing.T) {
 	r := zen.New(":0")
-	RegisterPprof(r)
+	r.Install(NewPprof())
 
 	for _, path := range []string{"/debug/pprof/", "/debug/pprof/heap", "/debug/pprof/cmdline"} {
 		req := httptest.NewRequest("GET", path, nil)

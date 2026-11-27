@@ -20,6 +20,15 @@ func (g *RouterGroup) Use(middleware ...HandlerFunc) {
 	g.middleware = append(g.middleware, middleware...)
 }
 
+// Install registers route bundles on the group. Call before serving requests.
+func (g *RouterGroup) Install(installers ...Installer) {
+	for _, installer := range installers {
+		if installer != nil {
+			installer.Install(g)
+		}
+	}
+}
+
 // Group creates a child group with an additional path prefix and optional middleware.
 // The child group inherits all parent middleware and appends the new middleware after it.
 func (g *RouterGroup) Group(prefix string, middleware ...HandlerFunc) *RouterGroup {

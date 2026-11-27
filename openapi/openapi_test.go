@@ -43,6 +43,10 @@ func TestNew(t *testing.T) {
 	if doc.cfg.SwagInstance != swag.Name {
 		t.Fatalf("expected default swag instance %q, got %q", swag.Name, doc.cfg.SwagInstance)
 	}
+	defaults := New().cfg
+	if defaults.SpecPath != doc.cfg.SpecPath || defaults.DocPath != doc.cfg.DocPath || defaults.SwagInstance != doc.cfg.SwagInstance {
+		t.Fatalf("New() defaults = %+v, want %+v", defaults, doc.cfg)
+	}
 }
 
 func TestConfigCustomPaths(t *testing.T) {
@@ -145,7 +149,7 @@ func TestDocHandler(t *testing.T) {
 func TestDocDisabled(t *testing.T) {
 	doc := New(Config{SpecPath: "/spec.json", DisableUI: true, SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
 	e := zen.New(":0")
-	doc.RegisterRoutes(&e.RouterGroup)
+	e.Install(doc)
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/spec.json", nil)
@@ -162,11 +166,11 @@ func TestDocDisabled(t *testing.T) {
 	}
 }
 
-func TestRegisterRoutes(t *testing.T) {
+func TestInstallRoutes(t *testing.T) {
 	doc := New(Config{SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
 
 	e := zen.New(":0")
-	doc.RegisterRoutes(&e.RouterGroup)
+	e.Install(doc)
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/openapi.json", nil)
@@ -186,25 +190,22 @@ func TestRegisterRoutes(t *testing.T) {
 	}
 }
 
-func TestEnable(t *testing.T) {
+func TestInstall(t *testing.T) {
 	instance := registerFakeSwag(t, openapiSampleSpec)
 	e := zen.New(":0")
-
-	if doc := Enable(e, instance); doc == nil {
-		t.Fatal("Enable returned nil")
-	}
+	e.Install(New(Config{SwagInstance: instance}))
 
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openapi.json", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"swagger"`) {
-		t.Fatalf("expected generated spec from Enable, got %d: %s", rec.Code, rec.Body.String())
+		t.Fatalf("expected generated spec from Install, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 
-func TestRegisterRoutesSubgroup(t *testing.T) {
+func TestInstallSubgroup(t *testing.T) {
 	doc := New(Config{SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
 	e := zen.New(":0")
-	doc.RegisterRoutes(e.Group("/api"))
+	e.Group("/api").Install(doc)
 
 	for _, path := range []string{"/api/openapi.json", "/api/docs", "/api/openapi/ui/scalar.js"} {
 		rec := httptest.NewRecorder()

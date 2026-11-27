@@ -151,6 +151,57 @@ func TestGroup_Use(t *testing.T) {
 	}
 }
 
+type testInstaller struct {
+	path      string
+	prefix    string
+	installed int
+}
+
+func (i *testInstaller) Install(g *RouterGroup) {
+	i.installed++
+	i.prefix = g.Prefix()
+	g.GET(i.path, func(c Ctx) error { return c.String(200, i.path) })
+}
+
+func TestGroup_Install(t *testing.T) {
+	r := New(":0")
+	first := &testInstaller{path: "/one"}
+	second := &testInstaller{path: "/two"}
+	r.Install(first, nil, second)
+
+	if first.installed != 1 || second.installed != 1 {
+		t.Fatalf("install counts = %d, %d, want 1, 1", first.installed, second.installed)
+	}
+	for _, path := range []string{"/one", "/two"} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 || w.Body.String() != path {
+			t.Errorf("GET %s = %d %q, want 200 %q", path, w.Code, w.Body.String(), path)
+		}
+	}
+}
+
+func TestGroup_InstallSubgroup(t *testing.T) {
+	r := New(":0")
+	feature := &testInstaller{path: "/feature"}
+	r.Group("/api").Install(feature)
+
+	if feature.prefix != "/api" {
+		t.Fatalf("installed on %q, want /api", feature.prefix)
+	}
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/api/feature", nil))
+	if w.Code != 200 {
+		t.Fatalf("GET /api/feature = %d, want 200", w.Code)
+	}
+
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/feature", nil))
+	if w.Code != 404 {
+		t.Fatalf("GET /feature = %d, want 404", w.Code)
+	}
+}
+
 func TestGroup(t *testing.T) {
 	r := New(":0")
 	api := r.Group("/api")
