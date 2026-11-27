@@ -30,6 +30,12 @@ func SlogLogger(logger ...*slog.Logger) zen.HandlerFunc {
 
 		var handlerErr error
 		defer func() {
+			// Render the error before restoring the wrapped writer so the
+			// logged status and byte count reflect the real error response.
+			if handlerErr != nil && !rw.wrote {
+				_ = c.Fail(handlerErr)
+			}
+
 			attrs := make([]slog.Attr, 0, 8)
 			attrs = append(attrs,
 				slog.String("method", c.Request.Method),

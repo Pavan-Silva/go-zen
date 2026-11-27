@@ -109,17 +109,18 @@ func TestXML_Response(t *testing.T) {
 func TestXML_EncodeError(t *testing.T) {
 	app := New(":0")
 	app.GET("/bad", func(c Ctx) error {
-		c.XML(200, make(chan int))
-		return nil
+		return c.XML(200, make(chan int))
 	})
 
 	req := httptest.NewRequest("GET", "/bad", nil)
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, req)
 
-	// xml.Marshal fails on invalid types, error is logged
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200 (status already sent before encode error)", w.Code)
+	if w.Code != 500 {
+		t.Fatalf("status = %d, want 500 (encode errors propagate)", w.Code)
+	}
+	if strings.Contains(w.Body.String(), "<") {
+		t.Fatalf("body = %q, want clean JSON error", w.Body.String())
 	}
 }
 

@@ -61,6 +61,7 @@ func writeString(w io.Writer, s string) (int, error) {
 // writeResponse commits the content type and status, then writes the body.
 func (c *Ctx) writeResponse(status int, contentType string, write func() error) error {
 	c.setContentType(contentType)
+	c.markCommitted()
 	c.Response.WriteHeader(status)
 	return write()
 }
@@ -83,18 +84,21 @@ func (c *Ctx) String(status int, text string) error {
 
 // Status writes a response header with no body and the given HTTP status.
 func (c *Ctx) Status(status int) error {
+	c.markCommitted()
 	c.Response.WriteHeader(status)
 	return nil
 }
 
 // Redirect sends an HTTP redirect to the specified location.
 func (c *Ctx) Redirect(status int, location string) error {
+	c.markCommitted()
 	http.Redirect(c.Response, c.Request, location, status)
 	return nil
 }
 
 // File sends the requested file as the HTTP response body.
 func (c *Ctx) File(filePath string) error {
+	c.markCommitted()
 	http.ServeFile(c.Response, c.Request, filePath)
 	return nil
 }
@@ -105,6 +109,7 @@ func (c *Ctx) Attachment(filePath, attachmentName string) error {
 		attachmentName = filepath.Base(filePath)
 	}
 	c.Response.Header().Set("Content-Disposition", `attachment; filename="`+url.PathEscape(attachmentName)+`"`)
+	c.markCommitted()
 	http.ServeFile(c.Response, c.Request, filePath)
 	return nil
 }
@@ -112,6 +117,7 @@ func (c *Ctx) Attachment(filePath, attachmentName string) error {
 // Inline sends the requested file to be displayed inline by the browser.
 func (c *Ctx) Inline(filePath string) error {
 	c.Response.Header().Set("Content-Disposition", "inline")
+	c.markCommitted()
 	http.ServeFile(c.Response, c.Request, filePath)
 	return nil
 }
@@ -134,6 +140,7 @@ func (c *Ctx) Stream(status int, contentType string, body io.Reader) error {
 
 // Error writes a plain text error message to the response with the given HTTP status.
 func (c *Ctx) Error(status int, message string) error {
+	c.markCommitted()
 	http.Error(c.Response, message, status)
 	return nil
 }

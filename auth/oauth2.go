@@ -62,6 +62,10 @@ func (o *OAuth2Auth) Authenticate(r *http.Request) (*User, error) {
 		return nil, fmt.Errorf("token has expired")
 	}
 
+	if strings.TrimSpace(tokenInfo.Subject) == "" {
+		return nil, fmt.Errorf("oauth2: introspection response has an empty subject: %w", errEmptySubject)
+	}
+
 	claims := jwt.MapClaims{
 		"sub":        tokenInfo.Subject,
 		"client_id":  tokenInfo.ClientID,
@@ -72,7 +76,7 @@ func (o *OAuth2Auth) Authenticate(r *http.Request) (*User, error) {
 		"iat":        tokenInfo.IssuedAt,
 	}
 
-	return userFromClaims(o.ClaimsFunc, claims), nil
+	return userFromClaims(o.ClaimsFunc, claims)
 }
 
 // introspectToken calls the OAuth2 token introspection endpoint.

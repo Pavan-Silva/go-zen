@@ -46,6 +46,7 @@ func (c *Ctx) SSEvent(event string, data any) error {
 	}
 
 	w := c.Response
+	c.markCommitted()
 
 	// Write Event Header if present
 	if event != "" {

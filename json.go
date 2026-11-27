@@ -40,6 +40,7 @@ func (jsonSerializer) Serialize(c *Ctx, v any, indent string) error {
 	if indent == "" {
 		return json.MarshalWrite(c.Response, v)
 	}
+
 	return json.MarshalWrite(c.Response, v, jsontext.Multiline(true), jsontext.WithIndent(indent))
 }
 
@@ -47,6 +48,7 @@ func (jsonSerializer) Deserialize(c *Ctx, v any) error {
 	if c.Request.Body == nil {
 		return nil
 	}
+
 	return json.UnmarshalRead(c.Request.Body, v)
 }
 
@@ -94,11 +96,14 @@ func (c *Ctx) BindJSON(dest any) error {
 	if c.engine != nil && c.engine.JSONSerializer != nil {
 		serializer = c.engine.JSONSerializer
 	}
+
 	if err := serializer.Deserialize(c, dest); err != nil {
-		return BadRequest(err.Error())
+		return classifyBindError(err)
 	}
+
 	if c.engine == nil {
 		return nil
 	}
-	return c.engine.validateIfEnabled(dest)
+
+	return classifyBindError(c.engine.validateIfEnabled(dest))
 }

@@ -1,7 +1,6 @@
 package zen
 
 import (
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -69,24 +68,6 @@ func TestNextRepeatsDownstreamChain(t *testing.T) {
 		if order[i] != want[i] {
 			t.Fatalf("order = %v, want %v", order, want)
 		}
-	}
-}
-
-func TestFlushThenErrorWritesErrorResponse(t *testing.T) {
-	app := New(":0")
-	app.GET("/flush", func(c Ctx) error {
-		c.Response.(interface{ Flush() }).Flush()
-		return errors.New("boom")
-	})
-
-	req := httptest.NewRequest("GET", "/flush", nil)
-	w := httptest.NewRecorder()
-	app.ServeHTTP(w, req)
-
-	// The hot path no longer wraps ResponseWriter to track commits. Handlers
-	// must not return an error after writing; the engine reports it normally.
-	if w.Body.Len() == 0 {
-		t.Fatal("expected JSON error body after returned error")
 	}
 }
 

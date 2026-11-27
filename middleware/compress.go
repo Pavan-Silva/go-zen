@@ -89,6 +89,13 @@ func CompressWithLevel(level int) zen.HandlerFunc {
 					// outer recovery middleware can emit a clean error
 					// response instead of a partial 200.
 					cw.bodyBuffer.Reset()
+				case handlerErr != nil && !cw.wroteHeader && !cw.handlerStatusCaptured:
+					// Drop buffered partial output and render the error while
+					// this wrapper is still installed, so the engine's error
+					// response reaches the wrapper instead of bypassing it.
+					cw.bodyBuffer.Reset()
+					_ = c.Fail(handlerErr)
+					cw.writeFinal()
 				case cw.wroteHeader && cw.gz != nil:
 					// Streaming already started: close the gzip stream so
 					// the client receives a valid (truncated) body instead

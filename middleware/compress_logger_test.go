@@ -73,6 +73,29 @@ func TestCompress_PanicAfterCommit_StreamClosedAndPanicPropagates(t *testing.T) 
 	}
 }
 
+func TestCompress_ReturnedErrorBeforeCommit_Clean400(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(Compress())
+	app.GET("/bad", func(c zen.Ctx) error {
+		if _, err := io.WriteString(c.Response, "partial-data"); err != nil {
+			return err
+		}
+		return zen.BadRequest("bad input")
+	})
+
+	req := httptest.NewRequest("GET", "/bad", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 with body %q", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "partial-data") {
+		t.Fatalf("buffered partial data leaked into the error response: %q", w.Body.String())
+	}
+}
+
 func TestCompress_MultiValueAcceptEncoding(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Compress())

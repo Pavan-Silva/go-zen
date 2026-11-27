@@ -119,14 +119,15 @@ type handlerAdapter struct {
 }
 
 func (a *handlerAdapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	c := Ctx{Response: w, Request: r, engine: a.engine}
+	c := Ctx{Response: w, Request: r, engine: a.engine, state: &ctxState{}}
 	if err := a.chain(c); err != nil {
-		a.engine.handleError(w, r, err)
+		_ = c.Fail(err)
 	}
 }
 
 // compileChain builds a nested closure chain where each middleware forwards to
-// the next via Ctx.Next. Errors from any layer propagate to Engine.ServeHTTP.
+// the next via Ctx.Next. Errors are rendered by the first middleware that
+// observes them, or by the adapter after the chain returns.
 func compileChain(chain []HandlerFunc) HandlerFunc {
 	finalHandler := chain[len(chain)-1]
 	for i := len(chain) - 2; i >= 0; i-- {

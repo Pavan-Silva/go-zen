@@ -176,6 +176,7 @@ func TestOIDCAuth_CustomClaimsFunc(t *testing.T) {
 func TestOIDCAuth_VerificationFailsClosedWithoutKeyFunc(t *testing.T) {
 	auth := &OIDCAuth{
 		UserInfoEndpoint: "http://example.com/userinfo",
+		SigningMethods:   []string{"HS256"},
 	}
 
 	req := httptest.NewRequest("GET", "/", nil)
@@ -191,6 +192,7 @@ func TestOIDCAuth_VerificationFailsClosedWithoutKeyFunc(t *testing.T) {
 func TestOIDCAuth_VerificationRejectsForgedToken(t *testing.T) {
 	auth := &OIDCAuth{
 		UserInfoEndpoint: "http://example.com/userinfo",
+		SigningMethods:   []string{"HS256"},
 		KeyFunc: func(t *jwt.Token) (any, error) {
 			return []byte("secret"), nil
 		},
@@ -216,6 +218,7 @@ func TestOIDCAuth_VerificationAcceptsValidToken(t *testing.T) {
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"sub": "user-1",
+		"aud": "my-client",
 		"iss": "https://accounts.example.com",
 	})
 	signed, err := token.SignedString([]byte("secret"))
@@ -225,6 +228,9 @@ func TestOIDCAuth_VerificationAcceptsValidToken(t *testing.T) {
 
 	auth := &OIDCAuth{
 		UserInfoEndpoint: userinfoServer.URL,
+		ClientID:         "my-client",
+		Issuer:           "https://accounts.example.com",
+		SigningMethods:   []string{"HS256"},
 		KeyFunc: func(t *jwt.Token) (any, error) {
 			return []byte("secret"), nil
 		},

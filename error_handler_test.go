@@ -1,6 +1,7 @@
 package zen
 
 import (
+	"bytes"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -38,6 +39,92 @@ func TestErrorHandler_CustomResponse(t *testing.T) {
 	}
 	if w.Code != http.StatusTeapot || w.Body.String() != "custom error" {
 		t.Fatalf("response = %d %q, want 418 custom error", w.Code, w.Body.String())
+	}
+}
+
+type auditCaptureWriter struct {
+	http.ResponseWriter
+	status int
+	body   bytes.Buffer
+}
+
+func (w *auditCaptureWriter) WriteHeader(status int) { w.status = status }
+
+func (w *auditCaptureWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.body.Write(b)
+}
+
+func TestErrorHandler_UsesMiddlewareResponseWriter(t *testing.T) {
+	app := New(":0")
+	var captured *auditCaptureWriter
+
+	app.Use(func(c Ctx) error {
+		w := &auditCaptureWriter{ResponseWriter: c.Response}
+		captured = w
+		c.Response = w
+		err := c.Next()
+		if err != nil {
+			_ = c.Fail(err)
+		}
+		c.Response = w.ResponseWriter
+		return err
+	})
+	app.GET("/boom", func(c Ctx) error { return BadRequest("bad input") })
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
+
+	if captured == nil {
+		t.Fatal("middleware writer was not installed")
+	}
+	if captured.status != http.StatusBadRequest {
+		t.Fatalf("wrapped status = %d, want %d", captured.status, http.StatusBadRequest)
+	}
+	if !strings.Contains(captured.body.String(), "bad input") {
+		t.Fatalf("wrapped body = %q, want bad input", captured.body.String())
+	}
+	if w.Body.Len() != 0 {
+		t.Fatalf("error rendered twice; original body = %q", w.Body.String())
+	}
+}
+
+func TestErrorHandler_Explicit5xxMessagePreserved(t *testing.T) {
+	app := New(":0")
+	app.GET("/db", func(c Ctx) error {
+		return &HTTPError{Status: http.StatusServiceUnavailable, Message: "database unavailable"}
+	})
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/db", nil))
+
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "database unavailable") {
+		t.Fatalf("body = %q, want explicit message", w.Body.String())
+	}
+}
+
+func TestErrorHandler_CommittedResponseNotOverwritten(t *testing.T) {
+	app := New(":0")
+	app.GET("/partial", func(c Ctx) error {
+		if err := c.String(http.StatusOK, "partial"); err != nil {
+			return err
+		}
+		return errors.New("boom")
+	})
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/partial", nil))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	if got := w.Body.String(); got != "partial" {
+		t.Fatalf("body = %q, want only partial", got)
 	}
 }
 

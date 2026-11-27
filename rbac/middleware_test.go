@@ -107,6 +107,18 @@ func TestRequirePermission_FromFile(t *testing.T) {
 	}
 }
 
+func TestRequireRole_RejectsEmptyRole(t *testing.T) {
+	authz := WithRoles()
+	app := engineWithUser(&auth.User{ID: "1", Roles: []string{""}})
+	app.GET("/admin", authz.RequireRole(""), func(c zen.Ctx) error { return c.String(200, "ok") })
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/admin", nil))
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", w.Code)
+	}
+}
+
 func TestRequireAnyRole(t *testing.T) {
 	authz := WithRoles()
 	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"editor"}})

@@ -31,9 +31,11 @@ func (v *defaultValidate) Validate(i any) error {
 	if rv.Kind() == reflect.Pointer {
 		rv = rv.Elem()
 	}
+
 	if rv.Kind() != reflect.Struct {
 		return nil
 	}
+
 	return v.inst.Struct(i)
 }
 

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -19,7 +20,7 @@ import (
 // (Authenticate) and to issue new ones (Generate).
 type JWTAuth struct {
 	Secret        []byte                           // Secret key used to verify token signatures.
-	SigningMethod jwt.SigningMethod                // Expected signing method (e.g. jwt.SigningMethodHS256).
+	SigningMethod jwt.SigningMethod                // Expected HMAC method (e.g. jwt.SigningMethodHS256); RSA/EC are not supported because the key is []byte.
 	ClaimsFunc    func(claims jwt.MapClaims) *User // Optional function to map JWT claims to a User pointer.
 }
 
@@ -32,6 +33,10 @@ func (j *JWTAuth) validate() error {
 
 	if j.SigningMethod == nil {
 		return errors.New("jwt signing method is not configured")
+	}
+
+	if !strings.HasPrefix(j.SigningMethod.Alg(), "HS") {
+		return fmt.Errorf("jwt signing method %q is not supported: expected an HMAC (HS*) method", j.SigningMethod.Alg())
 	}
 
 	if len(j.Secret) == 0 {
@@ -59,7 +64,7 @@ func (j *JWTAuth) Authenticate(r *http.Request) (*User, error) {
 	}
 
 	if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
-		return userFromClaims(j.ClaimsFunc, claims), nil
+		return userFromClaims(j.ClaimsFunc, claims)
 	}
 
 	return nil, errors.New("invalid token")
@@ -119,7 +124,7 @@ func (j *JWTAuth) keyFunc(token *jwt.Token) (any, error) {
 }
 
 // defaultUserMapper constructs a User from JWT claims. The "roles" claim
-// (array) or the "role" claim (single name) populates User.Roles; "scope" and
+// (array or single name) or the "role" claim (single name) populates User.Roles; "scope" and
 // "authorities" claims are kept in User.Claims for business logic and are not
 // used for authorization (permissions are defined via an rbac.Authorizer).
 func defaultUserMapper(claims jwt.MapClaims) *User {
@@ -141,10 +146,10 @@ func defaultUserMapper(claims jwt.MapClaims) *User {
 		user.Username = user.ID
 	}
 
-	if roles, ok := claims["roles"].([]any); ok {
+	if roles, ok := claims["roles"]; ok {
 		user.Roles = stringRoles(roles)
-	} else if role, ok := claims["role"].(string); ok && role != "" {
-		user.Roles = []string{role}
+	} else if role, ok := claims["role"]; ok {
+		user.Roles = stringRoles(role)
 	}
 
 	return user

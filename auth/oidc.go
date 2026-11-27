@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -13,6 +14,10 @@ import (
 // but no KeyFunc has been configured to verify access token signatures.
 var ErrOIDCKeyFuncNotConfigured = errors.New("oidc: SkipTokenVerification is false but no KeyFunc is configured; " +
 	"set SkipTokenVerification=true to use opaque tokens or provide KeyFunc")
+
+// ErrOIDCSigningMethodsNotConfigured is returned when token verification is
+// enabled without an explicit allowlist of accepted signing algorithms.
+var ErrOIDCSigningMethodsNotConfigured = errors.New("oidc: SkipTokenVerification is false but no SigningMethods are configured")
 
 // OIDCUserInfo represents the user information returned by the userinfo endpoint.
 type OIDCUserInfo struct {
@@ -36,6 +41,7 @@ type OIDCAuth struct {
 	ClaimsFunc            func(claims jwt.MapClaims) *User // Optional function to map JWT claims to a User struct.
 	SkipTokenVerification bool                             // True to skip JWT signature verification of the access token.
 	KeyFunc               jwt.Keyfunc                      // Verification key; required if SkipTokenVerification is false.
+	SigningMethods        []string                         // Allowed token signing algorithms (e.g. []string{"RS256"}); required if SkipTokenVerification is false.
 }
 
 // Authenticate validates the access token by calling the userinfo endpoint.
@@ -60,10 +66,27 @@ func (o *OIDCAuth) Authenticate(r *http.Request) (*User, error) {
 	}
 
 	if !o.SkipTokenVerification {
+		if len(o.SigningMethods) == 0 {
+			return nil, ErrOIDCSigningMethodsNotConfigured
+		}
+		for _, method := range o.SigningMethods {
+			if method == jwt.SigningMethodNone.Alg() {
+				return nil, errors.New("oidc: signing method \"none\" is not allowed")
+			}
+		}
 		if o.KeyFunc == nil {
 			return nil, ErrOIDCKeyFuncNotConfigured
 		}
-		parsed, err := jwt.Parse(token, o.KeyFunc)
+
+		opts := []jwt.ParserOption{jwt.WithValidMethods(o.SigningMethods)}
+		if o.ClientID != "" {
+			opts = append(opts, jwt.WithAudience(o.ClientID))
+		}
+		if o.Issuer != "" {
+			opts = append(opts, jwt.WithIssuer(o.Issuer))
+		}
+
+		parsed, err := jwt.Parse(token, o.KeyFunc, opts...)
 		if err != nil || parsed == nil || !parsed.Valid {
 			if err != nil {
 				return nil, fmt.Errorf("access token verification failed: %w", err)
@@ -75,6 +98,10 @@ func (o *OIDCAuth) Authenticate(r *http.Request) (*User, error) {
 	userInfo, err := o.getUserInfo(r.Context(), client, token, userInfoEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get user info: %w", err)
+	}
+
+	if strings.TrimSpace(userInfo.Sub) == "" {
+		return nil, fmt.Errorf("oidc: userinfo response has an empty subject: %w", errEmptySubject)
 	}
 
 	claims := jwt.MapClaims{
@@ -89,7 +116,7 @@ func (o *OIDCAuth) Authenticate(r *http.Request) (*User, error) {
 		"locale":             userInfo.Locale,
 	}
 
-	return userFromClaims(o.ClaimsFunc, claims), nil
+	return userFromClaims(o.ClaimsFunc, claims)
 }
 
 // getUserInfo calls the OIDC userinfo endpoint with the access token.

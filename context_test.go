@@ -111,6 +111,32 @@ func TestContext_ValuesVisibleUpstreamAndInErrorHandler(t *testing.T) {
 	}
 }
 
+func TestContext_SetVisibleInErrorHandlerWithReplacedRequest(t *testing.T) {
+	type requestKey struct{}
+	app := New(":0")
+	var inErrorHandler any
+
+	app.ErrorHandler = func(c Ctx, _ error) {
+		inErrorHandler, _ = c.Get("inner")
+		_ = c.String(http.StatusInternalServerError, "handled")
+	}
+	app.Use(func(c Ctx) error {
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), requestKey{}, true))
+		return c.Next()
+	})
+	app.GET("/x", func(c Ctx) error {
+		c.Set("inner", "value")
+		return errors.New("boom")
+	})
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/x", nil))
+
+	if inErrorHandler != "value" {
+		t.Errorf("ErrorHandler saw %v, want value", inErrorHandler)
+	}
+}
+
 func TestContext_Keys(t *testing.T) {
 	c := &Ctx{}
 	c.Set("a", 1)

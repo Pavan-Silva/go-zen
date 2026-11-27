@@ -47,7 +47,7 @@ func Middleware(authenticator Authenticator, skip ...zen.SkipFunc) zen.HandlerFu
 		}
 
 		user, err := authenticator.Authenticate(c.Request)
-		if err != nil {
+		if err != nil || user == nil {
 			// Let authenticators that need it (e.g. BasicAuth) add headers
 			// such as WWW-Authenticate before the engine writes the error.
 			if challenger, ok := authenticator.(interface{ Challenge(http.ResponseWriter) }); ok {

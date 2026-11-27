@@ -1,6 +1,7 @@
 package zen
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -165,6 +166,67 @@ func TestEnableAutoValidation(t *testing.T) {
 
 	if w.Code != 400 {
 		t.Fatalf("auto-validation enabled: expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestEnableAutoValidation_JSONErrorStatus(t *testing.T) {
+	e := New(":0")
+	e.EnableAutoValidation()
+
+	e.POST("/test", func(c Ctx) error {
+		var v struct {
+			Name string `json:"name" validate:"required"`
+		}
+		return c.BindJSON(&v)
+	})
+
+	req := httptest.NewRequest("POST", "/test", strings.NewReader(`{"name":""}`))
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBindJSON_MaxBytesErrorStatus(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.MaxRequestBodyBytes = 4
+	e := New(":0", cfg)
+
+	e.POST("/test", func(c Ctx) error {
+		var v map[string]string
+		return c.BindJSON(&v)
+	})
+
+	req := httptest.NewRequest("POST", "/test", strings.NewReader(`{"a":"bbbb"}`))
+	req.ContentLength = -1
+	req.TransferEncoding = []string{"chunked"}
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, req)
+
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBindXML_AutoValidationErrorStatus(t *testing.T) {
+	e := New(":0")
+	e.EnableAutoValidation()
+
+	e.POST("/test", func(c Ctx) error {
+		var v struct {
+			Name string `xml:"name" validate:"required"`
+		}
+		return c.BindXML(&v)
+	})
+
+	req := httptest.NewRequest("POST", "/test", strings.NewReader(`<v><name></name></v>`))
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", w.Code, w.Body.String())
 	}
 }
 

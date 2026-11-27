@@ -2,7 +2,6 @@ package rbac
 
 import (
 	"net/http"
-	"slices"
 
 	"github.com/Pavan-Silva/go-zen/v2"
 	"github.com/Pavan-Silva/go-zen/v2/auth"
@@ -25,7 +24,7 @@ func (a *Authorizer) authorize(check func(*auth.User) bool) zen.HandlerFunc {
 // RequireRole creates middleware that requires the user to hold the named
 // role. Denials return 403. It must be used after auth.Middleware.
 func (a *Authorizer) RequireRole(role string) zen.HandlerFunc {
-	return a.authorize(func(user *auth.User) bool { return slices.Contains(user.Roles, role) })
+	return a.authorize(func(user *auth.User) bool { return HasRole(user.Roles, role) })
 }
 
 // RequireAnyRole creates middleware that requires at least one of the supplied

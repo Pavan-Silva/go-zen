@@ -49,10 +49,11 @@ func Logger(c zen.Ctx) error {
 
 	var handlerErr error
 	defer func() {
-		// handleError runs after this middleware returns, so the wrapped
-		// writer still reports 200 unless we account for the returned error.
+		// Render the error while the wrapped writer is installed so it sees
+		// the real status and body; otherwise the engine renders after this
+		// middleware restores the original writer.
 		if handlerErr != nil && !rw.wrote {
-			rw.status = zen.NewHTTPError(handlerErr).Status
+			_ = c.Fail(handlerErr)
 		}
 
 		duration := time.Since(start)

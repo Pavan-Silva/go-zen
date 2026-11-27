@@ -54,23 +54,55 @@ func fetchJSON(client *http.Client, req *http.Request, out any) (err error) {
 	return jsonv2.UnmarshalDecode(dec, out, jsonv1.DefaultOptionsV1())
 }
 
+var (
+	errNilUser      = errors.New("auth: authentication produced a nil user")
+	errEmptySubject = errors.New("auth: authentication produced an empty subject")
+)
+
 // userFromClaims maps JWT claims to a User using the optional claims function.
-func userFromClaims(claimsFunc func(jwt.MapClaims) *User, claims jwt.MapClaims) *User {
+// A mapper that returns nil is an authentication failure, never an anonymous
+// success.
+func userFromClaims(claimsFunc func(jwt.MapClaims) *User, claims jwt.MapClaims) (*User, error) {
+	var user *User
 	if claimsFunc != nil {
-		return claimsFunc(claims)
+		user = claimsFunc(claims)
+	} else {
+		user = defaultUserMapper(claims)
 	}
-	return defaultUserMapper(claims)
+	if user == nil {
+		return nil, errNilUser
+	}
+	return user, nil
 }
 
-// stringRoles converts a heterogeneous claim array (e.g. JSON-decoded) into a
-// compact []string role list, skipping non-string and empty entries instead of
-// leaving empty holes that could match empty-role checks.
-func stringRoles(values []any) []string {
-	roles := make([]string, 0, len(values))
-	for _, v := range values {
-		if s, ok := v.(string); ok && s != "" {
-			roles = append(roles, s)
+// stringRoles converts a role claim into a compact []string role list,
+// skipping non-string and empty entries instead of leaving empty holes that
+// could match empty-role checks. It accepts JSON-decoded arrays ([]any),
+// programmatic []string values, and a single string.
+func stringRoles(claim any) []string {
+	switch values := claim.(type) {
+	case []any:
+		roles := make([]string, 0, len(values))
+		for _, v := range values {
+			if s, ok := v.(string); ok && s != "" {
+				roles = append(roles, s)
+			}
 		}
+		return roles
+	case []string:
+		roles := make([]string, 0, len(values))
+		for _, s := range values {
+			if s != "" {
+				roles = append(roles, s)
+			}
+		}
+		return roles
+	case string:
+		if values == "" {
+			return nil
+		}
+		return []string{values}
+	default:
+		return nil
 	}
-	return roles
 }

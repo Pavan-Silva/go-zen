@@ -1,6 +1,9 @@
 package zen
 
-import "encoding/xml"
+import (
+	"bytes"
+	"encoding/xml"
+)
 
 // XMLSerializer is the interface for XML encoding and decoding.
 // Implementations handle serializing Go values to XML for responses
@@ -19,23 +22,55 @@ func (xmlSerializer) Serialize(c *Ctx, v any) error {
 }
 
 func (xmlSerializer) Deserialize(c *Ctx, v any) error {
-	if c.Request.Body == nil {
+	if c.Request == nil || c.Request.Body == nil {
 		return nil
 	}
+
 	return xml.NewDecoder(c.Request.Body).Decode(v)
 }
 
 // XML encodes data as XML and writes it to the response with the given HTTP status code.
 func (c *Ctx) XML(status int, data any) error {
+	serializer := XMLSerializer(xmlSerializer{})
+	if c.engine != nil && c.engine.XMLSerializer != nil {
+		serializer = c.engine.XMLSerializer
+	}
+
+	buf := jsonBufferPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	defer jsonBufferPool.Put(buf)
+
+	tmp := &Ctx{Response: newBufferWriter(buf), Request: c.Request, engine: c.engine}
+	if err := serializer.Serialize(tmp, data); err != nil {
+		return err
+	}
+
+	// Custom serializers may set headers before writing the body.
+	for k, values := range tmp.Response.Header() {
+		c.Response.Header()[k] = values
+	}
+
 	return c.writeResponse(status, contentTypeXML, func() error {
-		return c.engine.XMLSerializer.Serialize(c, data)
+		_, err := c.Response.Write(buf.Bytes())
+		return err
 	})
 }
 
 // BindXML decodes the request body as XML into dest.
 func (c *Ctx) BindXML(dest any) error {
-	if err := c.engine.XMLSerializer.Deserialize(c, dest); err != nil {
-		return err
+	serializer := XMLSerializer(xmlSerializer{})
+	if c.engine != nil && c.engine.XMLSerializer != nil {
+		serializer = c.engine.XMLSerializer
 	}
-	return c.engine.validateIfEnabled(dest)
+
+	if c.Request != nil {
+		if err := serializer.Deserialize(c, dest); err != nil {
+			return classifyBindError(err)
+		}
+	}
+
+	if c.engine == nil {
+		return nil
+	}
+	return classifyBindError(c.engine.validateIfEnabled(dest))
 }

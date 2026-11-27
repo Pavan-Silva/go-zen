@@ -52,7 +52,7 @@ func main() {
 }
 ```
 
-Handlers return `error`. Return a response helper directly (`return c.JSON(...)`) or an `error` value; the engine turns non-nil errors into a JSON error response. Use `zen.BadRequest`, `zen.NotFound`, `zen.Unauthorized`, and `zen.Forbidden` for common cases.
+Handlers return `error`. Return a response helper directly (`return c.JSON(...)`) or an `error` value; the engine turns non-nil errors into a JSON error response. Use `zen.BadRequest`, `zen.NotFound`, `zen.Unauthorized`, and `zen.Forbidden` for common cases. Middleware that replaces `c.Response` should call `c.Fail(err)` before restoring it so the error response reaches the wrapper.
 
 ### Installing features
 
@@ -120,7 +120,7 @@ app.GET("/admin", authz.RequireRole("admin"), func(c zen.Ctx) error {
 app.Install(openapi.New()) // or openapi.New(openapi.Config{SwagInstance: "v1"}) for swag init --instanceName v1
 ```
 
-`auth.GetUser(c)` and `auth.GetClaim(c, key)` replace the old `Ctx` methods; the current user's roles are available as `auth.GetUser(c).Roles`. Use `rbac.HasRole`/`HasAnyRole`/`HasAllRoles` for role checks and `authz.HasPermission`/`HasAnyPermission`/`HasAllPermissions` for permission checks. Middleware is available as `authz.RequireRole`/`RequireAnyRole`/`RequireAllRoles` and `authz.RequirePermission`/`RequireAnyPermission`/`RequireAllPermissions`. Use `rbac.WithFile(...)` when you want an error instead of a panic. For custom docs paths or UI options, install `openapi.New(openapi.Config{...})` on the engine or any group.
+`auth.GetUser(c)` and `auth.GetClaim(c, key)` replace the old `Ctx` methods; the current user's roles are available as `auth.GetUser(c).Roles`. Use `rbac.HasRole`/`HasAnyRole`/`HasAllRoles` for role checks and `authz.HasPermission`/`HasAnyPermission`/`HasAllPermissions` for permission checks. Middleware is available as `authz.RequireRole`/`RequireAnyRole`/`RequireAllRoles` and `authz.RequirePermission`/`RequireAnyPermission`/`RequireAllPermissions`. Use `rbac.WithFile(...)` when you want an error instead of a panic. For OIDC, set `auth.OIDCAuth{SigningMethods: []string{"RS256"}, ClientID: "..."}`; token verification fails closed without an explicit algorithm allowlist. For custom docs paths or UI options, install `openapi.New(openapi.Config{...})` on the engine or any group.
 
 ### Binding payloads
 

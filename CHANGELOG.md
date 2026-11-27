@@ -8,7 +8,7 @@ All notable changes to this project are documented in this file.
 
 - **module**: moved to `github.com/Pavan-Silva/go-zen/v2` and requires Go 1.27; existing imports must add the `/v2` suffix
 - **router**: replaced the custom radix tree with `net/http.ServeMux` for routing, including method matching, native 404/405 responses with `Allow`, path cleaning, and subtree redirects; route patterns now use `{name}` wildcards
-- **handlers**: `HandlerFunc` is now `func(Ctx) error` — `Ctx` is a small by-value handle instead of a heap-allocated pointer, so matched requests allocate only what `ServeMux` itself needs. Middleware can replace `c.Response` or `c.Request` before `c.Next()` to affect downstream handlers. Response helpers (`JSON`, `String`, `XML`, `HTML`, `Error`, etc.) return their errors instead of logging them internally; return a helper directly (`return c.JSON(200, data)`) or an `error` value. `zen.HTTPError` carries a status and message, with `BadRequest`, `NotFound`, `Unauthorized`, and `Forbidden` constructors for common cases
+- **handlers**: `HandlerFunc` is now `func(Ctx) error` — `Ctx` is a small by-value handle instead of a heap-allocated pointer, so matched requests allocate only what `ServeMux` itself needs. Middleware can replace `c.Response` or `c.Request` before `c.Next()` to affect downstream handlers; wrapper middleware should call `c.Fail(err)` before restoring `c.Response` so error responses reach the wrapper. Response helpers (`JSON`, `String`, `XML`, `HTML`, `Error`, etc.) return their errors instead of logging them internally; return a helper directly (`return c.JSON(200, data)`) or an `error` value. `zen.HTTPError` carries a status and message, with `BadRequest`, `NotFound`, `Unauthorized`, and `Forbidden` constructors for common cases
 - **binding**: removed `Bind`, `BindPathValues`, `BindQueryParams`, `BindHeaders`, `BindBody`, and `BindForm`. Only `BindJSON` and `BindXML` remain for request-body payloads; use `Param`, `QueryParam`, `Header`, and the `net/http` request API for direct access. Multipart upload helpers (`FormFile`, `FormFiles`, `ReadFile`) remain available
 - **json**: core request/response paths use `encoding/json/v2` with strict defaults (trailing data and duplicate keys are rejected); third-party auth/RBAC payloads and Scalar UI options keep `DefaultOptionsV1` compatibility
 - **request body limits**: removed the `BodyLimit` middleware; configure limits per engine with `Config.MaxRequestBodyBytes` (0 leaves bodies unlimited)
@@ -36,9 +36,12 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
-- `Ctx.Set` values are now visible to outer middleware and to `ErrorHandler`; auth denials flow through the engine's structured JSON error path, and BasicAuth emits its `WWW-Authenticate` challenge on 401
-- RBAC role graphs are per-`Authorizer` instead of a package global; inheritance resolves across roles added by both `WithFile` and `WithRoles`, and middleware captures its `Authorizer` without a context lookup
-- `Logger` reports the status of returned handler errors, and `Flush` commits 200 in the logger and compression wrappers
+- `Ctx.Set` values are now visible to outer middleware and to `ErrorHandler`; the request-scoped store is attached once at dispatch, so replacing `c.Request` with a derived request does not lose values. Auth denials flow through the engine's structured JSON error path, and BasicAuth emits its `WWW-Authenticate` challenge on 401
+- RBAC role graphs are per-`Authorizer` instead of a package global; inheritance resolves across roles added by both `WithFile` and `WithRoles`, and middleware captures its `Authorizer` without a context lookup. `RequireRole("")` rejects empty role names
+- `Logger`, `SlogLogger`, and `Compress` render returned handler errors through their response wrappers via `Ctx.Fail`; `Flush` commits 200 in the logger and compression wrappers
+- errors returned after a response is committed no longer append a second body; bind and auto-validation failures return 400, body-limit failures through `BindJSON`/`BindXML` return 413, and explicit 5xx `HTTPError` messages are preserved
+- `XML` buffers serialization before committing headers, so encode errors return a clean structured 500 instead of a partial 200
+- authentication rejects nil mapped users and identities with an empty subject; JWT accepts HMAC signing methods only; OIDC requires an explicit `SigningMethods` allowlist and validates `aud`/`iss` from `ClientID`/`Issuer`. Role claims accept `[]any`, `[]string`, and single-string values
 - session expiry is re-checked under the write lock; OIDC rejects invalid parsed tokens; OAuth2 treats a token expiring in the current second as expired
 - the startup banner honors `NO_COLOR`; docs describe Swagger 2.0 (the format swag emits), not OpenAPI 3.0.3
 

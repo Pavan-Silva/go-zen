@@ -29,6 +29,28 @@ func NewHTTPError(err error) *HTTPError {
 	return &HTTPError{Status: http.StatusInternalServerError, Message: err.Error()}
 }
 
+// isBodyTooLarge reports whether err was caused by the configured request body limit.
+func isBodyTooLarge(err error) bool {
+	var tooLarge *http.MaxBytesError
+	return errors.As(err, &tooLarge)
+}
+
+// classifyBindError preserves status-bearing errors, maps body-limit failures
+// to 413, and treats all other decode/validation failures as bad requests.
+func classifyBindError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var httpErr *HTTPError
+	if errors.As(err, &httpErr) {
+		return httpErr
+	}
+	if isBodyTooLarge(err) {
+		return &HTTPError{Status: http.StatusRequestEntityTooLarge, Message: http.StatusText(http.StatusRequestEntityTooLarge)}
+	}
+	return BadRequest(err.Error())
+}
+
 // BadRequest returns a 400 HTTPError.
 func BadRequest(message string) *HTTPError {
 	return &HTTPError{Status: http.StatusBadRequest, Message: message}
