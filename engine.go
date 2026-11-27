@@ -46,7 +46,6 @@ type Engine struct {
 	disableBanner      bool
 	maxRequestBody     int64
 	validator          Validator
-	autoValidate       bool
 	JSONSerializer     JSONSerializer
 	XMLSerializer      XMLSerializer
 	MaxMultipartMemory int64
@@ -107,11 +106,14 @@ func New(addr string, config ...Config) *Engine {
 
 // ServeHTTP implements http.Handler.
 func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r != nil {
-		if _, ok := r.Context().Value(ctxStoreKey{}).(*contextStore); !ok {
-			store := &contextStore{values: make(map[string]any, 4)}
-			r = r.WithContext(context.WithValue(r.Context(), ctxStoreKey{}, store))
-		}
+	if r == nil {
+		e.handleError(w, nil, NewHTTPError(http.StatusBadRequest, "nil request"))
+		return
+	}
+
+	if _, ok := r.Context().Value(ctxStoreKey{}).(*contextStore); !ok {
+		store := &contextStore{values: make(map[string]any, 4)}
+		r = r.WithContext(context.WithValue(r.Context(), ctxStoreKey{}, store))
 	}
 
 	if e.maxRequestBody > 0 && r.ContentLength > e.maxRequestBody {
@@ -224,14 +226,8 @@ func (e *Engine) SetValidator(v Validator) {
 	e.validator = v
 }
 
-// EnableAutoValidation enables automatic Validate() calls after
-// BindJSON and BindXML for this engine. Call before serving requests.
-func (e *Engine) EnableAutoValidation() {
-	e.autoValidate = true
-}
-
 // Validate runs struct validation on dest using the engine's configured validator.
-// Returns nil if no validator is set (validation is opt-in).
+// Returns nil if no validator is set.
 func (e *Engine) Validate(dest any) error {
 	if e.validator == nil {
 		return nil

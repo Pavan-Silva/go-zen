@@ -72,5 +72,5 @@ func (c *Ctx) BindXML(dest any) error {
 	if c.engine == nil {
 		return nil
 	}
-	return classifyBindError(c.engine.validateIfEnabled(dest))
+	return classifyBindError(c.engine.Validate(dest))
 }

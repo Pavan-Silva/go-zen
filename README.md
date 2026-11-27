@@ -11,7 +11,7 @@ A lightweight HTTP framework for Go built on `net/http`, with a minimal API and 
 - **`net/http.ServeMux` routing** - method-aware patterns, wildcards, native 404/405 with `Allow`, path cleaning, and subtree redirects
 - **Payload binding** - `BindJSON` and `BindXML` decode request bodies with optional validation; read headers, path params, and query params through direct accessors
 - **Explicit errors** - handlers and response helpers return `error`; return `c.JSON(...)` directly or a `zen.NewHTTPError(status, message)` to send a structured response
-- **Pluggable validation** - `go-playground/validator` integration with optional auto-validation
+- **Pluggable validation** - `go-playground/validator` integration that runs automatically on bind; untagged fields are ignored
 - **OpenAPI generation** - separate `openapi` package: swag-generated Swagger 2.0 spec + Scalar UI, zero cost when unused
 - **Auth and RBAC** - separate `auth` (JWT, Basic, API Key, Session, OAuth2, OIDC) and `rbac` (roles, permissions, middleware) packages; the core has no auth dependencies
 - **7 built-in middleware** - Recover, Logger, Slog Logger, CORS, CSRF, Compress, Request ID
@@ -173,7 +173,7 @@ For custom docs paths or UI options, use the renamed `UIOptions` field and insta
 
 ### Binding payloads
 
-Only request-body payloads are bound. Query params, path params, and headers are read with direct accessors.
+Only request-body payloads are bound. Query params, path params, and headers are read with direct accessors. `BindJSON` and `BindXML` always run the configured validator after decoding; the default `go-playground/validator` ignores fields without `validate` tags. Use `SetValidator(nil)` to disable validation, or call `c.Validate(dest)` explicitly outside binding.
 
 ```go
 app.POST("/users/{id}", func(c zen.Ctx) error {

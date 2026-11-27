@@ -8,7 +8,8 @@ import (
 )
 
 // Validator validates request structs. Implement it to plug in a validation
-// library.
+// library. BindJSON and BindXML call it automatically; the default go-playground
+// validator ignores fields without validate tags.
 type Validator interface {
 	Validate(i any) error
 }
@@ -65,17 +66,9 @@ func newValidator() *validator.Validate {
 
 // --- Ctx validation ---
 
-// validateIfEnabled runs automated struct validation when the engine has
-// auto-validation enabled and a validator is configured.
-func (e *Engine) validateIfEnabled(dest any) error {
-	if !e.autoValidate {
-		return nil
-	}
-	return e.Validate(dest)
-}
-
-// Validate runs struct validation on dest using the engine's configured validator.
-// Returns nil if no validator is set (validation is opt-in).
+// Validate runs struct validation on dest using the engine's configured
+// validator. Returns nil if no validator is set. Binding already validates
+// using this validator.
 func (c *Ctx) Validate(dest any) error {
 	return c.engine.Validate(dest)
 }

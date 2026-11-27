@@ -1,6 +1,7 @@
 package zen
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -143,9 +144,8 @@ func TestSetValidator_Nil(t *testing.T) {
 	}
 }
 
-func TestEnableAutoValidation(t *testing.T) {
+func TestBindJSON_ValidationWithoutOptIn(t *testing.T) {
 	e := New(":0")
-	e.EnableAutoValidation()
 
 	e.POST("/test", func(c Ctx) error {
 		var v struct {
@@ -165,13 +165,12 @@ func TestEnableAutoValidation(t *testing.T) {
 	e.ServeHTTP(w, req)
 
 	if w.Code != 400 {
-		t.Fatalf("auto-validation enabled: expected 400, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("automatic validation: expected 400, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
-func TestEnableAutoValidation_JSONErrorStatus(t *testing.T) {
+func TestBindJSON_ValidationErrorStatus(t *testing.T) {
 	e := New(":0")
-	e.EnableAutoValidation()
 
 	e.POST("/test", func(c Ctx) error {
 		var v struct {
@@ -210,9 +209,8 @@ func TestBindJSON_MaxBytesErrorStatus(t *testing.T) {
 	}
 }
 
-func TestBindXML_AutoValidationErrorStatus(t *testing.T) {
+func TestBindXML_ValidationErrorStatus(t *testing.T) {
 	e := New(":0")
-	e.EnableAutoValidation()
 
 	e.POST("/test", func(c Ctx) error {
 		var v struct {
@@ -222,6 +220,67 @@ func TestBindXML_AutoValidationErrorStatus(t *testing.T) {
 	})
 
 	req := httptest.NewRequest("POST", "/test", strings.NewReader(`<v><name></name></v>`))
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBindJSON_NoValidationTagsPasses(t *testing.T) {
+	e := New(":0")
+
+	e.POST("/test", func(c Ctx) error {
+		var v struct {
+			Name string `json:"name"`
+		}
+		return c.BindJSON(&v)
+	})
+
+	req := httptest.NewRequest("POST", "/test", strings.NewReader(`{"name":"value"}`))
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBindJSON_UsesCustomValidator(t *testing.T) {
+	e := New(":0")
+	e.SetValidator(ValidatorFunc(func(any) error {
+		return errors.New("rejected by validator")
+	}))
+
+	e.POST("/test", func(c Ctx) error {
+		var v struct {
+			Name string `json:"name"`
+		}
+		return c.BindJSON(&v)
+	})
+
+	req := httptest.NewRequest("POST", "/test", strings.NewReader(`{"name":"value"}`))
+	w := httptest.NewRecorder()
+	e.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestBindJSON_NestedValidationTags(t *testing.T) {
+	e := New(":0")
+	e.POST("/test", func(c Ctx) error {
+		var v struct {
+			User struct {
+				Name string `json:"name" validate:"required"`
+			} `json:"user"`
+		}
+		return c.BindJSON(&v)
+	})
+
+	req := httptest.NewRequest("POST", "/test", strings.NewReader(`{"user":{"name":""}}`))
 	w := httptest.NewRecorder()
 	e.ServeHTTP(w, req)
 

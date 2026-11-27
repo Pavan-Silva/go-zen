@@ -107,5 +107,5 @@ func (c *Ctx) BindJSON(dest any) error {
 		return nil
 	}
 
-	return classifyBindError(c.engine.validateIfEnabled(dest))
+	return classifyBindError(c.engine.Validate(dest))
 }
