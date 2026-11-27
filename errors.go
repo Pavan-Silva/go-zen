@@ -5,8 +5,8 @@ import (
 	"net/http"
 )
 
-// HTTPError is the framework's single error type with an HTTP status.
-// Handlers may return it directly; Engine writes it as JSON.
+// HTTPError is the framework's status-bearing error type. Handlers may return
+// it directly; Engine writes it as JSON.
 type HTTPError struct {
 	Status  int    `json:"-"`
 	Message string `json:"message"`
@@ -16,18 +16,10 @@ type HTTPError struct {
 // Error returns the error message.
 func (e *HTTPError) Error() string { return e.Message }
 
-// NewHTTPError returns the status-bearing error in err, or a 500 HTTPError.
-// It returns nil when err is nil.
-func NewHTTPError(err error) *HTTPError {
-	if err == nil {
-		return nil
-	}
-
-	if he, ok := errors.AsType[*HTTPError](err); ok {
-		return he
-	}
-
-	return &HTTPError{Status: http.StatusInternalServerError, Message: err.Error()}
+// NewHTTPError returns a status-bearing error for status and message. Use a
+// struct literal when Data is also needed.
+func NewHTTPError(status int, message string) *HTTPError {
+	return &HTTPError{Status: status, Message: message}
 }
 
 // isBodyTooLarge reports whether err was caused by the configured request body limit.
@@ -48,11 +40,8 @@ func classifyBindError(err error) error {
 	}
 
 	if isBodyTooLarge(err) {
-		return &HTTPError{
-			Status:  http.StatusRequestEntityTooLarge,
-			Message: http.StatusText(http.StatusRequestEntityTooLarge),
-		}
+		return NewHTTPError(http.StatusRequestEntityTooLarge, http.StatusText(http.StatusRequestEntityTooLarge))
 	}
 
-	return &HTTPError{Status: http.StatusBadRequest, Message: err.Error()}
+	return NewHTTPError(http.StatusBadRequest, err.Error())
 }

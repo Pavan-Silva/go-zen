@@ -115,10 +115,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if e.maxRequestBody > 0 && r.ContentLength > e.maxRequestBody {
-		e.handleError(w, r, &HTTPError{
-			Status:  http.StatusRequestEntityTooLarge,
-			Message: http.StatusText(http.StatusRequestEntityTooLarge),
-		})
+		e.handleError(w, r, NewHTTPError(http.StatusRequestEntityTooLarge, http.StatusText(http.StatusRequestEntityTooLarge)))
 		return
 	}
 
@@ -151,12 +148,12 @@ func (e *Engine) renderError(c *Ctx, err error) {
 
 	var explicit *HTTPError
 	explicitError := errors.As(err, &explicit)
-	httpErr := NewHTTPError(err)
+	httpErr := explicit
+	if httpErr == nil {
+		httpErr = NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
 	if isBodyTooLarge(err) {
-		httpErr = &HTTPError{
-			Status:  http.StatusRequestEntityTooLarge,
-			Message: http.StatusText(http.StatusRequestEntityTooLarge),
-		}
+		httpErr = NewHTTPError(http.StatusRequestEntityTooLarge, http.StatusText(http.StatusRequestEntityTooLarge))
 		explicitError = false
 	}
 

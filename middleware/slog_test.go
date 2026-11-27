@@ -69,7 +69,7 @@ func TestSlogLogger_ErrorLevel(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(SlogLogger(logger))
 	app.GET("/boom", func(c zen.Ctx) error {
-		return &zen.HTTPError{Status: http.StatusBadRequest, Message: "bad input"}
+		return zen.NewHTTPError(http.StatusBadRequest, "bad input")
 	})
 
 	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/boom", nil))

@@ -6,26 +6,15 @@ import (
 	"testing"
 )
 
-func TestHTTPError(t *testing.T) {
-	err := &HTTPError{Status: http.StatusBadRequest, Message: "bad input"}
+func TestNewHTTPError(t *testing.T) {
+	err := NewHTTPError(http.StatusBadRequest, "bad input")
 	if err.Status != http.StatusBadRequest || err.Message != "bad input" || err.Error() != "bad input" {
 		t.Fatalf("error = %+v, want status %d and message %q", err, http.StatusBadRequest, "bad input")
 	}
-}
 
-func TestNewHTTPError(t *testing.T) {
-	if err := NewHTTPError(nil); err != nil {
-		t.Fatalf("NewHTTPError(nil) = %v, want nil", err)
-	}
-
-	got := NewHTTPError(errors.New("plain failure"))
-	if got.Status != http.StatusInternalServerError || got.Message != "plain failure" {
-		t.Fatalf("NewHTTPError = %+v, want a 500 with the original message", got)
-	}
-
-	sentinel := &HTTPError{Status: http.StatusRequestEntityTooLarge, Message: "limit"}
-	if got := NewHTTPError(sentinel); got != sentinel {
-		t.Fatalf("NewHTTPError = %v, want the original status-bearing error", got)
+	var as *HTTPError
+	if !errors.As(err, &as) || as != err {
+		t.Fatal("NewHTTPError did not return a status-bearing *HTTPError")
 	}
 }
 

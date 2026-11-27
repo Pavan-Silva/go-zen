@@ -10,7 +10,7 @@ A lightweight HTTP framework for Go built on `net/http`, with a minimal API and 
 
 - **`net/http.ServeMux` routing** - method-aware patterns, wildcards, native 404/405 with `Allow`, path cleaning, and subtree redirects
 - **Payload binding** - `BindJSON` and `BindXML` decode request bodies with optional validation; read headers, path params, and query params through direct accessors
-- **Explicit errors** - handlers and response helpers return `error`; return `c.JSON(...)` directly or a `zen.HTTPError` to send a structured response
+- **Explicit errors** - handlers and response helpers return `error`; return `c.JSON(...)` directly or a `zen.NewHTTPError(status, message)` to send a structured response
 - **Pluggable validation** - `go-playground/validator` integration with optional auto-validation
 - **OpenAPI generation** - separate `openapi` package: swag-generated Swagger 2.0 spec + Scalar UI, zero cost when unused
 - **Auth and RBAC** - separate `auth` (JWT, Basic, API Key, Session, OAuth2, OIDC) and `rbac` (roles, permissions, middleware) packages; the core has no auth dependencies
@@ -52,7 +52,7 @@ func main() {
 }
 ```
 
-Handlers return `error`. Return a response helper directly (`return c.JSON(...)`) or an `error` value; when no response was committed, the engine turns non-nil errors into a JSON error response. Build `&zen.HTTPError{Status: ..., Message: ..., Data: ...}` for status-bearing errors, or use `zen.NewHTTPError(err)` to unwrap one (plain errors become 500). Explicit 5xx messages are preserved; other 5xx responses use the canonical status text.
+Handlers return `error`. Return a response helper directly (`return c.JSON(...)`) or an `error` value; when no response was committed, the engine turns non-nil errors into a JSON error response. Use `zen.NewHTTPError(status, message)` for status-bearing errors, or `&zen.HTTPError{Status: ..., Message: ..., Data: ...}` when `Data` is needed. Plain returned errors become 500. Explicit 5xx messages are preserved; other 5xx responses use the canonical status text.
 
 ### Installing features
 
@@ -179,7 +179,7 @@ Only request-body payloads are bound. Query params, path params, and headers are
 app.POST("/users/{id}", func(c zen.Ctx) error {
     var payload User
     if err := c.BindJSON(&payload); err != nil {
-        return &zen.HTTPError{Status: http.StatusBadRequest, Message: err.Error()}
+        return zen.NewHTTPError(http.StatusBadRequest, err.Error())
     }
 
     id := c.Param("id")

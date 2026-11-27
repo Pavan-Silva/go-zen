@@ -15,10 +15,7 @@ func (a *Authorizer) authorize(check func(*auth.User) bool) zen.HandlerFunc {
 	return func(c zen.Ctx) error {
 		user := auth.GetUser(c)
 		if user == nil || !check(user) {
-			return &zen.HTTPError{
-				Status:  http.StatusForbidden,
-				Message: http.StatusText(http.StatusForbidden),
-			}
+			return zen.NewHTTPError(http.StatusForbidden, http.StatusText(http.StatusForbidden))
 		}
 		return c.Next()
 	}
