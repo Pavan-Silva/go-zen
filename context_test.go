@@ -52,7 +52,8 @@ func TestContext_GetNilStore(t *testing.T) {
 func TestContext_ConcurrentAccess(t *testing.T) {
 	// Give each goroutine its own Ctx copy but a shared state; contextStore is
 	// safe for concurrent access.
-	state := &ctxState{store: &contextStore{values: make(map[string]any, 4)}}
+	state := &ctxState{}
+	state.store.Store(&contextStore{})
 
 	var wg sync.WaitGroup
 	for i := range 20 {
@@ -151,6 +152,56 @@ func TestContext_Keys(t *testing.T) {
 	keys["a"] = 99
 	if v, _ := c.Get("a"); v != 1 {
 		t.Fatal("modifying Keys() map should not affect context")
+	}
+}
+
+func TestContext_OverflowStore(t *testing.T) {
+	c := &Ctx{}
+	for i := range 12 {
+		c.Set(strconv.Itoa(i), i)
+	}
+	// Overwriting both inline and overflow keys must keep the latest value.
+	c.Set("0", "first")
+	c.Set("11", "last")
+	c.Set("extra", true)
+
+	for i := range 12 {
+		want := any(i)
+		if i == 0 {
+			want = "first"
+		}
+		if i == 11 {
+			want = "last"
+		}
+		got, ok := c.Get(strconv.Itoa(i))
+		if !ok || got != want {
+			t.Fatalf("key %d = %v, want %v", i, got, want)
+		}
+	}
+	if got, ok := c.Get("extra"); !ok || got != true {
+		t.Fatalf("extra = %v, want true", got)
+	}
+
+	keys := c.Keys()
+	if len(keys) != 13 {
+		t.Fatalf("Keys() len = %d, want 13", len(keys))
+	}
+	keys["0"] = 99
+	if got, _ := c.Get("0"); got != "first" {
+		t.Fatal("modifying Keys() map changed the store")
+	}
+
+	cp := c.Copy()
+	c.Set("0", "changed")
+	if got, _ := cp.Get("0"); got != "first" {
+		t.Fatal("Copy() did not isolate the overflow store")
+	}
+	if got, ok := cp.Get("extra"); !ok || got != true {
+		t.Fatal("Copy() lost overflow values")
+	}
+	cp.Set("copy-only", 1)
+	if got, ok := cp.Get("copy-only"); !ok || got != 1 {
+		t.Fatal("Set on copy with overflow store failed")
 	}
 }
 

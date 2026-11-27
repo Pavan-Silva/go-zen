@@ -34,7 +34,7 @@ func (c *Ctx) XML(status int, data any) error {
 	}
 
 	scratch := responseScratchPool.Get().(*responseScratch)
-	defer responseScratchPool.Put(scratch)
+	defer releaseResponseScratch(scratch)
 
 	tmp := scratch.reset(c)
 	if err := serializer.Serialize(tmp, data); err != nil {

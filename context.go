@@ -4,13 +4,85 @@ import (
 	"maps"
 	"net/http"
 	"sync"
+	"sync/atomic"
 )
+
+// storeInlineEntries is the number of keys stored without allocating a map.
+// Handlers typically set one or two values (user, request ID), so an inline
+// array avoids the map allocation on the common path. Larger stores fall back
+// to a map to keep lookups O(1).
+const storeInlineEntries = 4
+
+type contextEntry struct {
+	key string
+	val any
+}
 
 // contextStore holds handler-scoped values. It is allocated only when a
 // handler or middleware first calls Set.
 type contextStore struct {
-	mu     sync.RWMutex
-	values map[string]any
+	mu       sync.RWMutex
+	n        int
+	entries  [storeInlineEntries]contextEntry
+	overflow map[string]any
+}
+
+// set stores a value. The caller must hold mu for writing.
+func (s *contextStore) set(key string, val any) {
+	if s.overflow != nil {
+		s.overflow[key] = val
+		return
+	}
+	for i := range s.n {
+		if s.entries[i].key == key {
+			s.entries[i].val = val
+			return
+		}
+	}
+	if s.n < len(s.entries) {
+		s.entries[s.n] = contextEntry{key: key, val: val}
+		s.n++
+		return
+	}
+
+	s.overflow = make(map[string]any, 2*len(s.entries))
+	for i := range s.n {
+		s.overflow[s.entries[i].key] = s.entries[i].val
+	}
+	// Drop references held by the inline array now that the map owns them.
+	s.entries = [storeInlineEntries]contextEntry{}
+	s.n = 0
+	s.overflow[key] = val
+}
+
+// get returns a stored value. The caller must hold mu for reading.
+func (s *contextStore) get(key string) (any, bool) {
+	if s.overflow != nil {
+		val, ok := s.overflow[key]
+		return val, ok
+	}
+	for i := range s.n {
+		if s.entries[i].key == key {
+			return s.entries[i].val, true
+		}
+	}
+	return nil, false
+}
+
+// clone copies the store, sharing the stored values but not the container.
+func (s *contextStore) clone() *contextStore {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	cp := &contextStore{}
+	if s.overflow != nil {
+		cp.overflow = make(map[string]any, len(s.overflow))
+		maps.Copy(cp.overflow, s.overflow)
+		return cp
+	}
+	cp.n = s.n
+	copy(cp.entries[:], s.entries[:s.n])
+	return cp
 }
 
 // ctxState is shared by every Ctx copy for one request. It tracks response
@@ -18,8 +90,7 @@ type contextStore struct {
 type ctxState struct {
 	committed     bool
 	errorRendered bool
-	storeOnce     sync.Once
-	store         *contextStore
+	store         atomic.Pointer[contextStore]
 }
 
 // Only the shared state is pooled. Ctx itself is a small value handle passed
@@ -29,13 +100,14 @@ type ctxState struct {
 var ctxStatePool = sync.Pool{New: func() any { return new(ctxState) }}
 
 func acquireCtxState() *ctxState {
-	state := ctxStatePool.Get().(*ctxState)
-	*state = ctxState{}
-	return state
+	return ctxStatePool.Get().(*ctxState)
 }
 
 func releaseCtxState(state *ctxState) {
 	if state != nil {
+		// Clear before pooling so the store and its values are not retained
+		// between requests.
+		*state = ctxState{}
 		ctxStatePool.Put(state)
 	}
 }
@@ -110,16 +182,17 @@ func (c *Ctx) valueStore(create bool) *contextStore {
 		}
 		c.state = &ctxState{}
 	}
-	if c.state.store != nil {
-		return c.state.store
+	if store := c.state.store.Load(); store != nil {
+		return store
 	}
 	if !create {
 		return nil
 	}
-	c.state.storeOnce.Do(func() {
-		c.state.store = &contextStore{values: make(map[string]any, 4)}
-	})
-	return c.state.store
+	store := &contextStore{}
+	if c.state.store.CompareAndSwap(nil, store) {
+		return store
+	}
+	return c.state.store.Load()
 }
 
 // Set stores a request-scoped value visible to every Ctx copy and to the
@@ -127,7 +200,7 @@ func (c *Ctx) valueStore(create bool) *contextStore {
 func (c *Ctx) Set(key string, val any) {
 	store := c.valueStore(true)
 	store.mu.Lock()
-	store.values[key] = val
+	store.set(key, val)
 	store.mu.Unlock()
 }
 
@@ -139,7 +212,7 @@ func (c *Ctx) Get(key string) (any, bool) {
 	}
 
 	store.mu.RLock()
-	val, ok := store.values[key]
+	val, ok := store.get(key)
 	store.mu.RUnlock()
 	return val, ok
 }
@@ -153,12 +226,22 @@ func (c *Ctx) Keys() map[string]any {
 
 	store.mu.RLock()
 	defer store.mu.RUnlock()
-	if len(store.values) == 0 {
+	if store.overflow != nil {
+		if len(store.overflow) == 0 {
+			return nil
+		}
+		cp := make(map[string]any, len(store.overflow))
+		maps.Copy(cp, store.overflow)
+		return cp
+	}
+	if store.n == 0 {
 		return nil
 	}
 
-	cp := make(map[string]any, len(store.values))
-	maps.Copy(cp, store.values)
+	cp := make(map[string]any, store.n)
+	for i := range store.n {
+		cp[store.entries[i].key] = store.entries[i].val
+	}
 	return cp
 }
 
@@ -171,12 +254,8 @@ func (c *Ctx) Copy() *Ctx {
 	}
 
 	cpState := &ctxState{committed: c.state.committed, errorRendered: c.state.errorRendered}
-	if store := c.state.store; store != nil {
-		store.mu.RLock()
-		values := make(map[string]any, len(store.values))
-		maps.Copy(values, store.values)
-		store.mu.RUnlock()
-		cpState.store = &contextStore{values: values}
+	if store := c.state.store.Load(); store != nil {
+		cpState.store.Store(store.clone())
 	}
 	cp.state = cpState
 	return &cp

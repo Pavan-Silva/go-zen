@@ -2,8 +2,37 @@ package zen
 
 import (
 	"net/http/httptest"
+	"net/url"
 	"testing"
 )
+
+// FuzzQueryParamMatchesURLQuery guards the hand-rolled query lookup against
+// net/url's parsing rules (encoded keys, '+', ';', duplicate keys, bad escapes).
+func FuzzQueryParamMatchesURLQuery(f *testing.F) {
+	for _, seed := range []struct {
+		query string
+		key   string
+	}{
+		{"a=1&a=2", "a"},
+		{"msg=hello+world", "msg"},
+		{"my%20key=value", "my key"},
+		{"a=bad;b=1&a=good", "a"},
+		{"a=%zz&a=good", "a"},
+		{"=value", ""},
+		{"a", "a"},
+	} {
+		f.Add(seed.query, seed.key)
+	}
+
+	f.Fuzz(func(t *testing.T, query, key string) {
+		u := &url.URL{RawQuery: query}
+		want := u.Query().Get(key)
+		got := rawQueryParam(query, key)
+		if got != want {
+			t.Fatalf("rawQueryParam(%q, %q) = %q, want %q", query, key, got, want)
+		}
+	})
+}
 
 func TestQueryParams(t *testing.T) {
 	r := httptest.NewRequest("GET", "/search?q=golang&page=2&tags=go&tags=zen", nil)

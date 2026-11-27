@@ -53,7 +53,7 @@ func (c *Ctx) SSEvent(event string, data any) error {
 		if _, err := w.Write(prefixEvent); err != nil {
 			return err
 		}
-		if strings.IndexAny(event, "\r\n") < 0 {
+		if !strings.ContainsAny(event, "\r\n") {
 			// Fast path: no CR/LF to strip, so write the string as-is.
 			if _, err := io.WriteString(w, event); err != nil {
 				return err

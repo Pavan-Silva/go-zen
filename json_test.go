@@ -8,6 +8,49 @@ import (
 	"testing"
 )
 
+// FuzzErrorJSONMatchesSerializer checks that the fast error path produces the
+// same response as the default JSON serializer for every message, including
+// invalid UTF-8 and control characters.
+func FuzzErrorJSONMatchesSerializer(f *testing.F) {
+	for _, seed := range []string{
+		"bad input",
+		`quote " backslash \`,
+		"line\nand\ttab",
+		"control\x01char",
+		"<html>&",
+		"unicode ✓\u2028",
+		"bad\xff",
+	} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, message string) {
+		want := httptest.NewRecorder()
+		wantCtx := Ctx{Response: want, state: &ctxState{}}
+		wantErr := wantCtx.JSON(http.StatusBadRequest, &HTTPError{Status: http.StatusBadRequest, Message: message})
+
+		got := httptest.NewRecorder()
+		gotCtx := Ctx{Response: got, state: &ctxState{}}
+		gotErr := gotCtx.writeErrorJSON(http.StatusBadRequest, message)
+
+		if (wantErr == nil) != (gotErr == nil) {
+			t.Fatalf("error mismatch for %q: want %v, got %v", message, wantErr, gotErr)
+		}
+		if wantErr != nil {
+			if got.Body.Len() != 0 {
+				t.Fatalf("body = %q, want empty on error", got.Body.String())
+			}
+			return
+		}
+		if got.Code != want.Code {
+			t.Fatalf("status = %d, want %d", got.Code, want.Code)
+		}
+		if got.Body.String() != want.Body.String() {
+			t.Fatalf("body = %q, want %q", got.Body.String(), want.Body.String())
+		}
+	})
+}
+
 type testJSONUser struct {
 	Name  string `json:"name" validate:"required"`
 	Email string `json:"email" validate:"required,email"`

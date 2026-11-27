@@ -1,6 +1,7 @@
 package bench
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -47,6 +48,11 @@ func (w *benchWriter) Header() http.Header { return w.header }
 func (w *benchWriter) Write(p []byte) (int, error) {
 	w.bytes += len(p)
 	return len(p), nil
+}
+
+func (w *benchWriter) WriteString(s string) (int, error) {
+	w.bytes += len(s)
+	return len(s), nil
 }
 
 func (w *benchWriter) WriteHeader(code int) { w.status = code }
@@ -223,6 +229,54 @@ func BenchmarkMiddleware(b *testing.B) {
 		e := echo.New()
 		e.Use(echoMiddleware, echoMiddleware, echoMiddleware)
 		e.GET("/ping", func(c *echo.Context) error { return c.String(http.StatusOK, "ok") })
+		runHTTP(b, e, httptest.NewRequest(http.MethodGet, target, nil), nil)
+	})
+}
+
+type storeKey struct{}
+
+func BenchmarkContextStore(b *testing.B) {
+	const target = "/store"
+
+	b.Run("std", func(b *testing.B) {
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /store", func(w http.ResponseWriter, r *http.Request) {
+			r = r.WithContext(context.WithValue(r.Context(), storeKey{}, "ada"))
+			sinkString, _ = r.Context().Value(storeKey{}).(string)
+			writeOK(w)
+		})
+		runHTTP(b, mux, httptest.NewRequest(http.MethodGet, target, nil), nil)
+	})
+
+	b.Run("zen", func(b *testing.B) {
+		app := zen.New(":0", zen.Config{DisableBanner: true})
+		app.GET("/store", func(c zen.Ctx) error {
+			c.Set("user", "ada")
+			v, _ := c.Get("user")
+			sinkString, _ = v.(string)
+			return c.String(http.StatusOK, "ok")
+		})
+		runHTTP(b, app, httptest.NewRequest(http.MethodGet, target, nil), nil)
+	})
+
+	b.Run("gin", func(b *testing.B) {
+		engine := gin.New()
+		engine.GET("/store", func(c *gin.Context) {
+			c.Set("user", "ada")
+			v, _ := c.Get("user")
+			sinkString, _ = v.(string)
+			c.String(http.StatusOK, "ok")
+		})
+		runHTTP(b, engine, httptest.NewRequest(http.MethodGet, target, nil), nil)
+	})
+
+	b.Run("echo", func(b *testing.B) {
+		e := echo.New()
+		e.GET("/store", func(c *echo.Context) error {
+			c.Set("user", "ada")
+			sinkString, _ = c.Get("user").(string)
+			return c.String(http.StatusOK, "ok")
+		})
 		runHTTP(b, e, httptest.NewRequest(http.MethodGet, target, nil), nil)
 	})
 }

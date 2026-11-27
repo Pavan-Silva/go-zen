@@ -30,7 +30,8 @@ func (c *Ctx) QueryParam(key string) string {
 // rawQueryParam returns the first value for key without building a url.Values
 // map. It matches URL.Query().Get: first match wins, '+' decodes to space,
 // percent escapes are decoded, segments containing ';' are skipped, and pairs
-// with invalid escapes are skipped.
+// with invalid escapes are skipped. Since it never allocates a map, it is not
+// subject to URL.Query's limit on the number of query parameters.
 func rawQueryParam(query, key string) string {
 	for query != "" {
 		var segment string

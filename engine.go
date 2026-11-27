@@ -111,13 +111,14 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if e.maxRequestBody > 0 && r.ContentLength > e.maxRequestBody {
-		e.handleError(w, r, NewHTTPError(http.StatusRequestEntityTooLarge, http.StatusText(http.StatusRequestEntityTooLarge)))
-		return
-	}
-
-	if e.maxRequestBody > 0 && r.Body != nil {
-		r.Body = http.MaxBytesReader(w, r.Body, e.maxRequestBody)
+	if e.maxRequestBody > 0 {
+		if r.ContentLength > e.maxRequestBody {
+			e.handleError(w, r, NewHTTPError(http.StatusRequestEntityTooLarge, http.StatusText(http.StatusRequestEntityTooLarge)))
+			return
+		}
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, e.maxRequestBody)
+		}
 	}
 
 	e.router.ServeHTTP(w, r)
