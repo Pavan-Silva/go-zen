@@ -3,6 +3,7 @@ package bench
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -323,6 +324,42 @@ func BenchmarkJSONResponse(b *testing.B) {
 	b.Run("echo", func(b *testing.B) {
 		e := echo.New()
 		e.GET("/json", func(c *echo.Context) error { return c.JSON(http.StatusOK, jsonPayload) })
+		runHTTP(b, e, httptest.NewRequest(http.MethodGet, target, nil), nil)
+	})
+}
+
+func BenchmarkXMLResponse(b *testing.B) {
+	const target = "/xml"
+
+	b.Run("std", func(b *testing.B) {
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /xml", func(w http.ResponseWriter, r *http.Request) {
+			buf, err := xml.Marshal(jsonPayload)
+			if err != nil {
+				panic(err)
+			}
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(http.StatusOK)
+			_, sinkError = w.Write(buf)
+		})
+		runHTTP(b, mux, httptest.NewRequest(http.MethodGet, target, nil), nil)
+	})
+
+	b.Run("zen", func(b *testing.B) {
+		app := zen.New(":0", zen.Config{DisableBanner: true})
+		app.GET("/xml", func(c zen.Ctx) error { return c.XML(http.StatusOK, jsonPayload) })
+		runHTTP(b, app, httptest.NewRequest(http.MethodGet, target, nil), nil)
+	})
+
+	b.Run("gin", func(b *testing.B) {
+		engine := gin.New()
+		engine.GET("/xml", func(c *gin.Context) { c.XML(http.StatusOK, jsonPayload) })
+		runHTTP(b, engine, httptest.NewRequest(http.MethodGet, target, nil), nil)
+	})
+
+	b.Run("echo", func(b *testing.B) {
+		e := echo.New()
+		e.GET("/xml", func(c *echo.Context) error { return c.XML(http.StatusOK, jsonPayload) })
 		runHTTP(b, e, httptest.NewRequest(http.MethodGet, target, nil), nil)
 	})
 }

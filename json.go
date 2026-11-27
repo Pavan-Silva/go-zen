@@ -22,7 +22,17 @@ var responseScratchPool = sync.Pool{New: func() any {
 	return &responseScratch{writer: bufferWriter{header: make(http.Header, 1)}}
 }}
 
-var jsonBufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+var responseBufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+// maxPooledBufferCap mirrors encoding/json's pool hygiene: a single unusually
+// large response should not keep its buffer alive indefinitely.
+const maxPooledBufferCap = 64 << 10
+
+func putResponseBuffer(buf *bytes.Buffer) {
+	if buf.Cap() <= maxPooledBufferCap {
+		responseBufferPool.Put(buf)
+	}
+}
 
 // bufferWriter lets a custom serializer write to an in-memory buffer so
 // encoding errors are detected before headers are sent.
@@ -60,9 +70,9 @@ type JSONSerializer interface {
 // writeErrorJSON writes a simple error through the pooled JSON buffer. It
 // skips the serializer interface for the common case where no Data is present.
 func (c *Ctx) writeErrorJSON(status int, message string) error {
-	buf := jsonBufferPool.Get().(*bytes.Buffer)
+	buf := responseBufferPool.Get().(*bytes.Buffer)
 	buf.Reset()
-	defer jsonBufferPool.Put(buf)
+	defer putResponseBuffer(buf)
 
 	buf.WriteString(`{"message":`)
 	encoded, err := jsontext.AppendQuote(buf.AvailableBuffer(), message)
@@ -75,12 +85,6 @@ func (c *Ctx) writeErrorJSON(status int, message string) error {
 	return c.writeBytes(status, contentTypeJSON, buf.Bytes())
 }
 
-// writeFullError renders errors that need the full JSON serializer (custom
-// serializer or error Data). The default path uses writeErrorJSON instead.
-func (c *Ctx) writeFullError(status int, message string, data any) error {
-	return c.JSON(status, &HTTPError{Status: status, Message: message, Data: data})
-}
-
 type jsonSerializer struct{}
 
 func (jsonSerializer) Serialize(c *Ctx, v any, indent string) error {
@@ -88,7 +92,7 @@ func (jsonSerializer) Serialize(c *Ctx, v any, indent string) error {
 		return json.MarshalWrite(c.Response, v)
 	}
 
-	return json.MarshalWrite(c.Response, v, jsontext.Multiline(true), jsontext.WithIndent(indent))
+	return json.MarshalWrite(c.Response, v, jsontext.WithIndent(indent))
 }
 
 func (jsonSerializer) Deserialize(c *Ctx, v any) error {
@@ -126,15 +130,15 @@ func (c *Ctx) jsonSerializer() (JSONSerializer, bool) {
 func (c *Ctx) writeJSON(status int, data any, indent string) error {
 	serializer, custom := c.jsonSerializer()
 	if !custom {
-		buf := jsonBufferPool.Get().(*bytes.Buffer)
+		buf := responseBufferPool.Get().(*bytes.Buffer)
 		buf.Reset()
-		defer jsonBufferPool.Put(buf)
+		defer putResponseBuffer(buf)
 
 		var err error
 		if indent == "" {
 			err = json.MarshalWrite(buf, data)
 		} else {
-			err = json.MarshalWrite(buf, data, jsontext.Multiline(true), jsontext.WithIndent(indent))
+			err = json.MarshalWrite(buf, data, jsontext.WithIndent(indent))
 		}
 		if err != nil {
 			return err

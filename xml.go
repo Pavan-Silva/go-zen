@@ -1,6 +1,9 @@
 package zen
 
-import "encoding/xml"
+import (
+	"bytes"
+	"encoding/xml"
+)
 
 // XMLSerializer is the interface for XML encoding and decoding.
 // Implementations handle serializing Go values to XML for responses
@@ -28,16 +31,29 @@ func (xmlSerializer) Deserialize(c *Ctx, v any) error {
 
 // XML encodes data as XML and writes it to the response with the given HTTP status code.
 func (c *Ctx) XML(status int, data any) error {
-	serializer := XMLSerializer(xmlSerializer{})
+	var custom XMLSerializer
 	if c.engine != nil && c.engine.XMLSerializer != nil {
-		serializer = c.engine.XMLSerializer
+		if _, ok := c.engine.XMLSerializer.(xmlSerializer); !ok {
+			custom = c.engine.XMLSerializer
+		}
+	}
+
+	if custom == nil {
+		buf := responseBufferPool.Get().(*bytes.Buffer)
+		buf.Reset()
+		defer putResponseBuffer(buf)
+
+		if err := xml.NewEncoder(buf).Encode(data); err != nil {
+			return err
+		}
+		return c.writeBytes(status, contentTypeXML, buf.Bytes())
 	}
 
 	scratch := responseScratchPool.Get().(*responseScratch)
 	defer releaseResponseScratch(scratch)
 
 	tmp := scratch.reset(c)
-	if err := serializer.Serialize(tmp, data); err != nil {
+	if err := custom.Serialize(tmp, data); err != nil {
 		return err
 	}
 

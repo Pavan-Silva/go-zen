@@ -50,10 +50,9 @@ func TestContext_GetNilStore(t *testing.T) {
 }
 
 func TestContext_ConcurrentAccess(t *testing.T) {
-	// Give each goroutine its own Ctx copy but a shared state; contextStore is
-	// safe for concurrent access.
+	// Give each goroutine its own Ctx copy but a shared state; the value store
+	// is safe for concurrent access.
 	state := &ctxState{}
-	state.store.Store(&contextStore{})
 
 	var wg sync.WaitGroup
 	for i := range 20 {

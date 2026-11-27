@@ -157,7 +157,7 @@ func (e *Engine) renderError(c *Ctx, err error) {
 	}
 
 	// Work on fields instead of copying HTTPError. The fast path never needs a
-	// heap object; the full JSON path is isolated in writeFullError.
+	// heap object; only errors with Data or a custom serializer use JSON.
 	status, message, data := httpErr.Status, httpErr.Message, httpErr.Data
 	invalidStatus := status < 400
 	if invalidStatus {
@@ -177,7 +177,7 @@ func (e *Engine) renderError(c *Ctx, err error) {
 	if !customJSON && data == nil {
 		renderErr = c.writeErrorJSON(status, message)
 	} else {
-		renderErr = c.writeFullError(status, message, data)
+		renderErr = c.JSON(status, &HTTPError{Status: status, Message: message, Data: data})
 	}
 	if renderErr != nil {
 		log.Error("HTTP error response failed: method=%s path=%s error=%v", method, path, renderErr)
