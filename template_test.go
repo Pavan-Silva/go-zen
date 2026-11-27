@@ -35,8 +35,8 @@ func TestRender(t *testing.T) {
 		t.Fatalf("LoadTemplates failed: %v", err)
 	}
 
-	r := New(":0")
-	r.GET("/page", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/page", func(c Ctx) error {
 		c.Render(200, tmpl, "page.html", map[string]any{
 			"Title": "Welcome",
 			"Body":  "Hello World",
@@ -46,7 +46,7 @@ func TestRender(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/page", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -72,8 +72,8 @@ func TestRender_TemplateNotFound(t *testing.T) {
 		t.Fatalf("LoadTemplates failed: %v", err)
 	}
 
-	r := New(":0")
-	r.GET("/missing", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/missing", func(c Ctx) error {
 		// Should not panic, just log the error
 		c.Render(200, tmpl, "nonexistent.html", nil)
 		return nil
@@ -81,7 +81,7 @@ func TestRender_TemplateNotFound(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/missing", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	// Status is already written when Render is called, so we get 200
 	// but the body should be empty since the template wasn't found

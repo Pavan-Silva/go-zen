@@ -16,10 +16,10 @@ import (
 // a clean 500 from the recovery middleware - the compress teardown must not
 // flush the partial buffer as 200 first.
 func TestCompress_PanicBeforeCommit_Clean500(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Recover)
-	r.Use(Compress())
-	r.GET("/boom", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(Recover)
+	app.Use(Compress())
+	app.GET("/boom", func(c zen.Ctx) error {
 		if _, err := io.WriteString(c.Response, "partial-data"); err != nil {
 			t.Fatal(err)
 		}
@@ -30,7 +30,7 @@ func TestCompress_PanicBeforeCommit_Clean500(t *testing.T) {
 	req := httptest.NewRequest("GET", "/boom", nil)
 	req.Header.Set("Accept-Encoding", "gzip")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != http.StatusInternalServerError {
 		t.Errorf("expected clean 500, got %d with body %q", w.Code, w.Body.String())
@@ -44,10 +44,10 @@ func TestCompress_PanicBeforeCommit_Clean500(t *testing.T) {
 // teardown must still close the stream cleanly instead of leaving it corrupt,
 // and must not swallow the panic from the recovery middleware.
 func TestCompress_PanicAfterCommit_StreamClosedAndPanicPropagates(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Recover)
-	r.Use(Compress())
-	r.GET("/boom", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(Recover)
+	app.Use(Compress())
+	app.GET("/boom", func(c zen.Ctx) error {
 		if _, err := io.WriteString(c.Response, strings.Repeat("A", 4096)); err != nil {
 			t.Fatal(err)
 		}
@@ -65,7 +65,7 @@ func TestCompress_PanicAfterCommit_StreamClosedAndPanicPropagates(t *testing.T) 
 				t.Errorf("panic was swallowed by the compress teardown: %v", rec)
 			}
 		}()
-		r.ServeHTTP(w, req)
+		app.ServeHTTP(w, req)
 	}()
 
 	if w.Code == http.StatusInternalServerError && strings.Contains(w.Body.String(), "partial") {
@@ -74,9 +74,9 @@ func TestCompress_PanicAfterCommit_StreamClosedAndPanicPropagates(t *testing.T) 
 }
 
 func TestCompress_MultiValueAcceptEncoding(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Compress())
-	r.GET("/data", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(Compress())
+	app.GET("/data", func(c zen.Ctx) error {
 		c.Blob(http.StatusOK, "text/plain", []byte(strings.Repeat("z", 4096)))
 		return nil
 	})
@@ -85,7 +85,7 @@ func TestCompress_MultiValueAcceptEncoding(t *testing.T) {
 	req.Header.Add("Accept-Encoding", "br")
 	req.Header.Add("Accept-Encoding", "gzip")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if got := w.Header().Get("Content-Encoding"); got != "gzip" {
 		t.Errorf("gzip offered on a second Accept-Encoding line should be honored, got Content-Encoding=%q", got)
@@ -93,9 +93,9 @@ func TestCompress_MultiValueAcceptEncoding(t *testing.T) {
 }
 
 func TestCompress_GzipQZeroNotCompressed(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Compress())
-	r.GET("/data", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(Compress())
+	app.GET("/data", func(c zen.Ctx) error {
 		c.Blob(http.StatusOK, "text/plain", []byte(strings.Repeat("z", 4096)))
 		return nil
 	})
@@ -104,7 +104,7 @@ func TestCompress_GzipQZeroNotCompressed(t *testing.T) {
 		req := httptest.NewRequest("GET", "/data", nil)
 		req.Header.Set("Accept-Encoding", ae)
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
+		app.ServeHTTP(w, req)
 
 		if got := w.Header().Get("Content-Encoding"); got == "gzip" {
 			t.Errorf("Accept-Encoding %q must not produce gzip responses", ae)
@@ -113,9 +113,9 @@ func TestCompress_GzipQZeroNotCompressed(t *testing.T) {
 }
 
 func TestCompress_WildcardAcceptEncoding(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Compress())
-	r.GET("/data", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(Compress())
+	app.GET("/data", func(c zen.Ctx) error {
 		c.Blob(http.StatusOK, "text/plain", []byte(strings.Repeat("z", 4096)))
 		return nil
 	})
@@ -123,7 +123,7 @@ func TestCompress_WildcardAcceptEncoding(t *testing.T) {
 	req := httptest.NewRequest("GET", "/data", nil)
 	req.Header.Set("Accept-Encoding", "*")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if got := w.Header().Get("Content-Encoding"); got != "gzip" {
 		t.Errorf("Accept-Encoding '*' should allow compression, got Content-Encoding=%q", got)
@@ -164,19 +164,19 @@ func TestCompress_AcceptsGzipUnit(t *testing.T) {
 // touched c.Response after Next() hit a pooled wrapper whose embedded writer
 // was nil and panicked with a nil pointer dereference.
 func TestLogger_RestoresResponseWriter(t *testing.T) {
-	r := zen.New(":0")
+	app := zen.New(":0")
 	headerSetOK := false
-	r.Use(func(c zen.Ctx) error {
+	app.Use(func(c zen.Ctx) error {
 		c.Next()
 		c.Response.Header().Set("X-After", "1")
 		headerSetOK = true
 		return nil
 	})
-	r.Use(Logger)
-	r.GET("/ok", func(c zen.Ctx) error { c.String(http.StatusOK, "hi"); return nil })
+	app.Use(Logger)
+	app.GET("/ok", func(c zen.Ctx) error { c.String(http.StatusOK, "hi"); return nil })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/ok", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/ok", nil))
 
 	if !headerSetOK {
 		t.Error("outer middleware post-Next processing skipped")
@@ -194,12 +194,12 @@ func TestLogger_LogsReturnedErrorStatus(t *testing.T) {
 	}
 	os.Stdout = wr
 
-	r := zen.New(":0")
-	r.Use(Logger)
-	r.GET("/boom", func(zen.Ctx) error { return errors.New("boom") })
+	app := zen.New(":0")
+	app.Use(Logger)
+	app.GET("/boom", func(zen.Ctx) error { return errors.New("boom") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
 
 	_ = wr.Close()
 	os.Stdout = old
@@ -224,13 +224,13 @@ func TestLogger_LogsPanickingRequests(t *testing.T) {
 	}
 	os.Stdout = wr
 
-	r := zen.New(":0")
-	r.Use(Recover)
-	r.Use(Logger)
-	r.GET("/boom", func(c zen.Ctx) error { panic("kaboom") })
+	app := zen.New(":0")
+	app.Use(Recover)
+	app.Use(Logger)
+	app.GET("/boom", func(c zen.Ctx) error { panic("kaboom") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
 
 	_ = wr.Close()
 	os.Stdout = old

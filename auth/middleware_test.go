@@ -22,19 +22,19 @@ func (a *testAuthenticator) Authenticate(_ *http.Request) (*User, error) {
 var errUnauth = errors.New("unauthorized")
 
 func TestMiddleware_Success(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Middleware(&testAuthenticator{
+	app := zen.New(":0")
+	app.Use(Middleware(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Roles: []string{"admin"}},
 	}))
 
 	var captured *User
-	r.GET("/protected", func(c zen.Ctx) error {
+	app.GET("/protected", func(c zen.Ctx) error {
 		captured = GetUser(c)
 		return c.String(200, "ok")
 	})
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
@@ -45,12 +45,12 @@ func TestMiddleware_Success(t *testing.T) {
 }
 
 func TestMiddleware_Failure(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Middleware(&testAuthenticator{err: errUnauth}))
-	r.GET("/protected", func(c zen.Ctx) error { return c.String(200, "ok") })
+	app := zen.New(":0")
+	app.Use(Middleware(&testAuthenticator{err: errUnauth}))
+	app.GET("/protected", func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
 
 	if w.Code != 401 {
 		t.Fatalf("status = %d, want 401", w.Code)
@@ -58,12 +58,12 @@ func TestMiddleware_Failure(t *testing.T) {
 }
 
 func TestMiddleware_FailureUsesJSONError(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Middleware(&testAuthenticator{err: errUnauth}))
-	r.GET("/protected", func(c zen.Ctx) error { return c.String(200, "ok") })
+	app := zen.New(":0")
+	app.Use(Middleware(&testAuthenticator{err: errUnauth}))
+	app.GET("/protected", func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
 
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401", w.Code)
@@ -77,14 +77,14 @@ func TestMiddleware_FailureUsesJSONError(t *testing.T) {
 }
 
 func TestMiddleware_BasicAuthChallenge(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Middleware(&BasicAuth{Realm: "admin", Validate: func(string, string) (*User, error) {
+	app := zen.New(":0")
+	app.Use(Middleware(&BasicAuth{Realm: "admin", Validate: func(string, string) (*User, error) {
 		return nil, errUnauth
 	}}))
-	r.GET("/protected", func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/protected", func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
 
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401", w.Code)
@@ -95,17 +95,17 @@ func TestMiddleware_BasicAuthChallenge(t *testing.T) {
 }
 
 func TestMiddleware_Skip(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Middleware(&testAuthenticator{err: errUnauth}, SkipPaths("/public")))
+	app := zen.New(":0")
+	app.Use(Middleware(&testAuthenticator{err: errUnauth}, SkipPaths("/public")))
 
 	var captured bool
-	r.GET("/public", func(c zen.Ctx) error {
+	app.GET("/public", func(c zen.Ctx) error {
 		captured = true
 		return c.String(200, "ok")
 	})
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/public", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/public", nil))
 
 	if !captured {
 		t.Fatal("handler should be called for skipped path")
@@ -134,22 +134,22 @@ func TestMiddleware_PanicsOnMultipleSkippers(t *testing.T) {
 }
 
 func TestGetUser_Nil(t *testing.T) {
-	r := zen.New(":0")
-	r.GET("/no-auth", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.GET("/no-auth", func(c zen.Ctx) error {
 		if u := GetUser(c); u != nil {
 			t.Fatal("GetUser should return nil when not authenticated")
 		}
 		return c.String(200, "ok")
 	})
-	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/no-auth", nil))
+	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/no-auth", nil))
 }
 
 func TestGetClaim(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Middleware(&testAuthenticator{
+	app := zen.New(":0")
+	app.Use(Middleware(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Claims: map[string]any{"tenant": "acme"}},
 	}))
-	r.GET("/claim", func(c zen.Ctx) error {
+	app.GET("/claim", func(c zen.Ctx) error {
 		value, ok := GetClaim(c, "tenant")
 		if !ok || value != "acme" {
 			t.Fatalf("GetClaim = %v, %v; want acme, true", value, ok)
@@ -161,67 +161,67 @@ func TestGetClaim(t *testing.T) {
 	})
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/claim", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/claim", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
 }
 
 func TestGetUserInErrorHandler(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Middleware(&testAuthenticator{user: &User{ID: "1"}}))
+	app := zen.New(":0")
+	app.Use(Middleware(&testAuthenticator{user: &User{ID: "1"}}))
 	var seen *User
-	r.ErrorHandler = func(c zen.Ctx, _ error) {
+	app.ErrorHandler = func(c zen.Ctx, _ error) {
 		seen = GetUser(c)
 		_ = c.String(http.StatusInternalServerError, "handled")
 	}
-	r.GET("/boom", func(_ zen.Ctx) error { return errUnauth })
+	app.GET("/boom", func(_ zen.Ctx) error { return errUnauth })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
 	if seen == nil || seen.ID != "1" {
 		t.Fatalf("ErrorHandler saw user %v, want ID 1", seen)
 	}
 }
 
 func TestGetClaim_NoUser(t *testing.T) {
-	r := zen.New(":0")
-	r.GET("/no-auth", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.GET("/no-auth", func(c zen.Ctx) error {
 		if _, ok := GetClaim(c, "tenant"); ok {
 			t.Fatal("GetClaim should be empty without an authenticated user")
 		}
 		return c.String(200, "ok")
 	})
-	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/no-auth", nil))
+	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/no-auth", nil))
 }
 
 func TestRequireClaim_AllowsMatchingClaim(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Middleware(&testAuthenticator{
+	app := zen.New(":0")
+	app.Use(Middleware(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Claims: map[string]any{"tenant": "acme"}},
 	}))
-	r.GET("/documents", RequireClaim("tenant", "acme"), func(c zen.Ctx) error {
+	app.GET("/documents", RequireClaim("tenant", "acme"), func(c zen.Ctx) error {
 		return c.String(200, "ok")
 	})
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/documents", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/documents", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
 }
 
 func TestRequireClaim_DeniesMismatchedClaim(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Middleware(&testAuthenticator{
+	app := zen.New(":0")
+	app.Use(Middleware(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Claims: map[string]any{"tenant": "other"}},
 	}))
-	r.GET("/documents", RequireClaim("tenant", "acme"), func(c zen.Ctx) error {
+	app.GET("/documents", RequireClaim("tenant", "acme"), func(c zen.Ctx) error {
 		return c.String(200, "ok")
 	})
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/documents", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/documents", nil))
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", w.Code)
 	}

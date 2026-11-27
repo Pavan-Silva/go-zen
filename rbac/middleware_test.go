@@ -48,68 +48,68 @@ func seedRoles(t *testing.T) {
 }
 
 func engineWithUser(user *auth.User) *zen.Engine {
-	r := zen.New(":0")
-	r.Use(auth.Middleware(&testAuthenticator{user: user}))
-	return r
+	app := zen.New(":0")
+	app.Use(auth.Middleware(&testAuthenticator{user: user}))
+	return app
 }
 
 func TestRequireRole(t *testing.T) {
-	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"admin"}})
-	r.Use(RequireRole("admin", nil))
+	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"admin"}})
+	app.Use(RequireRole("admin", nil))
 
 	var captured bool
-	r.GET("/admin", func(c zen.Ctx) error {
+	app.GET("/admin", func(c zen.Ctx) error {
 		captured = true
 		return c.String(200, "ok")
 	})
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/admin", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/admin", nil))
 	if w.Code != http.StatusOK || !captured {
 		t.Fatalf("status = %d, captured = %v, want 200 true", w.Code, captured)
 	}
 }
 
 func TestRequireRole_Failure(t *testing.T) {
-	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"user"}})
-	r.Use(RequireRole("admin", nil))
-	r.GET("/admin", func(c zen.Ctx) error { return c.String(200, "ok") })
+	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"user"}})
+	app.Use(RequireRole("admin", nil))
+	app.GET("/admin", func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/admin", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/admin", nil))
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", w.Code)
 	}
 }
 
 func TestRequireAnyRole(t *testing.T) {
-	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"editor"}})
-	r.GET("/docs", RequireAnyRole("admin", "editor"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"editor"}})
+	app.GET("/docs", RequireAnyRole("admin", "editor"), func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
 }
 
 func TestRequireAllRoles(t *testing.T) {
-	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"admin", "editor"}})
-	r.GET("/docs", RequireAllRoles("admin", "editor"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"admin", "editor"}})
+	app.GET("/docs", RequireAllRoles("admin", "editor"), func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
 }
 
 func TestRequireAllRoles_Denied(t *testing.T) {
-	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"admin"}})
-	r.GET("/docs", RequireAllRoles("admin", "editor"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"admin"}})
+	app.GET("/docs", RequireAllRoles("admin", "editor"), func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", w.Code)
 	}
@@ -117,11 +117,11 @@ func TestRequireAllRoles_Denied(t *testing.T) {
 
 func TestRequireAnyPermission(t *testing.T) {
 	seedRoles(t)
-	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"viewer"}})
-	r.GET("/docs", RequireAnyPermission("admin:system", "docs:read"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"viewer"}})
+	app.GET("/docs", RequireAnyPermission("admin:system", "docs:read"), func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
@@ -129,11 +129,11 @@ func TestRequireAnyPermission(t *testing.T) {
 
 func TestRequireAllPermissions(t *testing.T) {
 	seedRoles(t)
-	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"editor"}})
-	r.GET("/docs", RequireAllPermissions("docs:read", "docs:write"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"editor"}})
+	app.GET("/docs", RequireAllPermissions("docs:read", "docs:write"), func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
@@ -141,11 +141,11 @@ func TestRequireAllPermissions(t *testing.T) {
 
 func TestRequireAllPermissions_Denied(t *testing.T) {
 	seedRoles(t)
-	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"viewer"}})
-	r.GET("/docs", RequireAllPermissions("docs:read", "docs:write"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"viewer"}})
+	app.GET("/docs", RequireAllPermissions("docs:read", "docs:write"), func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", w.Code)
 	}
@@ -153,11 +153,11 @@ func TestRequireAllPermissions_Denied(t *testing.T) {
 
 func TestRequirePermission_Allowed(t *testing.T) {
 	seedRoles(t)
-	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"editor"}})
-	r.GET("/docs", RequirePermission("docs:write"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"editor"}})
+	app.GET("/docs", RequirePermission("docs:write"), func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
 	}
@@ -165,22 +165,22 @@ func TestRequirePermission_Allowed(t *testing.T) {
 
 func TestRequirePermission_Denied(t *testing.T) {
 	seedRoles(t)
-	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"viewer"}})
-	r.GET("/admin", RequirePermission("admin:system"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"viewer"}})
+	app.GET("/admin", RequirePermission("admin:system"), func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/admin", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/admin", nil))
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403; body: %s", w.Code, w.Body.String())
 	}
 }
 
 func TestRequireRole_DenialUsesJSONError(t *testing.T) {
-	r := engineWithUser(&auth.User{ID: "1", Roles: []string{"viewer"}})
-	r.GET("/admin", RequireRole("admin"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"viewer"}})
+	app.GET("/admin", RequireRole("admin"), func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/admin", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/admin", nil))
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", w.Code)
 	}
@@ -193,11 +193,11 @@ func TestRequireRole_DenialUsesJSONError(t *testing.T) {
 }
 
 func TestRequirePermission_NoUser(t *testing.T) {
-	r := zen.New(":0")
-	r.GET("/noauth", RequirePermission("read:anything"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app := zen.New(":0")
+	app.GET("/noauth", RequirePermission("read:anything"), func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/noauth", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/noauth", nil))
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403; body: %s", w.Code, w.Body.String())
 	}

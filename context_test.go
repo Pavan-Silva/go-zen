@@ -82,14 +82,14 @@ func TestContext_ConcurrentAccess(t *testing.T) {
 }
 
 func TestContext_ValuesVisibleUpstreamAndInErrorHandler(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var upstream any
 	var inErrorHandler any
-	r.ErrorHandler = func(c Ctx, _ error) {
+	app.ErrorHandler = func(c Ctx, _ error) {
 		inErrorHandler, _ = c.Get("inner")
 		_ = c.String(http.StatusInternalServerError, "handled")
 	}
-	r.GET("/x",
+	app.GET("/x",
 		func(c Ctx) error {
 			err := c.Next()
 			upstream, _ = c.Get("inner")
@@ -102,7 +102,7 @@ func TestContext_ValuesVisibleUpstreamAndInErrorHandler(t *testing.T) {
 	)
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/x", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/x", nil))
 	if upstream != "value" {
 		t.Errorf("upstream saw %v, want value", upstream)
 	}

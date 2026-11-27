@@ -23,15 +23,15 @@ import (
 )
 
 func TestRouter_New(t *testing.T) {
-	r := New(":8080")
-	if r == nil {
+	app := New(":8080")
+	if app == nil {
 		t.Fatal("New returned nil")
 	}
-	if r.server == nil {
+	if app.server == nil {
 		t.Fatal("Server not initialized")
 	}
-	if r.server.Addr != ":8080" {
-		t.Fatalf("Addr = %q, want %q", r.server.Addr, ":8080")
+	if app.server.Addr != ":8080" {
+		t.Fatalf("Addr = %q, want %q", app.server.Addr, ":8080")
 	}
 }
 
@@ -39,20 +39,20 @@ func TestRouter_New_WithConfig(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.ReadTimeout = 15 * 1000000000
 	cfg.ShutdownTimeout = 10 * 1000000000
-	r := New(":9090", cfg)
+	app := New(":9090", cfg)
 
-	if r.server.ReadTimeout != 15*1000000000 {
-		t.Fatalf("ReadTimeout = %v, want %v", r.server.ReadTimeout, 15*1000000000)
+	if app.server.ReadTimeout != 15*1000000000 {
+		t.Fatalf("ReadTimeout = %v, want %v", app.server.ReadTimeout, 15*1000000000)
 	}
-	if r.shutdownTimeout != 10*1000000000 {
-		t.Fatalf("shutdownTimeout = %v, want %v", r.shutdownTimeout, 10*1000000000)
+	if app.shutdownTimeout != 10*1000000000 {
+		t.Fatalf("shutdownTimeout = %v, want %v", app.shutdownTimeout, 10*1000000000)
 	}
 }
 
 func TestRouter_RunServer_HandlesListenError(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 
-	r.runServer(func() error {
+	app.runServer(func() error {
 		return errors.New("listen failed")
 	}, false)
 }
@@ -78,9 +78,9 @@ func TestRouter_DefaultConfig(t *testing.T) {
 }
 
 func TestRouter_ServeHTTP_NoMiddleware(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var called bool
-	r.GET("/test", func(c Ctx) error {
+	app.GET("/test", func(c Ctx) error {
 		called = true
 		c.String(200, "ok")
 		return nil
@@ -88,7 +88,7 @@ func TestRouter_ServeHTTP_NoMiddleware(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/test", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if !called {
 		t.Fatal("handler not called")
@@ -102,14 +102,14 @@ func TestRouter_ServeHTTP_NoMiddleware(t *testing.T) {
 }
 
 func TestRouter_ServeHTTP_WithMiddleware(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var mwCalled, handlerCalled bool
-	r.Use(func(c Ctx) error {
+	app.Use(func(c Ctx) error {
 		mwCalled = true
 		c.Next()
 		return nil
 	})
-	r.GET("/test", func(c Ctx) error {
+	app.GET("/test", func(c Ctx) error {
 		handlerCalled = true
 		c.String(200, "ok")
 		return nil
@@ -117,7 +117,7 @@ func TestRouter_ServeHTTP_WithMiddleware(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/test", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if !mwCalled {
 		t.Fatal("middleware not called")
@@ -128,13 +128,13 @@ func TestRouter_ServeHTTP_WithMiddleware(t *testing.T) {
 }
 
 func TestRouter_Middleware_ShortCircuit(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var handlerCalled bool
-	r.Use(func(c Ctx) error {
+	app.Use(func(c Ctx) error {
 		c.Error(401, "unauthorized")
 		return nil
 	})
-	r.GET("/test", func(c Ctx) error {
+	app.GET("/test", func(c Ctx) error {
 		handlerCalled = true
 		c.String(200, "ok")
 		return nil
@@ -142,7 +142,7 @@ func TestRouter_Middleware_ShortCircuit(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/test", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 401 {
 		t.Fatalf("status = %d, want 401", w.Code)
@@ -153,21 +153,21 @@ func TestRouter_Middleware_ShortCircuit(t *testing.T) {
 }
 
 func TestRouter_Middleware_Order(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var order []string
-	r.Use(func(c Ctx) error {
+	app.Use(func(c Ctx) error {
 		order = append(order, "1-before")
 		c.Next()
 		order = append(order, "1-after")
 		return nil
 	})
-	r.Use(func(c Ctx) error {
+	app.Use(func(c Ctx) error {
 		order = append(order, "2-before")
 		c.Next()
 		order = append(order, "2-after")
 		return nil
 	})
-	r.GET("/test", func(c Ctx) error {
+	app.GET("/test", func(c Ctx) error {
 		order = append(order, "handler")
 		c.String(200, "ok")
 		return nil
@@ -175,7 +175,7 @@ func TestRouter_Middleware_Order(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/test", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	want := []string{"1-before", "2-before", "handler", "2-after", "1-after"}
 	if len(order) != len(want) {
@@ -193,12 +193,12 @@ func TestRouter_File(t *testing.T) {
 	path := filepath.Join(tmp, "test.txt")
 	_ = os.WriteFile(path, []byte("file content"), 0644)
 
-	r := New(":0")
-	r.File("/file", path)
+	app := New(":0")
+	app.File("/file", path)
 
 	req := httptest.NewRequest("GET", "/file", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -212,12 +212,12 @@ func TestRouter_Static(t *testing.T) {
 	tmp := t.TempDir()
 	_ = os.WriteFile(filepath.Join(tmp, "hello.txt"), []byte("hello"), 0644)
 
-	r := New(":0")
-	r.Static("/static", tmp)
+	app := New(":0")
+	app.Static("/static", tmp)
 
 	req := httptest.NewRequest("GET", "/static", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 && w.Code != 301 {
 		t.Fatalf("status = %d, want 200 or 301", w.Code)
@@ -226,19 +226,19 @@ func TestRouter_Static(t *testing.T) {
 
 // ServeMux owns unmatched-route responses; root middleware does not run for 404s.
 func TestRouter_NotFoundNative(t *testing.T) {
-	r := New(":0")
-	r.Use(func(c Ctx) error {
+	app := New(":0")
+	app.Use(func(c Ctx) error {
 		c.Response.Header().Set("X-Middleware", "ran")
 		c.Next()
 		return nil
 	})
-	r.GET("/exists", func(c Ctx) error {
+	app.GET("/exists", func(c Ctx) error {
 		return c.String(200, "ok")
 	})
 
 	req := httptest.NewRequest("GET", "/notfound", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 404 {
 		t.Fatalf("status = %d, want 404", w.Code)
@@ -253,19 +253,19 @@ func TestRouter_NotFoundNative(t *testing.T) {
 
 // ServeMux owns method mismatches, including Allow; root middleware is skipped.
 func TestRouter_MethodNotAllowedNative(t *testing.T) {
-	r := New(":0")
-	r.Use(func(c Ctx) error {
+	app := New(":0")
+	app.Use(func(c Ctx) error {
 		c.Response.Header().Set("X-Middleware", "ran")
 		c.Next()
 		return nil
 	})
-	r.GET("/only-get", func(c Ctx) error {
+	app.GET("/only-get", func(c Ctx) error {
 		return c.String(200, "ok")
 	})
 
 	req := httptest.NewRequest("POST", "/only-get", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 405 {
 		t.Fatalf("status = %d, want 405", w.Code)
@@ -279,14 +279,14 @@ func TestRouter_MethodNotAllowedNative(t *testing.T) {
 }
 
 func TestRouter_RootMethodNotAllowed(t *testing.T) {
-	r := New(":0")
-	r.GET("/", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/", func(c Ctx) error {
 		return c.String(http.StatusOK, "ok")
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d, want 405", w.Code)
@@ -297,14 +297,14 @@ func TestRouter_RootMethodNotAllowed(t *testing.T) {
 }
 
 func TestRouter_SubtreeMethodNotAllowedWithoutSlash(t *testing.T) {
-	r := New(":0")
-	r.GET("/tree/", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/tree/", func(c Ctx) error {
 		return c.String(http.StatusOK, "ok")
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/tree", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d, want 405", w.Code)
@@ -317,14 +317,14 @@ func TestRouter_SubtreeMethodNotAllowedWithoutSlash(t *testing.T) {
 // ServeMux only redirects leaf paths in one direction; /slash/ does not match
 // /slash and is reported as not found.
 func TestRouter_LeafTrailingSlashIsNotRedirected(t *testing.T) {
-	r := New(":0")
-	r.GET("/slash", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/slash", func(c Ctx) error {
 		return c.String(200, "ok")
 	})
 
 	req := httptest.NewRequest("GET", "/slash/", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 404 {
 		t.Fatalf("status = %d, want 404", w.Code)
@@ -332,14 +332,14 @@ func TestRouter_LeafTrailingSlashIsNotRedirected(t *testing.T) {
 }
 
 func TestRouter_UseAfterRoutes(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	ran := false
-	r.GET("/after", func(c Ctx) error { c.String(200, "ok"); return nil })
-	r.Use(func(c Ctx) error { ran = true; c.Next(); return nil })
+	app.GET("/after", func(c Ctx) error { c.String(200, "ok"); return nil })
+	app.Use(func(c Ctx) error { ran = true; c.Next(); return nil })
 
 	req := httptest.NewRequest("GET", "/after", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -351,10 +351,10 @@ func TestRouter_UseAfterRoutes(t *testing.T) {
 
 // Test per-route middleware
 func TestRouter_HandleWith_PerRouteMiddleware(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var middlewareCalled bool
 
-	r.GET("/protected", func(c Ctx) error {
+	app.GET("/protected", func(c Ctx) error {
 		middlewareCalled = true
 		c.Next()
 		return nil
@@ -365,7 +365,7 @@ func TestRouter_HandleWith_PerRouteMiddleware(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/protected", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if !middlewareCalled {
 		t.Fatal("per-route middleware not called")
@@ -376,16 +376,16 @@ func TestRouter_HandleWith_PerRouteMiddleware(t *testing.T) {
 }
 
 func TestRouter_HandleWith_MiddlewareOrder(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var order []string
 
-	r.Use(func(c Ctx) error {
+	app.Use(func(c Ctx) error {
 		order = append(order, "global")
 		c.Next()
 		return nil
 	})
 
-	r.GET("/test", func(c Ctx) error {
+	app.GET("/test", func(c Ctx) error {
 		order = append(order, "per-route")
 		c.Next()
 		return nil
@@ -397,7 +397,7 @@ func TestRouter_HandleWith_MiddlewareOrder(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/test", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	want := []string{"global", "per-route", "handler"}
 	if len(order) != len(want) {
@@ -416,12 +416,12 @@ func TestRouter_StaticFS(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := New(":0")
-	r.StaticFS("/static", os.DirFS(tmpDir))
+	app := New(":0")
+	app.StaticFS("/static", os.DirFS(tmpDir))
 
 	req := httptest.NewRequest("GET", "/static/hello.txt", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	// StaticFS with DirFS and subpath — accept 200 or 301 (directory redirect)
 	if w.Code != 200 && w.Code != 301 {
@@ -441,15 +441,15 @@ func TestRouter_StaticFS_RootPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := New(":0")
-	r.StaticFS("/", os.DirFS(tmpDir))
+	app := New(":0")
+	app.StaticFS("/", os.DirFS(tmpDir))
 
 	for _, tc := range []struct{ path, body string }{
 		{"/hello.txt", "hello"},
 		{"/", "<h1>home</h1>"},
 	} {
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
+		app.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
 		if w.Code != 200 || !strings.Contains(w.Body.String(), tc.body) {
 			t.Errorf("GET %s = %d %q, want 200 containing %q", tc.path, w.Code, w.Body.String(), tc.body)
 		}
@@ -457,14 +457,14 @@ func TestRouter_StaticFS_RootPrefix(t *testing.T) {
 }
 
 func TestRouter_PathParamUnescaping(t *testing.T) {
-	r := New(":0")
-	r.GET("/files/{name}", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/files/{name}", func(c Ctx) error {
 		return c.String(http.StatusOK, c.Param("name"))
 	})
 
 	req := httptest.NewRequest("GET", "/files/a%2Fb", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
@@ -475,8 +475,8 @@ func TestRouter_PathParamUnescaping(t *testing.T) {
 }
 
 func TestRouter_MultiplePathParams(t *testing.T) {
-	r := New(":0")
-	r.GET("/users/{userID}/posts/{postID}", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/users/{userID}/posts/{postID}", func(c Ctx) error {
 		userID := c.Param("userID")
 		postID := c.Param("postID")
 		c.String(http.StatusOK, userID+":"+postID)
@@ -485,7 +485,7 @@ func TestRouter_MultiplePathParams(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/users/u1/posts/p2", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -496,15 +496,15 @@ func TestRouter_MultiplePathParams(t *testing.T) {
 }
 
 func TestRouter_WildcardRoute(t *testing.T) {
-	r := New(":0")
-	r.GET("/static/{path...}", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/static/{path...}", func(c Ctx) error {
 		c.String(http.StatusOK, "wildcard:"+c.Param("path"))
 		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/static/js/app.js", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
@@ -516,8 +516,8 @@ func TestRouter_WildcardRoute(t *testing.T) {
 }
 
 func TestRouter_HEADMethod(t *testing.T) {
-	r := New(":0")
-	r.GET("/items", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/items", func(c Ctx) error {
 		c.Response.Header().Set("Content-Length", "5")
 		c.String(http.StatusOK, "hello")
 		return nil
@@ -525,7 +525,7 @@ func TestRouter_HEADMethod(t *testing.T) {
 
 	req := httptest.NewRequest("HEAD", "/items", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)

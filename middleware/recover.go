@@ -1,5 +1,5 @@
 // Package middleware provides built-in HTTP middleware for zen: recovery,
-// logging, CORS, CSRF, compression, pprof, and request IDs.
+// logging, CORS, CSRF, compression, and request IDs.
 package middleware
 
 import (
@@ -16,9 +16,9 @@ import (
 //
 // Example:
 //
-//	r := zen.New(":8080")
-//	r.Use(middleware.Recover) // Must be first
-//	r.Use(middleware.Logger)
+//	app := zen.New(":8080")
+//	app.Use(middleware.Recover) // Must be first
+//	app.Use(middleware.Logger)
 func Recover(c zen.Ctx) (err error) {
 	defer func() {
 		if r := recover(); r != nil {

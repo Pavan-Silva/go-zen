@@ -8,12 +8,12 @@ import (
 )
 
 func TestPathCleanRedirectPreservesQuery(t *testing.T) {
-	r := New(":0")
-	r.GET("/users/{id}", func(c Ctx) error { return c.String(200, "ok") })
+	app := New(":0")
+	app.GET("/users/{id}", func(c Ctx) error { return c.String(200, "ok") })
 
 	req := httptest.NewRequest("GET", "/users//42?page=2&q=hello", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != http.StatusTemporaryRedirect {
 		t.Fatalf("status = %d, want 307", w.Code)
@@ -25,12 +25,12 @@ func TestPathCleanRedirectPreservesQuery(t *testing.T) {
 
 func TestHandleErrorDoesNotMutateSentinel(t *testing.T) {
 	sentinel := &HTTPError{Status: http.StatusInternalServerError, Message: "original"}
-	r := New(":0")
-	r.GET("/boom", func(c Ctx) error { return sentinel })
+	app := New(":0")
+	app.GET("/boom", func(c Ctx) error { return sentinel })
 
 	req := httptest.NewRequest("GET", "/boom", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if sentinel.Status != http.StatusInternalServerError || sentinel.Message != "original" {
 		t.Fatalf("sentinel mutated: status=%d message=%q", sentinel.Status, sentinel.Message)
@@ -38,9 +38,9 @@ func TestHandleErrorDoesNotMutateSentinel(t *testing.T) {
 }
 
 func TestNextRepeatsDownstreamChain(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var order []string
-	r.GET("/x",
+	app.GET("/x",
 		func(c Ctx) error {
 			order = append(order, "mw1")
 			_ = c.Next()
@@ -59,7 +59,7 @@ func TestNextRepeatsDownstreamChain(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/x", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	want := []string{"mw1", "mw2", "handler", "mw2", "handler"}
 	if len(order) != len(want) {
@@ -73,15 +73,15 @@ func TestNextRepeatsDownstreamChain(t *testing.T) {
 }
 
 func TestFlushThenErrorWritesErrorResponse(t *testing.T) {
-	r := New(":0")
-	r.GET("/flush", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/flush", func(c Ctx) error {
 		c.Response.(interface{ Flush() }).Flush()
 		return errors.New("boom")
 	})
 
 	req := httptest.NewRequest("GET", "/flush", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	// The hot path no longer wraps ResponseWriter to track commits. Handlers
 	// must not return an error after writing; the engine reports it normally.
@@ -91,13 +91,13 @@ func TestFlushThenErrorWritesErrorResponse(t *testing.T) {
 }
 
 func TestCustomJSONSerializerHeaders(t *testing.T) {
-	r := New(":0")
-	r.JSONSerializer = headerSettingSerializer{}
-	r.GET("/json", func(c Ctx) error { return c.JSON(200, map[string]string{"ok": "yes"}) })
+	app := New(":0")
+	app.JSONSerializer = headerSettingSerializer{}
+	app.GET("/json", func(c Ctx) error { return c.JSON(200, map[string]string{"ok": "yes"}) })
 
 	req := httptest.NewRequest("GET", "/json", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if got := w.Header().Get("Content-Type"); got != "application/vnd.test+json" {
 		t.Fatalf("Content-Type = %q, want %q", got, "application/vnd.test+json")

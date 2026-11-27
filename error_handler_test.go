@@ -9,23 +9,23 @@ import (
 )
 
 func TestErrorHandler_CustomResponse(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	sentinel := errors.New("boom")
 	var gotErr error
 	var gotMethod, gotPath string
 	var gotEngine bool
 
-	r.ErrorHandler = func(c Ctx, err error) {
+	app.ErrorHandler = func(c Ctx, err error) {
 		gotErr = err
 		gotMethod = c.Request.Method
 		gotPath = c.Request.URL.Path
 		gotEngine = c.engine != nil
 		_ = c.String(http.StatusTeapot, "custom error")
 	}
-	r.GET("/boom", func(c Ctx) error { return sentinel })
+	app.GET("/boom", func(c Ctx) error { return sentinel })
 
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
 
 	if gotErr != sentinel {
 		t.Fatalf("handler got error %v, want original sentinel", gotErr)
@@ -44,23 +44,23 @@ func TestErrorHandler_CustomResponse(t *testing.T) {
 func TestErrorHandler_EngineLevelError(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.MaxRequestBodyBytes = 4
-	r := New(":0", cfg)
+	app := New(":0", cfg)
 
 	called := false
 	handlerCalled := false
-	r.ErrorHandler = func(c Ctx, err error) {
+	app.ErrorHandler = func(c Ctx, err error) {
 		called = true
 		he := NewHTTPError(err)
 		_ = c.String(he.Status, "rejected")
 	}
-	r.POST("/upload", func(c Ctx) error {
+	app.POST("/upload", func(c Ctx) error {
 		handlerCalled = true
 		return c.String(200, "ok")
 	})
 
 	req := httptest.NewRequest("POST", "/upload", strings.NewReader("too long"))
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if !called {
 		t.Fatal("ErrorHandler was not called for body-limit rejection")

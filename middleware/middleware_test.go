@@ -12,16 +12,16 @@ import (
 )
 
 func TestCORS_Default(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(CORS(DefaultCORSConfig()))
-	r.GET("/api", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(CORS(DefaultCORSConfig()))
+	app.GET("/api", func(c zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -37,9 +37,9 @@ func TestCORS_SpecificOrigin(t *testing.T) {
 	cfg.AllowedOrigins = []string{"https://app.example.com"}
 	cfg.AllowCredentials = true
 
-	r := zen.New(":0")
-	r.Use(CORS(cfg))
-	r.GET("/api", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(CORS(cfg))
+	app.GET("/api", func(c zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -47,7 +47,7 @@ func TestCORS_SpecificOrigin(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api", nil)
 	req.Header.Set("Origin", "https://app.example.com")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Header().Get("Access-Control-Allow-Origin") != "https://app.example.com" {
 		t.Fatalf("ACAO = %q", w.Header().Get("Access-Control-Allow-Origin"))
@@ -58,9 +58,9 @@ func TestCORS_OriginNotAllowed(t *testing.T) {
 	cfg := DefaultCORSConfig()
 	cfg.AllowedOrigins = []string{"https://allowed.com"}
 
-	r := zen.New(":0")
-	r.Use(CORS(cfg))
-	r.GET("/api", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(CORS(cfg))
+	app.GET("/api", func(c zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -68,7 +68,7 @@ func TestCORS_OriginNotAllowed(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api", nil)
 	req.Header.Set("Origin", "https://not-allowed.com")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatal("ACAO should not be set for disallowed origin")
@@ -79,13 +79,13 @@ func TestCORS_Preflight(t *testing.T) {
 	cfg := DefaultCORSConfig()
 	cfg.AllowedOrigins = []string{"https://example.com"}
 
-	r := zen.New(":0")
-	r.Use(CORS(cfg))
-	r.GET("/api", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(CORS(cfg))
+	app.GET("/api", func(c zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
-	r.OPTIONS("/api", func(c zen.Ctx) error {
+	app.OPTIONS("/api", func(c zen.Ctx) error {
 		c.Status(http.StatusNoContent)
 		return nil
 	})
@@ -93,7 +93,7 @@ func TestCORS_Preflight(t *testing.T) {
 	req := httptest.NewRequest("OPTIONS", "/api", nil)
 	req.Header.Set("Origin", "https://example.com")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 204 {
 		t.Fatalf("status = %d, want 204", w.Code)
@@ -105,9 +105,9 @@ func TestCORS_AllowCredentials(t *testing.T) {
 	cfg.AllowedOrigins = []string{"https://app.example.com"}
 	cfg.AllowCredentials = true
 
-	r := zen.New(":0")
-	r.Use(CORS(cfg))
-	r.GET("/api", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(CORS(cfg))
+	app.GET("/api", func(c zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -115,7 +115,7 @@ func TestCORS_AllowCredentials(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api", nil)
 	req.Header.Set("Origin", "https://app.example.com")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Header().Get("Access-Control-Allow-Origin") != "https://app.example.com" {
 		t.Fatalf("ACAO = %q, want origin", w.Header().Get("Access-Control-Allow-Origin"))
@@ -130,9 +130,9 @@ func TestCORS_NoCredentials_UsesWildcard(t *testing.T) {
 	cfg.AllowedOrigins = []string{"*"}
 	cfg.AllowCredentials = false
 
-	r := zen.New(":0")
-	r.Use(CORS(cfg))
-	r.GET("/api", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(CORS(cfg))
+	app.GET("/api", func(c zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -140,7 +140,7 @@ func TestCORS_NoCredentials_UsesWildcard(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api", nil)
 	req.Header.Set("Origin", "https://example.com")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Header().Get("Access-Control-Allow-Origin") != "*" {
 		t.Fatalf("ACAO = %q, want *", w.Header().Get("Access-Control-Allow-Origin"))
@@ -152,9 +152,9 @@ func TestCORS_VaryPreserved(t *testing.T) {
 	cfg := DefaultCORSConfig()
 	cfg.AllowedOrigins = []string{"https://example.com"}
 
-	r := zen.New(":0")
-	r.Use(CORS(cfg))
-	r.GET("/api", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(CORS(cfg))
+	app.GET("/api", func(c zen.Ctx) error {
 		c.Response.Header().Add("Vary", "X-Custom")
 		c.String(200, "ok")
 		return nil
@@ -163,7 +163,7 @@ func TestCORS_VaryPreserved(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api", nil)
 	req.Header.Set("Origin", "https://example.com")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	vals := w.Header().Values("Vary")
 	if !slices.Contains(vals, "Origin") || !slices.Contains(vals, "X-Custom") {
@@ -172,16 +172,16 @@ func TestCORS_VaryPreserved(t *testing.T) {
 }
 
 func TestRecover(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Recover)
-	r.GET("/panic", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(Recover)
+	app.GET("/panic", func(c zen.Ctx) error {
 		panic("test panic")
 
 	})
 
 	req := httptest.NewRequest("GET", "/panic", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 500 {
 		t.Fatalf("status = %d, want 500", w.Code)
@@ -190,9 +190,9 @@ func TestRecover(t *testing.T) {
 
 // Test Compress middleware
 func TestCompress_GzipResponse(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Compress())
-	r.GET("/api", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(Compress())
+	app.GET("/api", func(c zen.Ctx) error {
 		c.String(200, strings.Repeat("x", 2048))
 		return nil
 	})
@@ -200,7 +200,7 @@ func TestCompress_GzipResponse(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api", nil)
 	req.Header.Set("Accept-Encoding", "gzip")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -211,16 +211,16 @@ func TestCompress_GzipResponse(t *testing.T) {
 }
 
 func TestCompress_NoGzip_Skip(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Compress())
-	r.GET("/api", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(Compress())
+	app.GET("/api", func(c zen.Ctx) error {
 		c.String(200, strings.Repeat("x", 2048))
 		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/api", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -231,9 +231,9 @@ func TestCompress_NoGzip_Skip(t *testing.T) {
 }
 
 func TestCompress_Level(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(CompressWithLevel(gzip.BestSpeed))
-	r.GET("/api", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(CompressWithLevel(gzip.BestSpeed))
+	app.GET("/api", func(c zen.Ctx) error {
 		c.String(200, strings.Repeat("x", 2048))
 		return nil
 	})
@@ -241,7 +241,7 @@ func TestCompress_Level(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api", nil)
 	req.Header.Set("Accept-Encoding", "gzip")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -253,9 +253,9 @@ func TestCompress_Level(t *testing.T) {
 
 // A panic with Recover + Compress must produce a real 500, not an empty 200.
 func TestCompress_RecoverPanic(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Recover, Compress())
-	r.GET("/boom", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(Recover, Compress())
+	app.GET("/boom", func(c zen.Ctx) error {
 		panic("kaboom")
 
 	})
@@ -263,7 +263,7 @@ func TestCompress_RecoverPanic(t *testing.T) {
 	req := httptest.NewRequest("GET", "/boom", nil)
 	req.Header.Set("Accept-Encoding", "gzip")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 500 {
 		t.Fatalf("status = %d, want 500", w.Code)
@@ -275,9 +275,9 @@ func TestCompress_RecoverPanic(t *testing.T) {
 
 // The first WriteHeader must win, matching the http.ResponseWriter contract.
 func TestCompress_WriteHeaderFirstWins(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Compress())
-	r.GET("/twice", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(Compress())
+	app.GET("/twice", func(c zen.Ctx) error {
 		c.Response.WriteHeader(404)
 		c.Response.WriteHeader(200)
 		_, _ = c.Response.Write([]byte("body"))
@@ -287,7 +287,7 @@ func TestCompress_WriteHeaderFirstWins(t *testing.T) {
 	req := httptest.NewRequest("GET", "/twice", nil)
 	req.Header.Set("Accept-Encoding", "gzip")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 404 {
 		t.Fatalf("status = %d, want 404 (first WriteHeader must win)", w.Code)
@@ -300,9 +300,9 @@ func TestCompress_WriteHeaderFirstWins(t *testing.T) {
 // Small SSE events must be delivered on Flush even when below the 1 KB
 // compression threshold, not withheld until the response completes.
 func TestCompress_SSEStreams(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Compress())
-	r.GET("/events", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(Compress())
+	app.GET("/events", func(c zen.Ctx) error {
 		_ = c.SSEvent("msg", "first")
 		_ = c.SSEvent("msg", "second")
 		return nil
@@ -311,7 +311,7 @@ func TestCompress_SSEStreams(t *testing.T) {
 	req := httptest.NewRequest("GET", "/events", nil)
 	req.Header.Set("Accept-Encoding", "gzip")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -327,9 +327,9 @@ func TestCompress_SSEStreams(t *testing.T) {
 
 // Compress must append to an existing Vary header, not overwrite it.
 func TestCompress_VaryAppend(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Compress())
-	r.GET("/api", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(Compress())
+	app.GET("/api", func(c zen.Ctx) error {
 		c.Response.Header().Set("Vary", "Origin")
 		c.String(200, strings.Repeat("x", 2048))
 		return nil
@@ -338,7 +338,7 @@ func TestCompress_VaryAppend(t *testing.T) {
 	req := httptest.NewRequest("GET", "/api", nil)
 	req.Header.Set("Accept-Encoding", "gzip")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	vals := w.Header().Values("Vary")
 	if !slices.Contains(vals, "Origin") || !slices.Contains(vals, "Accept-Encoding") {
@@ -350,9 +350,9 @@ func TestCompress_VaryAppend(t *testing.T) {
 // rewritten to 200 by the deferred compression flush.
 func TestCompress_StatusOnly(t *testing.T) {
 	for _, status := range []int{204, 304} {
-		r := zen.New(":0")
-		r.Use(Compress())
-		r.GET("/status", func(c zen.Ctx) error {
+		app := zen.New(":0")
+		app.Use(Compress())
+		app.GET("/status", func(c zen.Ctx) error {
 			c.Status(status)
 			return nil
 		})
@@ -360,7 +360,7 @@ func TestCompress_StatusOnly(t *testing.T) {
 		req := httptest.NewRequest("GET", "/status", nil)
 		req.Header.Set("Accept-Encoding", "gzip")
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
+		app.ServeHTTP(w, req)
 
 		if w.Code != status {
 			t.Fatalf("status = %d, want %d", w.Code, status)
@@ -369,9 +369,9 @@ func TestCompress_StatusOnly(t *testing.T) {
 }
 
 func TestLogger_SingleWriteHeader(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(Logger)
-	r.GET("/twice", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(Logger)
+	app.GET("/twice", func(c zen.Ctx) error {
 		c.Response.WriteHeader(404)
 		c.Response.WriteHeader(200)
 		return nil
@@ -379,7 +379,7 @@ func TestLogger_SingleWriteHeader(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/twice", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 404 {
 		t.Fatalf("status = %d, want 404 (first WriteHeader must win)", w.Code)
@@ -387,9 +387,9 @@ func TestLogger_SingleWriteHeader(t *testing.T) {
 }
 
 func TestRequestID_Default(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(RequestID())
-	r.GET("/", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(RequestID())
+	app.GET("/", func(c zen.Ctx) error {
 		id := GetRequestID(c)
 		if id == "" {
 			t.Fatal("expected non-empty request ID")
@@ -400,7 +400,7 @@ func TestRequestID_Default(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -414,9 +414,9 @@ func TestRequestID_Default(t *testing.T) {
 }
 
 func TestRequestID_ClientProvided(t *testing.T) {
-	r := zen.New(":0")
-	r.Use(RequestID())
-	r.GET("/", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(RequestID())
+	app.GET("/", func(c zen.Ctx) error {
 		c.String(200, GetRequestID(c))
 		return nil
 	})
@@ -424,7 +424,7 @@ func TestRequestID_ClientProvided(t *testing.T) {
 	req := httptest.NewRequest("GET", "/", nil)
 	req.Header.Set("X-Request-ID", "client-id-123")
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Body.String() != "client-id-123" {
 		t.Fatalf("body = %q, want %q", w.Body.String(), "client-id-123")
@@ -436,16 +436,16 @@ func TestRequestID_CustomHeader(t *testing.T) {
 	cfg.Header = "X-Trace-ID"
 	cfg.Generator = func() string { return "trace-42" }
 
-	r := zen.New(":0")
-	r.Use(RequestIDWithConfig(cfg))
-	r.GET("/", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(RequestIDWithConfig(cfg))
+	app.GET("/", func(c zen.Ctx) error {
 		c.String(200, GetRequestID(c))
 		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Header().Get("X-Trace-Id") != "trace-42" {
 		t.Fatalf("X-Trace-Id = %q, want %q", w.Header().Get("X-Trace-Id"), "trace-42")
@@ -458,16 +458,16 @@ func TestRequestID_Skipper(t *testing.T) {
 		return r.URL.Path == "/skip"
 	}
 
-	r := zen.New(":0")
-	r.Use(RequestIDWithConfig(cfg))
-	r.GET("/skip", func(c zen.Ctx) error {
+	app := zen.New(":0")
+	app.Use(RequestIDWithConfig(cfg))
+	app.GET("/skip", func(c zen.Ctx) error {
 		c.String(200, GetRequestID(c))
 		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/skip", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Header().Get("X-Request-ID") != "" {
 		t.Fatal("expected no X-Request-ID for skipped request")

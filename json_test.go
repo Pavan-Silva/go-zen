@@ -14,9 +14,9 @@ type testJSONUser struct {
 }
 
 func TestBindJSON_Valid(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var captured testJSONUser
-	r.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -28,7 +28,7 @@ func TestBindJSON_Valid(t *testing.T) {
 	body := strings.NewReader(`{"name":"John","email":"john@example.com","age":30}`)
 	req := httptest.NewRequest("POST", "/user", body)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
@@ -39,9 +39,9 @@ func TestBindJSON_Valid(t *testing.T) {
 }
 
 func TestBindJSON_Malformed(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var captured testJSONUser
-	r.PATCH("/user", func(c Ctx) error {
+	app.PATCH("/user", func(c Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -53,7 +53,7 @@ func TestBindJSON_Malformed(t *testing.T) {
 	body := strings.NewReader(`{invalid json}`)
 	req := httptest.NewRequest("PATCH", "/user", body)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 400 {
 		t.Fatalf("status = %d, want 400", w.Code)
@@ -61,9 +61,9 @@ func TestBindJSON_Malformed(t *testing.T) {
 }
 
 func TestBindJSON_TrailingData(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var captured testJSONUser
-	r.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -75,7 +75,7 @@ func TestBindJSON_TrailingData(t *testing.T) {
 	body := strings.NewReader(`{"name":"John","email":"john@example.com","age":30}{"name":"Jane"}`)
 	req := httptest.NewRequest("POST", "/user", body)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 400 {
 		t.Fatalf("status = %d, want 400 (json/v2 rejects trailing data)", w.Code)
@@ -83,9 +83,9 @@ func TestBindJSON_TrailingData(t *testing.T) {
 }
 
 func TestBindJSON_Validation(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var captured testJSONUser
-	r.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -101,7 +101,7 @@ func TestBindJSON_Validation(t *testing.T) {
 	body := strings.NewReader(`{"name":"","email":"invalid"}`)
 	req := httptest.NewRequest("POST", "/user", body)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 400 {
 		t.Fatalf("status = %d, want 400; body: %s", w.Code, w.Body.String())
@@ -109,9 +109,9 @@ func TestBindJSON_Validation(t *testing.T) {
 }
 
 func TestBindJSON_NonStruct(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var captured map[string]any
-	r.POST("/map", func(c Ctx) error {
+	app.POST("/map", func(c Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -123,7 +123,7 @@ func TestBindJSON_NonStruct(t *testing.T) {
 	body := strings.NewReader(`{"key":"value"}`)
 	req := httptest.NewRequest("POST", "/map", body)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -134,15 +134,15 @@ func TestBindJSON_NonStruct(t *testing.T) {
 }
 
 func TestJSON_Response(t *testing.T) {
-	r := New(":0")
-	r.GET("/json", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/json", func(c Ctx) error {
 		c.JSON(201, map[string]any{"id": 1, "name": "test"})
 		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/json", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 201 {
 		t.Fatalf("status = %d, want 201", w.Code)
@@ -161,14 +161,14 @@ func TestJSON_Response(t *testing.T) {
 }
 
 func TestJSON_EncodeError(t *testing.T) {
-	r := New(":0")
-	r.GET("/bad", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/bad", func(c Ctx) error {
 		return c.JSON(200, make(chan int))
 	})
 
 	req := httptest.NewRequest("GET", "/bad", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 500 {
 		t.Fatalf("status = %d, want 500 (encode errors propagate)", w.Code)
@@ -179,9 +179,9 @@ func TestJSON_EncodeError(t *testing.T) {
 }
 
 func BenchmarkBindJSON(b *testing.B) {
-	r := New(":0")
+	app := New(":0")
 	var captured testJSONUser
-	r.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c Ctx) error {
 		_ = c.BindJSON(&captured)
 		c.String(200, "ok")
 		return nil
@@ -194,13 +194,13 @@ func BenchmarkBindJSON(b *testing.B) {
 	for b.Loop() {
 		req := httptest.NewRequest("POST", "/user", body)
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
+		app.ServeHTTP(w, req)
 	}
 }
 
 func BenchmarkJSON(b *testing.B) {
-	r := New(":0")
-	r.GET("/json", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/json", func(c Ctx) error {
 		c.JSON(200, map[string]any{"id": 1, "name": "benchmark", "active": true})
 		return nil
 	})
@@ -210,6 +210,6 @@ func BenchmarkJSON(b *testing.B) {
 	for b.Loop() {
 		req := httptest.NewRequest("GET", "/json", nil)
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
+		app.ServeHTTP(w, req)
 	}
 }

@@ -6,8 +6,8 @@ import (
 )
 
 func TestGroup_Handle(t *testing.T) {
-	r := New(":0")
-	api := r.Group("/api")
+	app := New(":0")
+	api := app.Group("/api")
 
 	var captured string
 	api.GET("/users/{id}", func(c Ctx) error {
@@ -18,7 +18,7 @@ func TestGroup_Handle(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/api/users/42", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -29,24 +29,24 @@ func TestGroup_Handle(t *testing.T) {
 }
 
 func TestGroup_Prefix(t *testing.T) {
-	r := New(":0")
-	if g := r.Group("/api/v1"); g.Prefix() != "/api/v1" {
+	app := New(":0")
+	if g := app.Group("/api/v1"); g.Prefix() != "/api/v1" {
 		t.Fatalf("prefix = %q, want %q", g.Prefix(), "/api/v1")
 	}
-	if g := r.Group("api"); g.Prefix() != "/api" {
+	if g := app.Group("api"); g.Prefix() != "/api" {
 		t.Fatalf("prefix = %q, want %q", g.Prefix(), "/api")
 	}
 }
 
 func TestGroup_RootSlashPrefix(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 
 	// Group("/") must not panic and must inherit the parent prefix unchanged.
-	same := r.Group("/")
+	same := app.Group("/")
 	if same.prefix != "" {
 		t.Fatalf("prefix = %q, want empty", same.prefix)
 	}
-	nested := r.Group("/api").Group("/")
+	nested := app.Group("/api").Group("/")
 	if nested.prefix != "/api" {
 		t.Fatalf("prefix = %q, want %q", nested.prefix, "/api")
 	}
@@ -60,7 +60,7 @@ func TestGroup_RootSlashPrefix(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/api/users", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
@@ -71,9 +71,9 @@ func TestGroup_RootSlashPrefix(t *testing.T) {
 }
 
 func TestGroup_Middleware(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var mwCalled bool
-	api := r.Group("/api", func(c Ctx) error {
+	api := app.Group("/api", func(c Ctx) error {
 		mwCalled = true
 		c.Next()
 		return nil
@@ -88,7 +88,7 @@ func TestGroup_Middleware(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/api/test", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if !mwCalled {
 		t.Fatal("group middleware not called")
@@ -99,8 +99,8 @@ func TestGroup_Middleware(t *testing.T) {
 }
 
 func TestGroup_Middleware_ShortCircuit(t *testing.T) {
-	r := New(":0")
-	api := r.Group("/api", func(c Ctx) error {
+	app := New(":0")
+	api := app.Group("/api", func(c Ctx) error {
 		c.Error(403, "forbidden")
 		return nil
 	})
@@ -114,7 +114,7 @@ func TestGroup_Middleware_ShortCircuit(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/api/test", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 403 {
 		t.Fatalf("status = %d, want 403", w.Code)
@@ -125,8 +125,8 @@ func TestGroup_Middleware_ShortCircuit(t *testing.T) {
 }
 
 func TestGroup_Use(t *testing.T) {
-	r := New(":0")
-	api := r.Group("/api")
+	app := New(":0")
+	api := app.Group("/api")
 	api.Use(func(c Ctx) error {
 		c.Set("auth", "token")
 		c.Next()
@@ -144,7 +144,7 @@ func TestGroup_Use(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/api/test", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if token != "token" {
 		t.Fatalf("token = %q, want %q", token, "token")
@@ -164,17 +164,17 @@ func (i *testInstaller) Install(g *RouterGroup) {
 }
 
 func TestGroup_Install(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	first := &testInstaller{path: "/one"}
 	second := &testInstaller{path: "/two"}
-	r.Install(first, nil, second)
+	app.Install(first, nil, second)
 
 	if first.installed != 1 || second.installed != 1 {
 		t.Fatalf("install counts = %d, %d, want 1, 1", first.installed, second.installed)
 	}
 	for _, path := range []string{"/one", "/two"} {
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		app.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != 200 || w.Body.String() != path {
 			t.Errorf("GET %s = %d %q, want 200 %q", path, w.Code, w.Body.String(), path)
 		}
@@ -182,29 +182,29 @@ func TestGroup_Install(t *testing.T) {
 }
 
 func TestGroup_InstallSubgroup(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	feature := &testInstaller{path: "/feature"}
-	r.Group("/api").Install(feature)
+	app.Group("/api").Install(feature)
 
 	if feature.prefix != "/api" {
 		t.Fatalf("installed on %q, want /api", feature.prefix)
 	}
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/api/feature", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/api/feature", nil))
 	if w.Code != 200 {
 		t.Fatalf("GET /api/feature = %d, want 200", w.Code)
 	}
 
 	w = httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/feature", nil))
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/feature", nil))
 	if w.Code != 404 {
 		t.Fatalf("GET /feature = %d, want 404", w.Code)
 	}
 }
 
 func TestGroup(t *testing.T) {
-	r := New(":0")
-	api := r.Group("/api")
+	app := New(":0")
+	api := app.Group("/api")
 	admin := api.Group("/admin")
 
 	if admin.prefix != "/api/admin" {
@@ -220,7 +220,7 @@ func TestGroup(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/api/admin/users", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -231,9 +231,9 @@ func TestGroup(t *testing.T) {
 }
 
 func TestGroup_MiddlewareInheritance(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var order []string
-	api := r.Group("/api", func(c Ctx) error {
+	api := app.Group("/api", func(c Ctx) error {
 		order = append(order, "api-mw")
 		c.Next()
 		return nil
@@ -252,7 +252,7 @@ func TestGroup_MiddlewareInheritance(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/api/users/list", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	want := []string{"api-mw", "users-mw", "handler"}
 	if len(order) != len(want) {
@@ -266,8 +266,8 @@ func TestGroup_MiddlewareInheritance(t *testing.T) {
 }
 
 func BenchmarkGroup(b *testing.B) {
-	r := New(":0")
-	api := r.Group("/api")
+	app := New(":0")
+	api := app.Group("/api")
 	users := api.Group("/users")
 	users.GET("/list", func(c Ctx) error {
 		c.String(200, "ok")
@@ -279,6 +279,6 @@ func BenchmarkGroup(b *testing.B) {
 	for b.Loop() {
 		req := httptest.NewRequest("GET", "/api/users/list", nil)
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
+		app.ServeHTTP(w, req)
 	}
 }

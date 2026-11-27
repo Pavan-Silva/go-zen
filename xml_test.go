@@ -15,9 +15,9 @@ type testXMLUser struct {
 }
 
 func TestBindXML_Valid(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var captured testXMLUser
-	r.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c Ctx) error {
 		if err := c.BindXML(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -29,7 +29,7 @@ func TestBindXML_Valid(t *testing.T) {
 	body := strings.NewReader(`<user><name>John</name><email>john@example.com</email><age>30</age></user>`)
 	req := httptest.NewRequest("POST", "/user", body)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200; body: %s", w.Code, w.Body.String())
@@ -40,9 +40,9 @@ func TestBindXML_Valid(t *testing.T) {
 }
 
 func TestBindXML_Malformed(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var captured testXMLUser
-	r.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c Ctx) error {
 		if err := c.BindXML(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -54,7 +54,7 @@ func TestBindXML_Malformed(t *testing.T) {
 	body := strings.NewReader(`<user><name>John</name`)
 	req := httptest.NewRequest("POST", "/user", body)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 400 {
 		t.Fatalf("status = %d, want 400", w.Code)
@@ -62,9 +62,9 @@ func TestBindXML_Malformed(t *testing.T) {
 }
 
 func TestBindXML_TrailingData(t *testing.T) {
-	r := New(":0")
+	app := New(":0")
 	var captured testXMLUser
-	r.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c Ctx) error {
 		if err := c.BindXML(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -76,7 +76,7 @@ func TestBindXML_TrailingData(t *testing.T) {
 	body := strings.NewReader(`<user><name>John</name></user><user><name>Jane</name></user>`)
 	req := httptest.NewRequest("POST", "/user", body)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	// xml.Decoder doesn't fail on trailing data - it decodes first element
 	if w.Code != 200 {
@@ -85,15 +85,15 @@ func TestBindXML_TrailingData(t *testing.T) {
 }
 
 func TestXML_Response(t *testing.T) {
-	r := New(":0")
-	r.GET("/xml", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/xml", func(c Ctx) error {
 		c.XML(200, testXMLUser{Name: "John", Email: "john@example.com", Age: 30})
 		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/xml", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -107,15 +107,15 @@ func TestXML_Response(t *testing.T) {
 }
 
 func TestXML_EncodeError(t *testing.T) {
-	r := New(":0")
-	r.GET("/bad", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/bad", func(c Ctx) error {
 		c.XML(200, make(chan int))
 		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/bad", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	// xml.Marshal fails on invalid types, error is logged
 	if w.Code != 200 {
@@ -124,9 +124,9 @@ func TestXML_EncodeError(t *testing.T) {
 }
 
 func BenchmarkBindXML(b *testing.B) {
-	r := New(":0")
+	app := New(":0")
 	var captured testXMLUser
-	r.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c Ctx) error {
 		_ = c.BindXML(&captured)
 		c.String(200, "ok")
 		return nil
@@ -139,13 +139,13 @@ func BenchmarkBindXML(b *testing.B) {
 	for b.Loop() {
 		req := httptest.NewRequest("POST", "/user", body)
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
+		app.ServeHTTP(w, req)
 	}
 }
 
 func BenchmarkXML(b *testing.B) {
-	r := New(":0")
-	r.GET("/xml", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/xml", func(c Ctx) error {
 		c.XML(200, testXMLUser{Name: "John", Email: "john@example.com", Age: 30})
 		return nil
 	})
@@ -155,6 +155,6 @@ func BenchmarkXML(b *testing.B) {
 	for b.Loop() {
 		req := httptest.NewRequest("GET", "/xml", nil)
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
+		app.ServeHTTP(w, req)
 	}
 }

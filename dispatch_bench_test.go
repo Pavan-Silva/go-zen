@@ -23,15 +23,15 @@ func (w *benchWriter) Write(b []byte) (int, error) { return len(b), nil }
 func (w *benchWriter) WriteHeader(code int) { w.code = code }
 
 func BenchmarkZenDispatch(b *testing.B) {
-	r := New(":0")
-	r.GET("/users/{id}", func(c Ctx) error { return c.String(http.StatusOK, "ok") })
+	app := New(":0")
+	app.GET("/users/{id}", func(c Ctx) error { return c.String(http.StatusOK, "ok") })
 	req := httptest.NewRequest(http.MethodGet, "/users/42", nil)
 	w := &benchWriter{}
 
 	b.ReportAllocs()
 	for b.Loop() {
 		w.code = 0
-		r.ServeHTTP(w, req)
+		app.ServeHTTP(w, req)
 	}
 }
 

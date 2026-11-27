@@ -27,7 +27,7 @@ type Authenticator interface {
 // more than one is a misconfiguration and panics. Pass none to require
 // authentication on every request.
 //
-//	r.Use(auth.Middleware(auth.JWT(...), auth.SkipPaths("/health")))
+//	app.Use(auth.Middleware(auth.JWT(...), auth.SkipPaths("/health")))
 func Middleware(authenticator Authenticator, skip ...zen.SkipFunc) zen.HandlerFunc {
 	if authenticator == nil {
 		panic("auth: nil Authenticator provided to Middleware")

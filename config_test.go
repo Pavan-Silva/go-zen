@@ -11,16 +11,16 @@ import (
 func TestMaxRequestBodyBytes_EarlyReject(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.MaxRequestBodyBytes = 4
-	r := New(":0", cfg)
+	app := New(":0", cfg)
 	called := false
-	r.POST("/upload", func(c Ctx) error {
+	app.POST("/upload", func(c Ctx) error {
 		called = true
 		return c.String(http.StatusOK, "ok")
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/upload", strings.NewReader("too long"))
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d, want 413", w.Code)
@@ -33,8 +33,8 @@ func TestMaxRequestBodyBytes_EarlyReject(t *testing.T) {
 func TestMaxRequestBodyBytes_ReadError(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.MaxRequestBodyBytes = 4
-	r := New(":0", cfg)
-	r.POST("/upload", func(c Ctx) error {
+	app := New(":0", cfg)
+	app.POST("/upload", func(c Ctx) error {
 		_, err := io.ReadAll(c.Request.Body)
 		return err
 	})
@@ -42,7 +42,7 @@ func TestMaxRequestBodyBytes_ReadError(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/upload", strings.NewReader("too long"))
 	req.ContentLength = -1
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d, want 413", w.Code)

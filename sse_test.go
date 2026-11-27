@@ -9,8 +9,8 @@ import (
 )
 
 func TestSSEvent_FullHTTP(t *testing.T) {
-	r := New(":0")
-	r.GET("/events", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/events", func(c Ctx) error {
 		c.Response.Header().Set("Content-Type", "text/event-stream")
 		if err := c.SSEvent("update", "hello"); err != nil {
 			t.Errorf("SSEvent error: %v", err)
@@ -20,7 +20,7 @@ func TestSSEvent_FullHTTP(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/events", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -35,8 +35,8 @@ func TestSSEvent_FullHTTP(t *testing.T) {
 }
 
 func TestSSEvent_JSON(t *testing.T) {
-	r := New(":0")
-	r.GET("/events", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/events", func(c Ctx) error {
 		c.Response.Header().Set("Content-Type", "text/event-stream")
 		if err := c.SSEvent("", map[string]string{"msg": "hello"}); err != nil {
 			t.Errorf("SSEvent error: %v", err)
@@ -46,7 +46,7 @@ func TestSSEvent_JSON(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/events", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
@@ -58,8 +58,8 @@ func TestSSEvent_JSON(t *testing.T) {
 }
 
 func TestSSEvent_Headers(t *testing.T) {
-	r := New(":0")
-	r.GET("/events", func(c Ctx) error {
+	app := New(":0")
+	app.GET("/events", func(c Ctx) error {
 		if err := c.SSEvent("msg", "hello"); err != nil {
 			t.Errorf("SSEvent error: %v", err)
 		}
@@ -68,7 +68,7 @@ func TestSSEvent_Headers(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/events", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)

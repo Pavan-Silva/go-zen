@@ -14,13 +14,13 @@ func TestSlogLogger_Fields(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, nil))
 
-	r := zen.New(":0")
-	r.Use(RequestID(), SlogLogger(logger))
-	r.GET("/logged", func(c zen.Ctx) error { return c.String(201, "ok") })
+	app := zen.New(":0")
+	app.Use(RequestID(), SlogLogger(logger))
+	app.GET("/logged", func(c zen.Ctx) error { return c.String(201, "ok") })
 
 	req := httptest.NewRequest("GET", "/logged", nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	app.ServeHTTP(w, req)
 
 	if w.Code != 201 {
 		t.Fatalf("status = %d, want 201", w.Code)
@@ -56,11 +56,11 @@ func TestSlogLogger_ErrorLevel(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, nil))
 
-	r := zen.New(":0")
-	r.Use(SlogLogger(logger))
-	r.GET("/boom", func(c zen.Ctx) error { return zen.BadRequest("bad input") })
+	app := zen.New(":0")
+	app.Use(SlogLogger(logger))
+	app.GET("/boom", func(c zen.Ctx) error { return zen.BadRequest("bad input") })
 
-	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/boom", nil))
+	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/boom", nil))
 
 	var record map[string]any
 	if err := json.Unmarshal(buf.Bytes(), &record); err != nil {
