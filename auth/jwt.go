@@ -121,7 +121,7 @@ func (j *JWTAuth) keyFunc(token *jwt.Token) (any, error) {
 // defaultUserMapper constructs a User from JWT claims. The "roles" claim
 // (array) or the "role" claim (single name) populates User.Roles; "scope" and
 // "authorities" claims are kept in User.Claims for business logic and are not
-// used for authorization (permissions are defined via rbac.Apply/rbac.Must).
+// used for authorization (permissions are defined via an rbac.Authorizer).
 func defaultUserMapper(claims jwt.MapClaims) *User {
 	user := &User{
 		Claims: claims,

@@ -103,7 +103,9 @@ import (
     "github.com/Pavan-Silva/go-zen/v2/rbac"
 )
 
-rbac.Must(rbac.WithFile("configs/rbac.json"))
+authz := rbac.MustFile("configs/rbac.json").AddRoles(
+    rbac.Role{Name: "editor", Permissions: []string{"posts:write"}, InheritsFrom: []string{"viewer"}},
+)
 
 app.Use(auth.Middleware(&auth.BasicAuth{
     Validate: func(username, password string) (*auth.User, error) {
@@ -111,14 +113,14 @@ app.Use(auth.Middleware(&auth.BasicAuth{
     },
 }, auth.SkipPaths("/health")))
 
-app.GET("/admin", rbac.RequireRole("admin"), func(c zen.Ctx) error {
+app.GET("/admin", authz.RequireRole("admin"), func(c zen.Ctx) error {
     return c.JSON(200, auth.GetUser(c))
 })
 
 app.Install(openapi.New()) // or openapi.New(openapi.Config{SwagInstance: "v1"}) for swag init --instanceName v1
 ```
 
-`auth.GetUser(c)` and `auth.GetClaim(c, key)` replace the old `Ctx` methods. Role/permission checks are `rbac.HasRole(user.Roles, ...)`, `rbac.HasPermission(user.Roles, ...)` and their `Require*` middleware counterparts. For custom docs paths or UI options, install `openapi.New(openapi.Config{...})` on the engine or any group.
+`auth.GetUser(c)` and `auth.GetClaim(c, key)` replace the old `Ctx` methods; the current user's roles are available as `auth.GetUser(c).Roles`. Use `rbac.HasRole`/`HasAnyRole`/`HasAllRoles` for role checks and `authz.HasPermission`/`HasAnyPermission`/`HasAllPermissions` for permission checks. Middleware is available as `authz.RequireRole`/`RequireAnyRole`/`RequireAllRoles` and `authz.RequirePermission`/`RequireAnyPermission`/`RequireAllPermissions`. Use `rbac.WithFile(...)` when you want an error instead of a panic. For custom docs paths or UI options, install `openapi.New(openapi.Config{...})` on the engine or any group.
 
 ### Binding payloads
 

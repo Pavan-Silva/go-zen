@@ -7,76 +7,94 @@ import (
 	"testing"
 )
 
-func mustApplyRoles(t *testing.T, configs ...Role) {
-	t.Helper()
-	if err := Apply(WithRoles(configs...)); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestWithRoles_Inheritance(t *testing.T) {
-	resetRegistry(t)
-	mustApplyRoles(t,
+	authz := WithRoles(
 		Role{Name: "viewer", Permissions: []string{"posts:read"}},
 		Role{Name: "editor", Permissions: []string{"posts:write"}, InheritsFrom: []string{"viewer"}},
 		Role{Name: "admin", Permissions: []string{"users:delete"}},
 	)
 
 	editor := []string{"editor"}
-	if !HasPermission(editor, "posts:write") {
+	if !authz.HasPermission(editor, "posts:write") {
 		t.Error("editor should have its own permission")
 	}
-	if !HasPermission(editor, "posts:read") {
+	if !authz.HasPermission(editor, "posts:read") {
 		t.Error("editor should inherit viewer's permission")
 	}
-	if HasPermission(editor, "users:delete") {
+	if authz.HasPermission(editor, "users:delete") {
 		t.Error("editor should not have admin's permission")
 	}
 }
 
 func TestWithRoles_TransitiveInheritance(t *testing.T) {
-	resetRegistry(t)
-	mustApplyRoles(t,
+	authz := WithRoles(
 		Role{Name: "a", Permissions: []string{"x"}},
 		Role{Name: "b", InheritsFrom: []string{"a"}},
 		Role{Name: "c", InheritsFrom: []string{"b"}},
 	)
 
-	if !HasPermission([]string{"c"}, "x") {
+	if !authz.HasPermission([]string{"c"}, "x") {
 		t.Error("grandchild role should inherit grandparent's permission")
 	}
 }
 
 func TestWithRoles_CyclicInheritance(t *testing.T) {
-	resetRegistry(t)
-	mustApplyRoles(t,
+	authz := WithRoles(
 		Role{Name: "a", InheritsFrom: []string{"b"}},
 		Role{Name: "b", InheritsFrom: []string{"a"}},
 	)
 
-	if HasPermission([]string{"a", "b"}, "anything") {
+	if authz.HasPermission([]string{"a", "b"}, "anything") {
 		t.Error("cyclic inheritance must not grant permissions")
 	}
 }
 
-func TestHasPermission_EdgeCases(t *testing.T) {
-	resetRegistry(t)
-	mustApplyRoles(t, Role{Name: "viewer", Permissions: []string{"posts:read"}})
+func TestWithRoles_Chaining(t *testing.T) {
+	authz := WithRoles(Role{Name: "viewer", Permissions: []string{"posts:read"}})
+	authz.AddRoles(Role{Name: "editor", Permissions: []string{"posts:write"}, InheritsFrom: []string{"viewer"}})
 
-	if HasPermission(nil, "posts:read") {
+	if !authz.HasPermission([]string{"editor"}, "posts:read") {
+		t.Error("chained role should inherit from the earlier role")
+	}
+	if !authz.HasPermission([]string{"editor"}, "posts:write") {
+		t.Error("chained role should keep its own permission")
+	}
+}
+
+func TestWithRoles_ReplacesSameRole(t *testing.T) {
+	authz := WithRoles(Role{Name: "viewer", Permissions: []string{"posts:read"}})
+	authz.AddRoles(Role{Name: "viewer", Permissions: []string{"posts:list"}})
+
+	if authz.HasPermission([]string{"viewer"}, "posts:read") {
+		t.Error("old definition should be replaced")
+	}
+	if !authz.HasPermission([]string{"viewer"}, "posts:list") {
+		t.Error("new definition should be active")
+	}
+}
+
+func TestHasPermission_EdgeCases(t *testing.T) {
+	authz := WithRoles(Role{Name: "viewer", Permissions: []string{"posts:read"}})
+
+	if authz.HasPermission(nil, "posts:read") {
 		t.Error("nil roles must not grant")
 	}
-	if HasPermission([]string{"viewer"}, "") {
+	if authz.HasPermission([]string{"viewer"}, "") {
 		t.Error("empty permission must not match")
 	}
-	if HasPermission([]string{"ghost"}, "posts:read") {
+	if authz.HasPermission([]string{"ghost"}, "posts:read") {
 		t.Error("unregistered role must grant nothing")
 	}
-	if HasPermission([]string{"viewer"}, "posts:read") == false {
+	if !authz.HasPermission([]string{"viewer"}, "posts:read") {
 		t.Error("registered permission should match exactly")
 	}
-	if HasPermission([]string{"viewer"}, "posts:READ") {
+	if authz.HasPermission([]string{"viewer"}, "posts:READ") {
 		t.Error("permissions must be case-sensitive")
+	}
+
+	var empty *Authorizer
+	if empty.HasPermission([]string{"viewer"}, "posts:read") {
+		t.Error("nil Authorizer must not grant")
 	}
 }
 
@@ -86,116 +104,86 @@ func TestHasRole_Helpers(t *testing.T) {
 	if !HasRole(roles, "admin") || !HasRole(roles, "editor") {
 		t.Error("HasRole should match held roles exactly")
 	}
-	if HasRole(roles, "ADMIN") {
-		t.Error("HasRole must be case-sensitive")
-	}
-	if HasRole(roles, "") {
-		t.Error("empty role must not match")
-	}
-	if HasRole(nil, "admin") {
-		t.Error("nil roles must not match")
+	if HasRole(roles, "ADMIN") || HasRole(roles, "") || HasRole(nil, "admin") {
+		t.Error("HasRole must be exact and reject empty or nil input")
 	}
 
 	if !HasAnyRole(roles, "guest", "admin") {
 		t.Error("HasAnyRole should match one of the candidates")
 	}
-	if HasAnyRole(roles, "guest", "writer") {
-		t.Error("HasAnyRole should not match when none are held")
-	}
-	if HasAnyRole(roles) {
-		t.Error("HasAnyRole with no candidates must be false")
+	if HasAnyRole(roles, "guest", "writer") || HasAnyRole(roles) {
+		t.Error("HasAnyRole should fail with no matches or no candidates")
 	}
 
 	if !HasAllRoles(roles, "admin", "editor") {
 		t.Error("HasAllRoles should match when every role is held")
 	}
-	if HasAllRoles(roles, "admin", "owner") {
-		t.Error("HasAllRoles should fail when a role is missing")
-	}
-	if HasAllRoles(roles) || HasAllRoles(nil) {
-		t.Error("HasAllRoles with an empty required list must not match")
+	if HasAllRoles(roles, "admin", "owner") || HasAllRoles(roles) || HasAllRoles(nil) {
+		t.Error("HasAllRoles should fail when a role is missing or the list is empty")
 	}
 }
 
 func TestHasAnyAllPermissions(t *testing.T) {
-	resetRegistry(t)
-	mustApplyRoles(t, Role{Name: "viewer", Permissions: []string{"posts:read"}})
+	authz := WithRoles(Role{Name: "viewer", Permissions: []string{"posts:read"}})
 	roles := []string{"viewer"}
 
-	if !HasAnyPermission(roles, "posts:read", "posts:write") {
+	if !authz.HasAnyPermission(roles, "posts:read", "posts:write") {
 		t.Error("HasAnyPermission should match a granted permission")
 	}
-	if HasAnyPermission(roles, "posts:write", "users:delete") {
-		t.Error("HasAnyPermission should fail with no granted permissions")
-	}
-	if HasAnyPermission(roles) {
-		t.Error("HasAnyPermission with no permissions must be false")
+	if authz.HasAnyPermission(roles, "posts:write", "users:delete") || authz.HasAnyPermission(roles) {
+		t.Error("HasAnyPermission should fail with no granted permissions or no candidates")
 	}
 
-	if !HasAllPermissions(roles, "posts:read") {
+	if !authz.HasAllPermissions(roles, "posts:read") {
 		t.Error("HasAllPermissions should match a granted permission")
 	}
-	if HasAllPermissions(roles, "posts:read", "posts:write") {
-		t.Error("HasAllPermissions should fail when any permission is missing")
-	}
-	if HasAllPermissions(roles) || HasAllPermissions(nil) {
-		t.Error("HasAllPermissions with no permissions must not match")
-	}
-	if HasPermission(nil, "posts:read") {
-		t.Error("nil roles must not grant")
+	if authz.HasAllPermissions(roles, "posts:read", "posts:write") || authz.HasAllPermissions(roles) {
+		t.Error("HasAllPermissions should fail when any permission is missing or the list is empty")
 	}
 }
 
-func TestApply_CrossBatchInheritance(t *testing.T) {
-	resetRegistry(t)
-	mustApplyRoles(t,
-		Role{Name: "viewer", Permissions: []string{"posts:read"}},
-		Role{Name: "editor", Permissions: []string{"posts:write"}, InheritsFrom: []string{"viewer"}},
-	)
-
-	if !HasPermission([]string{"editor"}, "posts:write") {
-		t.Error("editor should own its permission")
-	}
-	if !HasPermission([]string{"editor"}, "posts:read") {
-		t.Error("editor should inherit viewer from the same registration")
-	}
-}
-
-func TestApply_SecondCallFails(t *testing.T) {
-	resetRegistry(t)
-	mustApplyRoles(t, Role{Name: "viewer", Permissions: []string{"posts:read"}})
-	if err := Apply(WithRoles(Role{Name: "editor"})); err == nil {
-		t.Fatal("second Apply call should be rejected")
-	}
-}
-
-func TestApply_WithFile(t *testing.T) {
-	resetRegistry(t)
+func TestWithFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rbac.json")
-	if err := os.WriteFile(path, []byte(`{
+	writeTestFile(t, path, `{
 		"roles": [
 			{"name": "viewer", "permissions": ["posts:read"]},
 			{"name": "editor", "permissions": ["posts:write"], "inheritsFrom": ["viewer"]}
 		]
-	}`), 0o644); err != nil {
+	}`)
+
+	authz, err := WithFile(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	if err := Apply(WithFile(path)); err != nil {
-		t.Fatal(err)
-	}
-
-	if !HasPermission([]string{"editor"}, "posts:write") {
+	if !authz.HasPermission([]string{"editor"}, "posts:write") {
 		t.Error("file role should own its permission")
 	}
-	if !HasPermission([]string{"editor"}, "posts:read") {
+	if !authz.HasPermission([]string{"editor"}, "posts:read") {
 		t.Error("file role should inherit through the config")
 	}
 }
 
-func TestApply_MissingFileReturnsError(t *testing.T) {
-	resetRegistry(t)
-	err := Apply(WithFile(filepath.Join(t.TempDir(), "does-not-exist.json")))
+func TestWithFile_WithInlineRoles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rbac.json")
+	writeTestFile(t, path, `{"roles": [{"name": "viewer", "permissions": ["posts:read"]}]}`)
+
+	authz, err := WithFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authz.AddRoles(Role{Name: "editor", Permissions: []string{"posts:write"}, InheritsFrom: []string{"viewer"}})
+
+	if !authz.HasPermission([]string{"editor"}, "posts:write") {
+		t.Error("inline role should own its permission")
+	}
+	if !authz.HasPermission([]string{"editor"}, "posts:read") {
+		t.Error("inline role should inherit the file role's permission")
+	}
+}
+
+func TestWithFile_MissingReturnsError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "does-not-exist.json")
+	_, err := WithFile(path)
 	if err == nil {
 		t.Fatal("expected an error for a missing config file")
 	}
@@ -204,8 +192,16 @@ func TestApply_MissingFileReturnsError(t *testing.T) {
 	}
 }
 
-func TestApply_ZeroOptionsUsesDefaultPath(t *testing.T) {
-	resetRegistry(t)
+func TestWithFile_InvalidReturnsError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rbac.json")
+	writeTestFile(t, path, `{"roles": [{"name": "viewer",`)
+
+	if _, err := WithFile(path); err == nil {
+		t.Fatal("expected an error for an invalid config file")
+	}
+}
+
+func TestWithFile_EmptyPathUsesDefault(t *testing.T) {
 	oldWD, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -215,21 +211,28 @@ func TestApply_ZeroOptionsUsesDefaultPath(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "configs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "configs", "rbac.json"), []byte(`{
+	writeTestFile(t, filepath.Join(dir, "configs", "rbac.json"), `{
 		"roles": [{"name": "viewer", "permissions": ["posts:read"]}]
-	}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	}`)
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chdir(oldWD) })
 
-	if err := Apply(); err != nil {
+	authz, err := WithFile("")
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	if !HasPermission([]string{"viewer"}, "posts:read") {
-		t.Fatal("Apply() should register roles from the default config file")
+	if !authz.HasPermission([]string{"viewer"}, "posts:read") {
+		t.Fatal("WithFile(\"\") should register roles from the default config file")
 	}
+}
+
+func TestMustFile_Panics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic for missing config file")
+		}
+	}()
+	MustFile(filepath.Join(t.TempDir(), "does-not-exist.json"))
 }
