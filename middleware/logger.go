@@ -35,27 +35,46 @@ var logBufPool = sync.Pool{
 	},
 }
 
-// Logger logs HTTP requests with method, path, status code, and response time.
-func Logger(c zen.Ctx) error {
-	start := time.Now()
-
+// withResponseWriter runs the downstream chain with a pooled responseWriter
+// installed, then invokes finish while that wrapper is still installed. This
+// lets callers render handler errors through c.Fail (so the wrapper sees the
+// real status and body) and observe the final status/byte count. The original
+// writer is restored even when the chain panics.
+func withResponseWriter(c zen.Ctx, finish func(rw *responseWriter, handlerErr error)) error {
 	rw := rwPool.Get().(*responseWriter)
 	rw.ResponseWriter = c.Response
 	rw.status = http.StatusOK
 	rw.written = 0
 	rw.wrote = false
-
 	c.Response = rw
 
 	var handlerErr error
+	// Run in this order: render/log while the wrapper is still installed, then
+	// restore and pool it. The cleanup defer runs even if finish panics.
 	defer func() {
-		// Render the error while the wrapped writer is installed so it sees
-		// the real status and body; otherwise the engine renders after this
-		// middleware restores the original writer.
+		c.Response = rw.ResponseWriter
+		rw.ResponseWriter = nil
+		rwPool.Put(rw)
+	}()
+	defer func() {
+		// Render the error before restoring the wrapped writer so the engine's
+		// response reaches it and the finish callback sees the real status.
 		if handlerErr != nil && !rw.wrote {
 			_ = c.Fail(handlerErr)
 		}
 
+		finish(rw, handlerErr)
+	}()
+
+	handlerErr = c.Next()
+	return handlerErr
+}
+
+// Logger logs HTTP requests with method, path, status code, and response time.
+func Logger(c zen.Ctx) error {
+	start := time.Now()
+
+	return withResponseWriter(c, func(rw *responseWriter, _ error) {
 		duration := time.Since(start)
 		method := c.Request.Method
 		path := c.Request.URL.Path
@@ -92,14 +111,7 @@ func Logger(c zen.Ctx) error {
 
 		*bufPtr = buf
 		logBufPool.Put(bufPtr)
-
-		c.Response = rw.ResponseWriter
-		rw.ResponseWriter = nil
-		rwPool.Put(rw)
-	}()
-
-	handlerErr = c.Next()
-	return handlerErr
+	})
 }
 
 // responseWriter wraps http.ResponseWriter to capture status codes and body sizes.

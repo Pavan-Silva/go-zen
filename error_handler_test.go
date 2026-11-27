@@ -159,3 +159,17 @@ func TestErrorHandler_EngineLevelError(t *testing.T) {
 		t.Fatalf("response = %d %q, want 413 rejected", w.Code, w.Body.String())
 	}
 }
+
+func TestHandleErrorDoesNotMutateSentinel(t *testing.T) {
+	sentinel := &HTTPError{Status: http.StatusInternalServerError, Message: "original"}
+	app := New(":0")
+	app.GET("/boom", func(c Ctx) error { return sentinel })
+
+	req := httptest.NewRequest("GET", "/boom", nil)
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if sentinel.Status != http.StatusInternalServerError || sentinel.Message != "original" {
+		t.Fatalf("sentinel mutated: status=%d message=%q", sentinel.Status, sentinel.Message)
+	}
+}

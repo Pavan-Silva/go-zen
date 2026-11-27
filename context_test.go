@@ -204,3 +204,38 @@ func TestContext_Copy_NilStore(t *testing.T) {
 		t.Fatal("Copy() of empty context should have empty store")
 	}
 }
+
+func TestNextRepeatsDownstreamChain(t *testing.T) {
+	app := New(":0")
+	var order []string
+	app.GET("/x",
+		func(c Ctx) error {
+			order = append(order, "mw1")
+			_ = c.Next()
+			_ = c.Next()
+			return c.String(200, "ok")
+		},
+		func(c Ctx) error {
+			order = append(order, "mw2")
+			return c.Next()
+		},
+		func(c Ctx) error {
+			order = append(order, "handler")
+			return nil
+		},
+	)
+
+	req := httptest.NewRequest("GET", "/x", nil)
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	want := []string{"mw1", "mw2", "handler", "mw2", "handler"}
+	if len(order) != len(want) {
+		t.Fatalf("order = %v, want %v", order, want)
+	}
+	for i := range want {
+		if order[i] != want[i] {
+			t.Fatalf("order = %v, want %v", order, want)
+		}
+	}
+}

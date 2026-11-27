@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"bytes"
+	"compress/gzip"
 	"errors"
 	"io"
 	"net/http"
@@ -40,37 +42,66 @@ func TestCompress_PanicBeforeCommit_Clean500(t *testing.T) {
 	}
 }
 
-// Once the gzip stream is committed the status can no longer change, but the
-// teardown must still close the stream cleanly instead of leaving it corrupt,
-// and must not swallow the panic from the recovery middleware.
+// Once the gzip stream is committed the status stays 200 and the stream must
+// be closed cleanly. The panic must still reach the outer Recover middleware,
+// whose error response lands after the committed gzip stream.
 func TestCompress_PanicAfterCommit_StreamClosedAndPanicPropagates(t *testing.T) {
+	const size = 4096
+	payload := strings.Repeat("A", size)
+
 	app := zen.New(":0")
 	app.Use(Recover)
 	app.Use(Compress())
 	app.GET("/boom", func(c zen.Ctx) error {
-		if _, err := io.WriteString(c.Response, strings.Repeat("A", 4096)); err != nil {
+		if _, err := io.WriteString(c.Response, payload); err != nil {
 			t.Fatal(err)
 		}
 		panic("kaboom")
-
 	})
 
 	req := httptest.NewRequest("GET", "/boom", nil)
 	req.Header.Set("Accept-Encoding", "gzip")
 	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
 
-	func() {
-		defer func() {
-			if rec := recover(); rec != nil {
-				t.Errorf("panic was swallowed by the compress teardown: %v", rec)
-			}
-		}()
-		app.ServeHTTP(w, req)
-	}()
-
-	if w.Code == http.StatusInternalServerError && strings.Contains(w.Body.String(), "partial") {
-		t.Errorf("unexpected corrupt output: %d %q", w.Code, w.Body.String())
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 after commit; body: %q", w.Code, w.Body.String())
 	}
+	if got := w.Header().Get("Content-Encoding"); got != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", got)
+	}
+
+	// The gzip stream itself contains exactly the committed payload and ends
+	// cleanly, so a client can decompress all of it.
+	zr, err := gzip.NewReader(bytes.NewReader(w.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("gzip stream was not closed cleanly: %v", err)
+	}
+	decoded := make([]byte, size)
+	if _, err := io.ReadFull(zr, decoded); err != nil {
+		t.Fatalf("decompressing committed body: %v", err)
+	}
+	if string(decoded) != payload {
+		t.Fatalf("decoded body = %q, want %d A's", decoded, size)
+	}
+
+	// Recover observed the propagated panic and rendered its error after the
+	// already-committed gzip bytes (the stream above remains intact).
+	tail := w.Body.String()[max(0, w.Body.Len()-200):]
+	if !strings.Contains(tail, `"message":"Internal Server Error"`) {
+		t.Errorf("panic did not reach Recover; body tail = %q", tail)
+	}
+}
+
+// Invalid configuration must fail at construction time, not on the first
+// request that happens to need compression.
+func TestCompressWithLevel_InvalidLevelPanicsEagerly(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("CompressWithLevel should panic on an invalid gzip level")
+		}
+	}()
+	CompressWithLevel(gzip.BestCompression + 1)
 }
 
 func TestCompress_ReturnedErrorBeforeCommit_Clean400(t *testing.T) {

@@ -29,6 +29,35 @@ func TestCustomPrefixServesProfiles(t *testing.T) {
 	}
 }
 
+// A trailing slash in Prefix must not create routes containing "//".
+func TestTrailingSlashPrefixNormalized(t *testing.T) {
+	app := zen.New(":0")
+	app.Install(New(Config{Prefix: "/prof/"}))
+
+	for _, path := range []string{"/prof/", "/prof/heap"} {
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s = %d, want 200", path, rec.Code)
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	app.ServeHTTP(rec, httptest.NewRequest("GET", "/prof//heap", nil))
+	if rec.Code == http.StatusOK {
+		t.Error("/prof//heap unexpectedly served by a double-slash route")
+	}
+}
+
+func TestNewPanicsOnMultipleConfigs(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("New should panic on more than one Config")
+		}
+	}()
+	New(Config{}, Config{})
+}
+
 func TestSubgroup(t *testing.T) {
 	app := zen.New(":0")
 	app.Group("/internal").Install(New())

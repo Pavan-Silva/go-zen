@@ -12,14 +12,17 @@ import (
 
 func TestOAuth2Auth_Success(t *testing.T) {
 	introspectServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" {
-			t.Fatalf("method = %s, want POST", r.Method)
+		if r.Method != http.MethodPost {
+			serverFailf(t, w, "method = %s, want POST", r.Method)
+			return
 		}
 		if err := r.ParseForm(); err != nil {
-			t.Fatal(err)
+			serverFailf(t, w, "parse form: %v", err)
+			return
 		}
 		if r.Form.Get("token") != "valid-token" {
-			t.Fatalf("token = %q, want %q", r.Form.Get("token"), "valid-token")
+			serverFailf(t, w, "token = %q, want %q", r.Form.Get("token"), "valid-token")
+			return
 		}
 		info := OAuth2TokenInfo{
 			Active:    true,
@@ -30,7 +33,7 @@ func TestOAuth2Auth_Success(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(info); err != nil {
-			t.Fatal(err)
+			serverFailf(t, w, "encode response: %v", err)
 		}
 	}))
 	defer introspectServer.Close()
@@ -61,7 +64,7 @@ func TestOAuth2Auth_Inactive(t *testing.T) {
 		info := OAuth2TokenInfo{Active: false}
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(info); err != nil {
-			t.Fatal(err)
+			serverFailf(t, w, "encode response: %v", err)
 		}
 	}))
 	defer introspectServer.Close()
@@ -88,7 +91,7 @@ func TestOAuth2Auth_Expired(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(info); err != nil {
-			t.Fatal(err)
+			serverFailf(t, w, "encode response: %v", err)
 		}
 	}))
 	defer introspectServer.Close()
@@ -115,7 +118,7 @@ func TestOAuth2Auth_ExpiresThisSecond(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(info); err != nil {
-			t.Fatal(err)
+			serverFailf(t, w, "encode response: %v", err)
 		}
 	}))
 	defer introspectServer.Close()
@@ -159,7 +162,7 @@ func TestOAuth2Auth_CustomClaimsFunc(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(info); err != nil {
-			t.Fatal(err)
+			serverFailf(t, w, "encode response: %v", err)
 		}
 	}))
 	defer introspectServer.Close()
@@ -197,7 +200,7 @@ func TestOAuth2Auth_UsernameFallback(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(info); err != nil {
-			t.Fatal(err)
+			serverFailf(t, w, "encode response: %v", err)
 		}
 	}))
 	defer introspectServer.Close()

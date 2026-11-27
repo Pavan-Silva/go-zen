@@ -1,9 +1,14 @@
 // Package rbac provides role-based access control for zen applications. An
 // Authorizer maps roles — with transitive inheritance — to exact
-// resource:action permissions and creates authorization middleware. Each
-// Authorizer is independent: there is no package-global registry, and
-// middleware captures the Authorizer it was created from. The package does not
-// depend on the zen core.
+// resource:action permissions. Role definitions and checks (HasRole,
+// HasPermission, and friends) are independent of the zen core: callers supply
+// the roles directly. The *Middleware adapters integrate with zen through
+// auth.Middleware, which is the only reason this package imports zen and auth.
+//
+// Each Authorizer is independent: there is no package-global registry, and
+// middleware captures the Authorizer it was created from. Configure and mutate
+// an Authorizer at startup only; it must not be mutated after serving begins
+// because permission checks read its snapshots without locking.
 package rbac
 
 import (
@@ -43,8 +48,11 @@ type Role struct {
 }
 
 // Authorizer holds role definitions and their resolved permission sets.
-// Configure it before serving requests; after that it is read-only. Its zero
-// value is an empty Authorizer that grants no permissions.
+// Configure it before serving requests; it must not be mutated afterward
+// (AddRoles is startup-only and unsafe to call concurrently with checks).
+// Middleware captures the same Authorizer, so later mutations would also
+// change authorization for already-registered routes. Its zero value is an
+// empty Authorizer that grants no permissions.
 type Authorizer struct {
 	defs  map[string]Role
 	roles map[string]map[string]struct{}
@@ -81,9 +89,10 @@ func MustFile(path string) *Authorizer {
 }
 
 // AddRoles adds role definitions to the Authorizer and returns it for
-// chaining. Re-adding a role replaces its previous definition while other
-// roles are preserved. Inheritance resolves against every role in the
-// Authorizer, so a role may inherit from one added earlier or later.
+// chaining. Call it during startup only: the Authorizer must not be mutated
+// after serving begins. Re-adding a role replaces its previous definition
+// while other roles are preserved. Inheritance resolves against every role in
+// the Authorizer, so a role may inherit from one added earlier or later.
 func (a *Authorizer) AddRoles(roles ...Role) *Authorizer {
 	if a.defs == nil {
 		a.defs = make(map[string]Role, len(roles))

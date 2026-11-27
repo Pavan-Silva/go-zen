@@ -1,4 +1,6 @@
-// Package env provides helpers for reading configuration from environment variables.
+// Package env provides helpers for reading configuration from environment
+// variables. An empty string is treated as unset: the Get* helpers return the
+// supplied default and the MustGet* helpers panic, just as for a missing key.
 package env
 
 import (
@@ -8,7 +10,8 @@ import (
 	"time"
 )
 
-// GetString returns the environment variable value or default if not set.
+// GetString returns the environment variable value, or default when the
+// variable is missing or empty.
 func GetString(key, defaultValue string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -40,7 +43,9 @@ func GetDuration(key string, defaultValue time.Duration) time.Duration {
 	return defaultValue
 }
 
-// MustGetString returns the environment variable or panics if not set.
+// MustGetString returns the environment variable or panics if it is unset or
+// empty. The panic message contains only the key, never the value, so secrets
+// are not leaked into logs or stack traces.
 func MustGetString(key string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -80,12 +85,13 @@ func lookupEnv[T any](key string, parse func(string) (T, error)) (T, bool) {
 }
 
 // mustEnv parses a required environment variable of the given kind, panicking
-// when it is unset or cannot be parsed.
+// when it is unset or cannot be parsed. The raw value is deliberately omitted
+// from the panic message: it may be a secret.
 func mustEnv[T any](key string, parse func(string) (T, error), kind string) T {
 	v := MustGetString(key)
 	parsed, err := parse(v)
 	if err != nil {
-		panic(fmt.Sprintf("environment variable %s is not a valid %s: %s", key, kind, v))
+		panic(fmt.Sprintf("environment variable %s is not a valid %s", key, kind))
 	}
 	return parsed
 }

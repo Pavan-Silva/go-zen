@@ -31,6 +31,7 @@ type Ctx struct {
 	Response   http.ResponseWriter
 	Request    *http.Request
 	queryCache url.Values
+	paramNames []string // cached wildcard names for the matched route
 	next       HandlerFunc
 	engine     *Engine
 	state      *ctxState

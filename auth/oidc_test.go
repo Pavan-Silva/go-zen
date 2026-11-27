@@ -5,23 +5,37 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/golang-jwt/jwt/v5"
 )
 
+// httptest.Server handlers run on their own goroutine: t.Fatalf there only
+// terminates that goroutine, leaving the client to observe a bogus response.
+// Record the failure with t.Errorf (safe from any goroutine) and answer with an
+// explicit error status instead.
+func serverFailf(t *testing.T, w http.ResponseWriter, format string, args ...any) {
+	t.Helper()
+	t.Errorf(format, args...)
+	http.Error(w, "test handler assertion failed", http.StatusBadRequest)
+}
+
 // With SkipTokenVerification the bearer token is treated as opaque and passed
 // straight to the userinfo endpoint; no JWT parsing happens.
 func TestOIDCAuth_Success(t *testing.T) {
 	userinfoServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" {
-			t.Fatalf("method = %s, want GET", r.Method)
+		if r.Method != http.MethodGet {
+			serverFailf(t, w, "method = %s, want GET", r.Method)
+			return
 		}
 		if r.Header.Get("Authorization") != "Bearer valid-token" {
-			t.Fatalf("Authorization = %q", r.Header.Get("Authorization"))
+			serverFailf(t, w, "Authorization = %q", r.Header.Get("Authorization"))
+			return
 		}
 		if r.Header.Get("Accept") != "application/json" {
-			t.Fatalf("Accept = %q", r.Header.Get("Accept"))
+			serverFailf(t, w, "Accept = %q", r.Header.Get("Accept"))
+			return
 		}
 		info := OIDCUserInfo{
 			Sub:               "user-1",
@@ -36,7 +50,7 @@ func TestOIDCAuth_Success(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(info); err != nil {
-			t.Fatal(err)
+			serverFailf(t, w, "encode response: %v", err)
 		}
 	}))
 	defer userinfoServer.Close()
@@ -106,13 +120,13 @@ func TestOIDCAuth_UserInfoFails(t *testing.T) {
 }
 
 func TestOIDCAuth_DefaultEndpoint(t *testing.T) {
-	var called bool
+	var called atomic.Bool
 	userinfoServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		called = true
+		called.Store(true)
 		info := OIDCUserInfo{Sub: "user-1"}
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(info); err != nil {
-			t.Fatal(err)
+			serverFailf(t, w, "encode response: %v", err)
 		}
 	}))
 	defer userinfoServer.Close()
@@ -132,7 +146,7 @@ func TestOIDCAuth_DefaultEndpoint(t *testing.T) {
 	}
 
 	// Should have called issuer + /oauth2/v2/userinfo
-	if !called {
+	if !called.Load() {
 		t.Fatal("expected userinfo call with default endpoint")
 	}
 }
@@ -145,7 +159,7 @@ func TestOIDCAuth_CustomClaimsFunc(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(info); err != nil {
-			t.Fatal(err)
+			serverFailf(t, w, "encode response: %v", err)
 		}
 	}))
 	defer userinfoServer.Close()
@@ -211,7 +225,7 @@ func TestOIDCAuth_VerificationAcceptsValidToken(t *testing.T) {
 		info := OIDCUserInfo{Sub: "user-1"}
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(info); err != nil {
-			t.Fatal(err)
+			serverFailf(t, w, "encode response: %v", err)
 		}
 	}))
 	defer userinfoServer.Close()

@@ -36,11 +36,17 @@ func (b *BasicAuth) Challenge(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Basic realm=%q`, realm))
 }
 
-// APIKeyAuth implements API key authentication via header or query param.
+// APIKeyAuth implements API key authentication via HTTP header. Reading the
+// key from the query string is opt-in because URLs are routinely recorded in
+// server logs, browser history, proxies, and Referer headers; a leaked key can
+// then be replayed. Prefer HeaderName and enable AllowQueryToken only when a
+// client cannot set headers (for example, a plain <img> or <script> tag).
 type APIKeyAuth struct {
-	HeaderName string                          // HTTP header name for the API key (e.g. "X-API-Key").
-	QueryParam string                          // Query parameter name for the API key (e.g. "api_key").
-	Validate   func(key string) (*User, error) // Function to validate the API key and return a User.
+	HeaderName string // HTTP header name for the API key (e.g. "X-API-Key").
+
+	QueryParam      string                          // Query parameter name for the API key, used only when AllowQueryToken is true.
+	AllowQueryToken bool                            // Explicit opt-in to accept the key from QueryParam; false by default.
+	Validate        func(key string) (*User, error) // Function to validate the API key and return a User.
 }
 
 // Authenticate validates the incoming token/key parameter.
@@ -57,7 +63,7 @@ func (a *APIKeyAuth) Authenticate(r *http.Request) (*User, error) {
 	}
 
 	key = r.Header.Get(headerName)
-	if key == "" && a.QueryParam != "" {
+	if key == "" && a.AllowQueryToken && a.QueryParam != "" {
 		key = r.URL.Query().Get(a.QueryParam)
 	}
 

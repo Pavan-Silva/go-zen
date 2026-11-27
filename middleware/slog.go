@@ -2,15 +2,20 @@ package middleware
 
 import (
 	"log/slog"
-	"net/http"
 	"time"
 
 	"github.com/Pavan-Silva/go-zen/v2"
 )
 
 // SlogLogger logs one structured record per request. With no argument it uses
-// slog.Default(); 5xx responses and handler errors are logged at error level.
+// slog.Default(); at most one custom logger may be passed. More than one is a
+// misconfiguration and panics. 5xx responses and handler errors are logged at
+// error level.
 func SlogLogger(logger ...*slog.Logger) zen.HandlerFunc {
+	if len(logger) > 1 {
+		panic("middleware: SlogLogger accepts at most one logger")
+	}
+
 	var log *slog.Logger
 	if len(logger) > 0 && logger[0] != nil {
 		log = logger[0]
@@ -21,21 +26,7 @@ func SlogLogger(logger ...*slog.Logger) zen.HandlerFunc {
 	return func(c zen.Ctx) error {
 		start := time.Now()
 
-		rw := rwPool.Get().(*responseWriter)
-		rw.ResponseWriter = c.Response
-		rw.status = http.StatusOK
-		rw.written = 0
-		rw.wrote = false
-		c.Response = rw
-
-		var handlerErr error
-		defer func() {
-			// Render the error before restoring the wrapped writer so the
-			// logged status and byte count reflect the real error response.
-			if handlerErr != nil && !rw.wrote {
-				_ = c.Fail(handlerErr)
-			}
-
+		return withResponseWriter(c, func(rw *responseWriter, handlerErr error) {
 			attrs := make([]slog.Attr, 0, 8)
 			attrs = append(attrs,
 				slog.String("method", c.Request.Method),
@@ -57,13 +48,6 @@ func SlogLogger(logger ...*slog.Logger) zen.HandlerFunc {
 				}
 			}
 			log.LogAttrs(c.Request.Context(), level, "http request", attrs...)
-
-			c.Response = rw.ResponseWriter
-			rw.ResponseWriter = nil
-			rwPool.Put(rw)
-		}()
-
-		handlerErr = c.Next()
-		return handlerErr
+		})
 	}
 }

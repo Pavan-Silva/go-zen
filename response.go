@@ -16,33 +16,15 @@ const (
 	contentTypeText = "text/plain; charset=utf-8"
 )
 
-// Immutable header values shared by responses. Treating them as read-only
-// avoids one slice allocation per response.
-var (
-	contentTypeJSONValue = []string{contentTypeJSON}
-	contentTypeXMLValue  = []string{contentTypeXML}
-	contentTypeHTMLValue = []string{contentTypeHTML}
-	contentTypeTextValue = []string{contentTypeText}
-)
-
-// setContentType sets the Content-Type header only when absent.
+// setContentType sets the Content-Type header only when absent. Header.Set
+// stores a fresh value slice so callers can never mutate a shared response
+// header value.
 func (c *Ctx) setContentType(ct string) {
 	h := c.Response.Header()
 	if _, exists := h["Content-Type"]; exists {
 		return
 	}
-	switch ct {
-	case contentTypeJSON:
-		h["Content-Type"] = contentTypeJSONValue
-	case contentTypeXML:
-		h["Content-Type"] = contentTypeXMLValue
-	case contentTypeHTML:
-		h["Content-Type"] = contentTypeHTMLValue
-	case contentTypeText:
-		h["Content-Type"] = contentTypeTextValue
-	default:
-		h["Content-Type"] = []string{ct}
-	}
+	h.Set("Content-Type", ct)
 }
 
 // writeString writes s without allocating a []byte copy. Writers that support

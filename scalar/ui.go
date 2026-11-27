@@ -27,22 +27,22 @@ func init() {
 	sub, err := fs.Sub(uiDist, "assets/dist")
 	if err != nil {
 		// Embedded at compile time; unreachable unless the build is broken.
-		log.Debug("scalar: embedded UI assets unavailable: %v", err)
+		log.Error("scalar: embedded UI assets unavailable: %v", err)
 		return
 	}
 	uiAssets = http.FS(sub)
 
 	data, err := uiDist.ReadFile("assets/dist/index.html")
 	if err != nil {
-		log.Debug("scalar: embedded index.html unavailable: %v", err)
+		log.Error("scalar: embedded index.html unavailable: %v", err)
 		return
 	}
 	uiTemplate = string(data)
 }
 
 // UIHTML renders the documentation bootstrap page for the given spec URL,
-// asset URL prefix (which must end in "/"), and UI init options.
-func UIHTML(specPath, assetsPath string, opts map[string]any) string {
+// asset URL prefix (which must end in "/"), and Scalar UI init options.
+func UIHTML(specPath, assetsPath string, uiOpts map[string]any) string {
 	// The embedded UI HTML may contain literal '%' characters (CSS, JS), so
 	// positional format verbs must be substituted with strings.Replace instead
 	// of fmt.Sprintf, which would corrupt them.
@@ -50,11 +50,9 @@ func UIHTML(specPath, assetsPath string, opts map[string]any) string {
 	html = strings.Replace(html, "%[2]s", system.Version, 1)
 	html = strings.ReplaceAll(html, "%[3]s", assetsPath)
 
-	if extraOpts := swaggerUIOptionsString(opts); extraOpts != "" {
-		html = strings.Replace(html, "// ui-extra-options", extraOpts, 1)
-	} else {
-		html = strings.Replace(html, "// ui-extra-options", "", 1)
-	}
+	// Replacing with "" when there are no options is the same operation, so
+	// the extra if/else branch was redundant.
+	html = strings.Replace(html, "// ui-extra-options", uiOptionsString(uiOpts), 1)
 
 	return html
 }
@@ -64,19 +62,19 @@ func Assets() http.FileSystem {
 	return uiAssets
 }
 
-// swaggerUIOptionsString serializes a map of UI init options (forwarded to
+// uiOptionsString serializes a map of Scalar UI init options (forwarded to
 // Scalar.createApiReference) into indented JavaScript object-literal lines.
 // Each value is marshaled as a JSON literal so that strings, booleans,
 // numbers, arrays, and nested objects are all represented correctly. Returns
 // an empty string when the map is empty.
-func swaggerUIOptionsString(opts map[string]any) string {
-	if len(opts) == 0 {
+func uiOptionsString(uiOpts map[string]any) string {
+	if len(uiOpts) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	first := true
-	for _, k := range slices.Sorted(maps.Keys(opts)) {
-		v := opts[k]
+	for _, k := range slices.Sorted(maps.Keys(uiOpts)) {
+		v := uiOpts[k]
 		j, err := jsonv2.Marshal(v, jsonv1.DefaultOptionsV1())
 		if err != nil {
 			log.Debug("scalar: skipping UI option %q: %v", k, err)

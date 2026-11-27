@@ -133,6 +133,25 @@ func TestBindJSON_NonStruct(t *testing.T) {
 	}
 }
 
+func TestBindJSON_DuplicateKeysRejected(t *testing.T) {
+	app := New(":0")
+	var captured struct {
+		Name string `json:"name"`
+	}
+	app.POST("/duplicate", func(c Ctx) error { return c.BindJSON(&captured) })
+
+	body := strings.NewReader(`{"name":"first","name":"second"}`)
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("POST", "/duplicate", body))
+
+	if w.Code != 400 {
+		t.Fatalf("status = %d, want 400; body: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(strings.ToLower(w.Body.String()), "duplicate") {
+		t.Fatalf("body = %q, want a duplicate-key error", w.Body.String())
+	}
+}
+
 func TestJSON_Response(t *testing.T) {
 	app := New(":0")
 	app.GET("/json", func(c Ctx) error {
@@ -213,3 +232,27 @@ func BenchmarkJSON(b *testing.B) {
 		app.ServeHTTP(w, req)
 	}
 }
+
+func TestCustomJSONSerializerHeaders(t *testing.T) {
+	app := New(":0")
+	app.JSONSerializer = headerSettingSerializer{}
+	app.GET("/json", func(c Ctx) error { return c.JSON(200, map[string]string{"ok": "yes"}) })
+
+	req := httptest.NewRequest("GET", "/json", nil)
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if got := w.Header().Get("Content-Type"); got != "application/vnd.test+json" {
+		t.Fatalf("Content-Type = %q, want %q", got, "application/vnd.test+json")
+	}
+}
+
+type headerSettingSerializer struct{}
+
+func (headerSettingSerializer) Serialize(c *Ctx, v any, _ string) error {
+	c.Response.Header().Set("Content-Type", "application/vnd.test+json")
+	_, err := c.Response.Write([]byte(`{"ok":"yes"}`))
+	return err
+}
+
+func (headerSettingSerializer) Deserialize(*Ctx, any) error { return nil }

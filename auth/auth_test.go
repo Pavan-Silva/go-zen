@@ -34,6 +34,15 @@ func TestValidatePassword_Empty(t *testing.T) {
 	}
 }
 
+func TestHashPassword_PanicsOnMultipleCosts(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("HashPassword should panic on more than one cost")
+		}
+	}()
+	_, _ = HashPassword("secret123", 4, 10)
+}
+
 func TestValidatePassword_InvalidFormat(t *testing.T) {
 	if ValidatePassword("nodelimiter", "secret") {
 		t.Fatal("hash without delimiter should not validate")
@@ -244,7 +253,8 @@ func TestAPIKeyAuth_Header(t *testing.T) {
 
 func TestAPIKeyAuth_QueryParam(t *testing.T) {
 	auth := &APIKeyAuth{
-		QueryParam: "api_key",
+		QueryParam:      "api_key",
+		AllowQueryToken: true,
 		Validate: func(key string) (*User, error) {
 			if key == "valid-key" {
 				return &User{ID: "1"}, nil
@@ -261,6 +271,28 @@ func TestAPIKeyAuth_QueryParam(t *testing.T) {
 	}
 	if user.ID != "1" {
 		t.Fatalf("id = %q, want %q", user.ID, "1")
+	}
+}
+
+// Query strings leak through logs, browser history, proxies, and Referer
+// headers, so a configured QueryParam must not be read without an explicit
+// opt-in.
+func TestAPIKeyAuth_QueryParamRejectedByDefault(t *testing.T) {
+	validated := false
+	auth := &APIKeyAuth{
+		QueryParam: "api_key",
+		Validate: func(string) (*User, error) {
+			validated = true
+			return &User{ID: "1"}, nil
+		},
+	}
+
+	req := httptest.NewRequest("GET", "/?api_key=valid-key", nil)
+	if _, err := auth.Authenticate(req); err == nil {
+		t.Fatal("query token was accepted without AllowQueryToken")
+	}
+	if validated {
+		t.Fatal("Validate must not be called for an ignored query token")
 	}
 }
 
@@ -323,6 +355,18 @@ func TestSessionAuth_MissingCookie(t *testing.T) {
 	}
 }
 
+func TestSessionAuth_EmptySessionID(t *testing.T) {
+	store := NewInMemorySessionStore(0)
+	auth := &SessionAuth{CookieName: "session_id", Store: store}
+
+	req := httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(&http.Cookie{Name: "session_id", Value: ""})
+
+	if _, err := auth.Authenticate(req); !errors.Is(err, errEmptySessionID) {
+		t.Fatalf("error = %v, want errEmptySessionID", err)
+	}
+}
+
 func TestSessionAuth_InvalidSession(t *testing.T) {
 	store := NewInMemorySessionStore(0)
 	auth := &SessionAuth{
@@ -356,6 +400,43 @@ func TestInMemorySessionStore(t *testing.T) {
 	_, err = store.Get("nonexistent")
 	if err == nil {
 		t.Fatal("should error for nonexistent session")
+	}
+}
+
+func TestInMemorySessionStore_EmptyID(t *testing.T) {
+	store := NewInMemorySessionStore(0)
+	store.Set("", &User{ID: "1"})
+	if _, err := store.Get(""); !errors.Is(err, errEmptySessionID) {
+		t.Fatalf("error = %v, want errEmptySessionID", err)
+	}
+}
+
+// Get and CleanupExpired must treat now == expiresAt as expired; the old
+// cleanup used now.After(expiresAt) and kept sessions that Get had rejected.
+func TestInMemorySessionStore_ExpiryBoundary(t *testing.T) {
+	store := NewInMemorySessionStore(time.Minute)
+	store.StopCleanup()
+
+	boundary := time.Now()
+	store.mu.Lock()
+	store.sessions["at-boundary"] = sessionEntry{user: &User{ID: "1"}, expiresAt: boundary}
+	store.sessions["just-after"] = sessionEntry{user: &User{ID: "2"}, expiresAt: boundary.Add(time.Nanosecond)}
+	store.mu.Unlock()
+
+	store.cleanupExpiredAt(boundary)
+
+	store.mu.RLock()
+	_, atBoundary := store.sessions["at-boundary"]
+	_, justAfter := store.sessions["just-after"]
+	store.mu.RUnlock()
+	if atBoundary {
+		t.Error("session expiring exactly now must be removed")
+	}
+	if !justAfter {
+		t.Error("session expiring one nanosecond later must be kept")
+	}
+	if !sessionExpired(time.Minute, boundary, boundary) {
+		t.Error("sessionExpired must treat now == expiry as expired")
 	}
 }
 

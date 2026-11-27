@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -629,5 +630,20 @@ func TestParam_Missing(t *testing.T) {
 
 	if captured != "" {
 		t.Fatalf("id = %q, want empty", captured)
+	}
+}
+
+func TestContentType_HeaderValuesNotShared(t *testing.T) {
+	app := New(":0")
+	app.GET("/x", func(c Ctx) error { return c.String(http.StatusOK, "x") })
+
+	first := httptest.NewRecorder()
+	app.ServeHTTP(first, httptest.NewRequest("GET", "/x", nil))
+	first.Header()["Content-Type"][0] = "text/poisoned"
+
+	second := httptest.NewRecorder()
+	app.ServeHTTP(second, httptest.NewRequest("GET", "/x", nil))
+	if got := second.Header().Get("Content-Type"); got != contentTypeText {
+		t.Fatalf("second Content-Type = %q, want %q", got, contentTypeText)
 	}
 }

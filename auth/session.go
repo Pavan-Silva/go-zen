@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+var errEmptySessionID = errors.New("auth: empty session ID")
+
 // SessionAuth implements session-based authentication using cookies.
 type SessionAuth struct {
 	CookieName string       // Name of the cookie that holds the session ID.
@@ -34,6 +36,9 @@ func (s *SessionAuth) Authenticate(r *http.Request) (*User, error) {
 	if err != nil {
 		return nil, errors.New("missing session cookie")
 	}
+	if cookie.Value == "" {
+		return nil, errEmptySessionID
+	}
 
 	return s.Store.Get(cookie.Value)
 }
@@ -53,7 +58,14 @@ type InMemorySessionStore struct {
 	once     sync.Once
 }
 
-// NewInMemorySessionStore creates a new in-memory session store.
+// NewInMemorySessionStore creates a new in-memory session store. With a
+// positive ttl it starts a background cleanup goroutine; call StopCleanup when
+// the store is no longer needed so the goroutine does not leak. Register it as
+// an Engine shutdown hook, which runs after in-flight requests have drained:
+//
+//	app := zen.New(":8080")
+//	store := auth.NewInMemorySessionStore(15 * time.Minute)
+//	app.OnShutdown(store.StopCleanup)
 func NewInMemorySessionStore(ttl time.Duration) *InMemorySessionStore {
 	store := &InMemorySessionStore{
 		sessions: make(map[string]sessionEntry),
@@ -93,8 +105,12 @@ func (s *InMemorySessionStore) StopCleanup() {
 	s.once.Do(func() { close(s.stop) })
 }
 
-// Get retrieves a session by ID.
+// Get retrieves a session by ID. An empty ID is always invalid.
 func (s *InMemorySessionStore) Get(sessionID string) (*User, error) {
+	if sessionID == "" {
+		return nil, errEmptySessionID
+	}
+
 	// Re-check expiry under the write lock so a concurrent Set cannot refresh
 	// a session between the lookup and its deletion.
 	s.mu.Lock()
@@ -103,15 +119,20 @@ func (s *InMemorySessionStore) Get(sessionID string) (*User, error) {
 	if !ok {
 		return nil, errors.New("invalid session")
 	}
-	if s.ttl > 0 && !time.Now().Before(entry.expiresAt) {
+	if sessionExpired(s.ttl, entry.expiresAt, time.Now()) {
 		delete(s.sessions, sessionID)
 		return nil, errors.New("session expired")
 	}
 	return entry.user, nil
 }
 
-// Set stores a session for the given session ID.
+// Set stores a session for the given session ID. Empty IDs are ignored and
+// can never be looked up.
 func (s *InMemorySessionStore) Set(sessionID string, user *User) {
+	if sessionID == "" {
+		return
+	}
+
 	s.mu.Lock()
 	var expiresAt time.Time
 	if s.ttl > 0 {
@@ -121,17 +142,29 @@ func (s *InMemorySessionStore) Set(sessionID string, user *User) {
 	s.mu.Unlock()
 }
 
-// CleanupExpired removes all expired sessions.
+// CleanupExpired removes all expired sessions. It uses the same expiry
+// boundary as Get: a session is expired once now is not before expiresAt.
 func (s *InMemorySessionStore) CleanupExpired() {
-	if s.ttl == 0 {
+	if s.ttl <= 0 {
 		return
 	}
-	now := time.Now()
+	s.cleanupExpiredAt(time.Now())
+}
+
+// cleanupExpiredAt is CleanupExpired with an injectable clock so the expiry
+// boundary can be tested without sleeping.
+func (s *InMemorySessionStore) cleanupExpiredAt(now time.Time) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	for k, v := range s.sessions {
-		if now.After(v.expiresAt) {
+		if sessionExpired(s.ttl, v.expiresAt, now) {
 			delete(s.sessions, k)
 		}
 	}
-	s.mu.Unlock()
+}
+
+// sessionExpired reports whether a session with the given expiresAt is no
+// longer valid at now. The boundary is inclusive: now == expiresAt is expired.
+func sessionExpired(ttl time.Duration, expiresAt, now time.Time) bool {
+	return ttl > 0 && !now.Before(expiresAt)
 }

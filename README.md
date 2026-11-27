@@ -52,7 +52,7 @@ func main() {
 }
 ```
 
-Handlers return `error`. Return a response helper directly (`return c.JSON(...)`) or an `error` value; the engine turns non-nil errors into a JSON error response. Use `zen.BadRequest`, `zen.NotFound`, `zen.Unauthorized`, and `zen.Forbidden` for common cases. Middleware that replaces `c.Response` should call `c.Fail(err)` before restoring it so the error response reaches the wrapper.
+Handlers return `error`. Return a response helper directly (`return c.JSON(...)`) or an `error` value; the engine turns non-nil errors into a JSON error response. Use the `HTTPError` constructors `zen.BadRequest`, `zen.NotFound`, `zen.Unauthorized`, `zen.Forbidden`, `zen.InternalServerError`, and `zen.RequestEntityTooLarge` for common cases, build `&zen.HTTPError{Status: ..., Message: ..., Data: ...}` for other statuses, or use `zen.NewHTTPError(err)` to unwrap a status-bearing error (plain errors become 500). Explicit 5xx messages are preserved; other 5xx responses use the canonical status text.
 
 ### Installing features
 
@@ -63,7 +63,40 @@ app.Install(openapi.New(), pprof.New())
 app.Group("/internal").Install(pprof.New())
 ```
 
+Profiling endpoints are **unauthenticated** and can expose heap, goroutine, and trace data. Mount `pprof.New()` only on a protected group or behind a private network boundary; never expose it publicly:
+
+```go
+app.Group("/internal", auth.Middleware(authenticator)).Install(pprof.New())
+```
+
+For HTTP methods without a dedicated helper (for example `TRACE` or `PROPFIND`), use `RouterGroup.Handle(method, pattern, handlers...)`; it takes the same zen handlers and group middleware as `GET`/`POST`. To reuse a standard-library handler, wrap it with `zen.FromHTTPHandler` so it stays in the zen handler chain:
+
+```go
+app.Handle("TRACE", "/echo", func(c zen.Ctx) error {
+    return c.String(200, "trace")
+})
+app.GET("/metrics", zen.FromHTTPHandler(promhttp.Handler()))
+```
+
 ### Errors and shutdown
+
+`Ctx.Fail(err)` renders an error immediately through the response writer currently on the context. Middleware that wraps or replaces `c.Response` must call `c.Fail(err)` on a downstream error **before** restoring the original writer, so the error response passes through the wrapper. `Fail` is a no-op when the response is already committed or an error response has been rendered, so both middleware and the engine's final error path can call it safely:
+
+```go
+func wrapper(next zen.HandlerFunc) zen.HandlerFunc {
+    return func(c zen.Ctx) error {
+        original := c.Response
+        w := &recordingWriter{ResponseWriter: original}
+        c.Response = w
+        err := c.Next()
+        c.Response = original
+        if err != nil {
+            _ = c.Fail(err) // renders through w, before it is detached
+        }
+        return err
+    }
+}
+```
 
 Customize error responses with `ErrorHandler`; it also receives engine-level errors such as body-limit rejections:
 
@@ -73,7 +106,7 @@ app.ErrorHandler = func(c zen.Ctx, err error) {
 }
 ```
 
-`Run`/`RunTLS` shut down on SIGINT/SIGTERM. For programmatic control, call `Shutdown(ctx)`; register cleanup with `OnShutdown`. Shutdown is idempotent and hooks run once after in-flight requests drain:
+`Run`/`RunTLS` shut down on SIGINT/SIGTERM and log listen errors. `RunE()` and `RunTLSE(certFile, keyFile)` return those errors instead; a graceful shutdown returns nil. All four use the same shutdown path and are single-use after `Shutdown` (create a new engine to restart). For programmatic control, call `Shutdown(ctx)`; register cleanup with `OnShutdown`. Shutdown is idempotent: hooks run at most once after in-flight requests drain, and are skipped when the shutdown context expires (the error is returned to the caller). Pass `zen.Config{DisableBanner: true}` to `zen.New` to suppress the startup banner (useful for embedded or non-interactive services):
 
 ```go
 app.OnShutdown(func() { db.Close() })
@@ -83,6 +116,12 @@ go app.Run()
 ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 defer cancel()
 _ = app.Shutdown(ctx)
+
+// error-returning startup, without the banner:
+svc := zen.New(":8081", zen.Config{DisableBanner: true})
+if err := svc.RunE(); err != nil {
+    log.Fatal(err)
+}
 ```
 
 Add structured request logging with the slog middleware:
@@ -90,6 +129,8 @@ Add structured request logging with the slog middleware:
 ```go
 app.Use(middleware.SlogLogger(slog.Default()))
 ```
+
+The add-on packages (`auth`, `rbac`, `openapi`, `scalar`, `pprof`) intentionally share the unexported `internal/log` and `internal/system` infrastructure so logging and version metadata stay consistent. Those helpers are implementation details, not public APIs; the add-ons otherwise remain independent of one another and of the core's auth/docs surface.
 
 ### Auth, RBAC, and API docs
 
@@ -120,7 +161,11 @@ app.GET("/admin", authz.RequireRole("admin"), func(c zen.Ctx) error {
 app.Install(openapi.New()) // or openapi.New(openapi.Config{SwagInstance: "v1"}) for swag init --instanceName v1
 ```
 
-`auth.GetUser(c)` and `auth.GetClaim(c, key)` replace the old `Ctx` methods; the current user's roles are available as `auth.GetUser(c).Roles`. Use `rbac.HasRole`/`HasAnyRole`/`HasAllRoles` for role checks and `authz.HasPermission`/`HasAnyPermission`/`HasAllPermissions` for permission checks. Middleware is available as `authz.RequireRole`/`RequireAnyRole`/`RequireAllRoles` and `authz.RequirePermission`/`RequireAnyPermission`/`RequireAllPermissions`. Use `rbac.WithFile(...)` when you want an error instead of a panic. For OIDC, set `auth.OIDCAuth{SigningMethods: []string{"RS256"}, ClientID: "..."}`; token verification fails closed without an explicit algorithm allowlist. For custom docs paths or UI options, install `openapi.New(openapi.Config{...})` on the engine or any group.
+`auth.GetUser(c)` and `auth.GetClaim(c, key)` replace the old `Ctx` methods; the current user's roles are available as `auth.GetUser(c).Roles`. Use `rbac.HasRole`/`HasAnyRole`/`HasAllRoles` for role checks and `authz.HasPermission`/`HasAnyPermission`/`HasAllPermissions` for permission checks. Middleware is available as `authz.RequireRole`/`RequireAnyRole`/`RequireAllRoles` and `authz.RequirePermission`/`RequireAnyPermission`/`RequireAllPermissions`. Use `rbac.WithFile(...)` when you want an error instead of a panic; the option-style RBAC constructors were removed, but the constructor-style `rbac.WithFile`, `rbac.WithRoles`, and `rbac.MustFile` remain.
+
+For OIDC, set `auth.OIDCAuth{SigningMethods: []string{"RS256"}, ClientID: "...", KeyFunc: ...}`: `SigningMethods` is an explicit allowlist of accepted JWT algorithms and, together with `KeyFunc`, is required unless `SkipTokenVerification` is true. Verification fails closed without both (and `none` is never accepted). JWT accepts HMAC signing methods only. API keys are read from the `X-API-Key` header (or `HeaderName`) by default; query-string credentials are opt-in via `auth.APIKeyAuth{QueryParam: "api_key", AllowQueryToken: true}` because URLs end up in logs, history, and `Referer` headers — prefer header auth when the client can set headers. If you create an `auth.NewInMemorySessionStore` with a positive TTL, it starts a cleanup goroutine — register `store.StopCleanup` with `app.OnShutdown` (or call it in tests) so it does not leak.
+
+For custom docs paths or UI options, use the renamed `UIOptions` field and install `openapi.New(openapi.Config{SpecPath: "/spec.json", DocPath: "/reference", UIOptions: map[string]any{...}})` on the engine or any group; the former `SwaggerUIOptions` field name is gone.
 
 ### Binding payloads
 
@@ -139,9 +184,13 @@ app.POST("/users/{id}", func(c zen.Ctx) error {
 })
 ```
 
+### Environment helpers
+
+`env.GetString`, `env.GetInt`, `env.GetBool`, and `env.GetDuration` fall back to the supplied default when a variable is unset, empty, or (for the typed getters) unparseable; the `env.MustGet*` variants panic in those cases. An empty string is treated as **unset**, never as a real value — use `os.Getenv` directly when an empty string is meaningful.
+
 ## Documentation
 
-Full docs at **[zen-docs-steel.vercel.app](https://zen-docs-steel.vercel.app)**.
+Full docs at **[zen-docs-steel.vercel.app](https://zen-docs-steel.vercel.app)**. Migration notes are in [CHANGELOG.md](CHANGELOG.md); only the v2.0.0 section describes the current API, earlier sections are historical.
 
 ## License
 

@@ -1,6 +1,7 @@
 package zen
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 )
@@ -207,5 +208,72 @@ func BenchmarkQueryParam_Cached(b *testing.B) {
 		_ = c.QueryParam("b")
 		_ = c.QueryParam("c")
 		_ = c.QueryParam("d")
+	}
+}
+
+func TestParams_UsesCachedNames(t *testing.T) {
+	app := New(":0")
+	app.GET("/users/{id}", func(c Ctx) error {
+		first := c.Params()
+		c.Request.Pattern = "GET /changed/{other}"
+		second := c.Params()
+		if first["id"] != "42" || second["id"] != "42" {
+			t.Errorf("params first=%v second=%v, want id=42", first, second)
+		}
+		if _, ok := second["other"]; ok {
+			t.Errorf("Params reparsed mutated request Pattern: %v", second)
+		}
+		return c.String(http.StatusOK, "ok")
+	})
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/users/42", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+}
+
+func TestQueryParams_ReturnsCopy(t *testing.T) {
+	c := &Ctx{Request: httptest.NewRequest("GET", "/search?q=golang&tags=go", nil)}
+	qp := c.QueryParams()
+	qp["q"][0] = "mutated"
+	qp["extra"] = []string{"x"}
+
+	if got := c.QueryParam("q"); got != "golang" {
+		t.Fatalf("QueryParam = %q, want golang", got)
+	}
+	if got := len(c.QueryParams()); got != 2 {
+		t.Fatalf("QueryParams len = %d, want 2", got)
+	}
+}
+
+func TestNilRequest_RequestAccessors(t *testing.T) {
+	c := &Ctx{}
+	if got := c.QueryParam("q"); got != "" {
+		t.Fatalf("QueryParam = %q, want empty", got)
+	}
+	if got := c.QueryParams(); len(got) != 0 {
+		t.Fatalf("QueryParams = %v, want empty", got)
+	}
+	if got := c.Header("X-Test"); got != "" {
+		t.Fatalf("Header = %q, want empty", got)
+	}
+	if body, err := c.Body(); body != nil || err != nil {
+		t.Fatalf("Body = %v, %v; want nil, nil", body, err)
+	}
+	if got := c.ContentType(); got != "" {
+		t.Fatalf("ContentType = %q, want empty", got)
+	}
+	if got := c.ClientIP(); got != "" {
+		t.Fatalf("ClientIP = %q, want empty", got)
+	}
+	if got := ClientIP(nil); got != "" {
+		t.Fatalf("ClientIP(nil) = %q, want empty", got)
+	}
+	if err := c.BindJSON(&struct{}{}); err != nil {
+		t.Fatalf("BindJSON = %v", err)
+	}
+	if err := c.BindXML(&struct{}{}); err != nil {
+		t.Fatalf("BindXML = %v", err)
 	}
 }

@@ -41,18 +41,27 @@ func (g *RouterGroup) Group(prefix string, middleware ...HandlerFunc) *RouterGro
 	}
 }
 
-// rawHandler adapts an http.Handler to a zen handler for internal features
-// such as file serving and API docs. It writes to the current response writer
-// and request without replacing them.
-func rawHandler(handler http.Handler) HandlerFunc {
+// FromHTTPHandler adapts an http.Handler to a zen HandlerFunc. It writes to
+// the current response writer and request without replacing them.
+func FromHTTPHandler(handler http.Handler) HandlerFunc {
 	return func(c Ctx) error {
 		handler.ServeHTTP(c.Response, c.Request)
 		return nil
 	}
 }
 
+// rawHandler is the internal name used by core routes.
+func rawHandler(handler http.Handler) HandlerFunc { return FromHTTPHandler(handler) }
+
 // Prefix returns the full path prefix of this group.
 func (g *RouterGroup) Prefix() string { return g.prefix }
+
+// Handle registers handlers for an arbitrary HTTP method (for example "TRACE"
+// or "PROPFIND"). The final element in handlers is the main handler; preceding
+// elements are middleware.
+func (g *RouterGroup) Handle(method, pattern string, handlers ...HandlerFunc) {
+	g.registerRoute(method, g.prefix+pattern, handlers)
+}
 
 // GET registers a handler for the GET method.
 // The final element in handlers is the main handler; preceding elements are middleware.
@@ -108,18 +117,23 @@ func (g *RouterGroup) registerRoute(method, fullPath string, handlers []HandlerF
 		path = "/" + path
 	}
 	pattern := method + " " + path
+	names := pathParamNames(pattern)
+	if names == nil {
+		names = []string{} // distinguish "no wildcards" from "not cached"
+	}
 	e := g.engine
-	e.router.Handle(pattern, &handlerAdapter{engine: e, chain: compiled})
+	e.router.Handle(pattern, &handlerAdapter{engine: e, chain: compiled, paramNames: names})
 }
 
 // handlerAdapter adapts a compiled chain to http.Handler.
 type handlerAdapter struct {
-	engine *Engine
-	chain  HandlerFunc
+	engine     *Engine
+	chain      HandlerFunc
+	paramNames []string // wildcard names cached from the registered pattern
 }
 
 func (a *handlerAdapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	c := Ctx{Response: w, Request: r, engine: a.engine, state: &ctxState{}}
+	c := Ctx{Response: w, Request: r, engine: a.engine, state: &ctxState{}, paramNames: a.paramNames}
 	if err := a.chain(c); err != nil {
 		_ = c.Fail(err)
 	}

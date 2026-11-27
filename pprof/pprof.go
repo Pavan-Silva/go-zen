@@ -4,6 +4,7 @@ package pprof
 import (
 	"net/http"
 	netpprof "net/http/pprof"
+	"strings"
 
 	"github.com/Pavan-Silva/go-zen/v2"
 )
@@ -20,43 +21,43 @@ type Profiler struct {
 
 var _ zen.Installer = (*Profiler)(nil)
 
-// New creates a profiler with the given configuration.
+// New creates a profiler with the given configuration. At most one Config may
+// be passed; more than one is a misconfiguration and panics. Trailing slashes
+// in Prefix are ignored so routes never contain "//".
 func New(config ...Config) *Profiler {
+	if len(config) > 1 {
+		panic("pprof: New accepts at most one Config")
+	}
+
 	c := Config{}
 	if len(config) > 0 {
 		c = config[0]
 	}
-	if c.Prefix == "" {
-		c.Prefix = "/debug/pprof"
+
+	prefix := strings.TrimRight(c.Prefix, "/")
+	if prefix == "" {
+		prefix = "/debug/pprof"
 	}
-	return &Profiler{prefix: c.Prefix}
+	return &Profiler{prefix: prefix}
 }
 
 // Install mounts the profiling endpoints on g.
 func (p *Profiler) Install(g *zen.RouterGroup) {
 	prefix := p.prefix
 
-	g.GET(prefix+"/", wrapHandler(http.HandlerFunc(netpprof.Index)))
-	g.GET(prefix+"/cmdline", wrapHandler(http.HandlerFunc(netpprof.Cmdline)))
-	g.GET(prefix+"/profile", wrapHandler(http.HandlerFunc(netpprof.Profile)))
-	g.GET(prefix+"/symbol", wrapHandler(http.HandlerFunc(netpprof.Symbol)))
-	g.GET(prefix+"/trace", wrapHandler(http.HandlerFunc(netpprof.Trace)))
+	g.GET(prefix+"/", zen.FromHTTPHandler(http.HandlerFunc(netpprof.Index)))
+	g.GET(prefix+"/cmdline", zen.FromHTTPHandler(http.HandlerFunc(netpprof.Cmdline)))
+	g.GET(prefix+"/profile", zen.FromHTTPHandler(http.HandlerFunc(netpprof.Profile)))
+	g.GET(prefix+"/symbol", zen.FromHTTPHandler(http.HandlerFunc(netpprof.Symbol)))
+	g.GET(prefix+"/trace", zen.FromHTTPHandler(http.HandlerFunc(netpprof.Trace)))
 
 	// Individual profiles are served by their dedicated pprof.Handler instead
 	// of pprof.Index: Index resolves profile names by trimming a hardcoded
 	// "/debug/pprof/" prefix from the request path, which breaks any custom
 	// Prefix (the request would fall through to the HTML index page).
 	for _, profile := range []string{"goroutine", "heap", "threadcreate", "block", "mutex", "allocs"} {
-		g.GET(prefix+"/"+profile, wrapHandler(netpprof.Handler(profile)))
+		g.GET(prefix+"/"+profile, zen.FromHTTPHandler(netpprof.Handler(profile)))
 	}
 
-	g.POST(prefix+"/symbol", wrapHandler(http.HandlerFunc(netpprof.Symbol)))
-}
-
-// wrapHandler converts an http.Handler into a zen.HandlerFunc.
-func wrapHandler(h http.Handler) zen.HandlerFunc {
-	return func(c zen.Ctx) error {
-		h.ServeHTTP(c.Response, c.Request)
-		return nil
-	}
+	g.POST(prefix+"/symbol", zen.FromHTTPHandler(http.HandlerFunc(netpprof.Symbol)))
 }

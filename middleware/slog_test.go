@@ -10,6 +10,15 @@ import (
 	"github.com/Pavan-Silva/go-zen/v2"
 )
 
+func TestSlogLogger_PanicsOnMultipleLoggers(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("SlogLogger should panic on more than one logger")
+		}
+	}()
+	SlogLogger(slog.Default(), slog.Default())
+}
+
 func TestSlogLogger_Fields(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, nil))

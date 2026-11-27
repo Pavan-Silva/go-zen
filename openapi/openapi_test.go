@@ -75,11 +75,52 @@ func TestSpecJSON(t *testing.T) {
 		t.Fatalf("expected swagger 2.0 document, got %v", spec["swagger"])
 	}
 
-	// Cached: second call returns identical bytes without re-reading.
-	again, _ := doc.SpecJSON()
-	if &data[0] != &again[0] {
-		t.Fatal("expected cached spec bytes")
+	// Cached value is identical, but callers get their own byte slice.
+	again, err := doc.SpecJSON()
+	if err != nil {
+		t.Fatalf("second SpecJSON error: %v", err)
 	}
+	if string(data) != string(again) {
+		t.Fatalf("cached spec changed: %s", again)
+	}
+	if &data[0] == &again[0] {
+		t.Fatal("SpecJSON must not expose the cached backing array")
+	}
+}
+
+// Mutating a returned document must not affect later calls or HTTP responses.
+func TestSpecJSONReturnsCopy(t *testing.T) {
+	doc := New(Config{SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
+
+	first, err := doc.SpecJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first[0] = 'X'
+
+	second, err := doc.SpecJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(second) != openapiSampleSpec {
+		t.Fatalf("cached spec was mutated: %s", second)
+	}
+
+	handler := doc.SpecHandler()
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/openapi.json", nil))
+	if w.Body.String() != openapiSampleSpec {
+		t.Fatalf("served spec was mutated: %s", w.Body.String())
+	}
+}
+
+func TestNewPanicsOnMultipleConfigs(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("New should panic on more than one Config")
+		}
+	}()
+	New(Config{}, Config{})
 }
 
 func TestSpecJSONMissingRegistration(t *testing.T) {
@@ -187,6 +228,44 @@ func TestInstallRoutes(t *testing.T) {
 	e.ServeHTTP(rec2, req2)
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("expected 200 from doc endpoint, got %d", rec2.Code)
+	}
+}
+
+// Install, DocHandler, and AssetsHandler must all agree on the group prefix.
+func TestDocHandlerUsesInstallPrefixAndUIOptions(t *testing.T) {
+	doc := New(Config{
+		SwagInstance: registerFakeSwag(t, openapiSampleSpec),
+		UIOptions:    map[string]any{"theme": "purple", "hideModels": true},
+	})
+	e := zen.New(":0")
+	e.Group("/api").Install(doc)
+
+	for _, want := range []string{
+		`url: "/api/openapi.json"`,
+		`src="/api/openapi/ui/scalar.js"`,
+		`hideModels: true`,
+		`theme: "purple"`,
+	} {
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/docs", nil))
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("installed docs HTML missing %q: %s", want, rec.Body.String())
+		}
+	}
+
+	// The exported handler renders the same prefixed URLs after Install.
+	w := httptest.NewRecorder()
+	doc.DocHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/docs", nil))
+	for _, want := range []string{`url: "/api/openapi.json"`, `src="/api/openapi/ui/scalar.js"`, `theme: "purple"`} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("DocHandler HTML missing %q: %s", want, w.Body.String())
+		}
+	}
+
+	asset := httptest.NewRecorder()
+	e.ServeHTTP(asset, httptest.NewRequest(http.MethodGet, "/api/openapi/ui/scalar.js", nil))
+	if asset.Code != http.StatusOK {
+		t.Errorf("prefixed asset = %d, want 200", asset.Code)
 	}
 }
 

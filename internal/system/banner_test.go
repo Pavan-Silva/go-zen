@@ -16,13 +16,13 @@ func TestBanner(t *testing.T) {
 	}
 }
 
-func TestBanner_Version(t *testing.T) {
+func TestBanner_VersionOverride(t *testing.T) {
 	origVersion := Version
-	Version = "1.4.0"
+	Version = "2.1.0"
 	defer func() { Version = origVersion }()
 
 	banner := Banner(":8080", false)
-	if !strings.Contains(banner, "v1.4.0") {
+	if !strings.Contains(banner, "v2.1.0") {
 		t.Fatalf("banner should contain version; got: %s", banner)
 	}
 }
@@ -35,8 +35,12 @@ func TestBanner_NoColor(t *testing.T) {
 }
 
 func TestBanner_DefaultVersion(t *testing.T) {
-	if Version == "" {
-		t.Fatal("version must not be empty")
+	major, _, ok := strings.Cut(Version, ".")
+	if !ok {
+		t.Fatalf("version %q must be in major.minor.patch form", Version)
+	}
+	if major != "2" {
+		t.Fatalf("default version must have major version 2; got %q", Version)
 	}
 }
 

@@ -45,7 +45,7 @@ func (jsonSerializer) Serialize(c *Ctx, v any, indent string) error {
 }
 
 func (jsonSerializer) Deserialize(c *Ctx, v any) error {
-	if c.Request.Body == nil {
+	if c.Request == nil || c.Request.Body == nil {
 		return nil
 	}
 
@@ -97,8 +97,10 @@ func (c *Ctx) BindJSON(dest any) error {
 		serializer = c.engine.JSONSerializer
 	}
 
-	if err := serializer.Deserialize(c, dest); err != nil {
-		return classifyBindError(err)
+	if c.Request != nil {
+		if err := serializer.Deserialize(c, dest); err != nil {
+			return classifyBindError(err)
+		}
 	}
 
 	if c.engine == nil {

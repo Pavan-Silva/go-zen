@@ -1,6 +1,7 @@
 package zen
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 )
@@ -262,6 +263,41 @@ func TestGroup_MiddlewareInheritance(t *testing.T) {
 		if order[i] != want[i] {
 			t.Fatalf("order[%d] = %q, want %q", i, order[i], want[i])
 		}
+	}
+}
+
+func TestGroup_HandleArbitraryMethod(t *testing.T) {
+	app := New(":0")
+	api := app.Group("/api", func(c Ctx) error {
+		c.Response.Header().Set("X-Middleware", "ran")
+		return c.Next()
+	})
+	api.Handle("TRACE", "/echo", func(c Ctx) error { return c.String(http.StatusOK, "traced") })
+	app.Handle("PROPFIND", "/webdav", func(c Ctx) error { return c.String(http.StatusOK, "propfind") })
+
+	for _, tc := range []struct {
+		method, path, wantBody string
+	}{
+		{"TRACE", "/api/echo", "traced"},
+		{"PROPFIND", "/webdav", "propfind"},
+	} {
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+		if w.Code != http.StatusOK || w.Body.String() != tc.wantBody {
+			t.Errorf("%s %s = %d %q, want 200 %q", tc.method, tc.path, w.Code, w.Body.String(), tc.wantBody)
+		}
+	}
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("TRACE", "/api/echo", nil))
+	if got := w.Header().Get("X-Middleware"); got != "ran" {
+		t.Fatalf("X-Middleware = %q, want ran", got)
+	}
+
+	w = httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/echo", nil))
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET /api/echo = %d, want 405", w.Code)
 	}
 }
 

@@ -133,6 +133,15 @@ func TestMiddleware_PanicsOnMultipleSkippers(t *testing.T) {
 	Middleware(&testAuthenticator{}, SkipPaths("/a"), SkipPaths("/b"))
 }
 
+func TestRequireClaim_PanicsOnMultipleErrorHandlers(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("RequireClaim should panic on more than one error handler")
+		}
+	}()
+	RequireClaim("tenant", "acme", func(zen.Ctx) error { return nil }, func(zen.Ctx) error { return nil })
+}
+
 func TestGetUser_Nil(t *testing.T) {
 	app := zen.New(":0")
 	app.GET("/no-auth", func(c zen.Ctx) error {

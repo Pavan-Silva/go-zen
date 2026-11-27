@@ -28,6 +28,7 @@ type Config struct {
 	MaxHeaderBytes      int
 	MaxRequestBodyBytes int64 // 0 leaves request bodies unlimited.
 	ShutdownTimeout     time.Duration
+	DisableBanner       bool // Suppress the startup banner; default false.
 }
 
 // DefaultConfig returns a Config with a 5s shutdown timeout.
@@ -42,6 +43,7 @@ type Engine struct {
 	router             *http.ServeMux
 	server             *http.Server
 	shutdownTimeout    time.Duration
+	disableBanner      bool
 	maxRequestBody     int64
 	validator          Validator
 	autoValidate       bool
@@ -61,6 +63,10 @@ type Engine struct {
 
 // New creates an Engine with the given listen address and optional custom Config.
 func New(addr string, config ...Config) *Engine {
+	if len(config) > 1 {
+		panic("zen: New accepts at most one Config")
+	}
+
 	var cfg Config
 	if len(config) > 0 {
 		cfg = config[0]
@@ -71,6 +77,7 @@ func New(addr string, config ...Config) *Engine {
 	e := &Engine{
 		router:             http.NewServeMux(),
 		shutdownTimeout:    cfg.ShutdownTimeout,
+		disableBanner:      cfg.DisableBanner,
 		maxRequestBody:     cfg.MaxRequestBodyBytes,
 		JSONSerializer:     jsonSerializer{},
 		XMLSerializer:      xmlSerializer{},
@@ -108,10 +115,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if e.maxRequestBody > 0 && r.ContentLength > e.maxRequestBody {
-		e.handleError(w, r, &HTTPError{
-			Status:  http.StatusRequestEntityTooLarge,
-			Message: http.StatusText(http.StatusRequestEntityTooLarge),
-		})
+		e.handleError(w, r, RequestEntityTooLarge(http.StatusText(http.StatusRequestEntityTooLarge)))
 		return
 	}
 
@@ -146,7 +150,7 @@ func (e *Engine) renderError(c *Ctx, err error) {
 	explicitError := errors.As(err, &explicit)
 	httpErr := NewHTTPError(err)
 	if isBodyTooLarge(err) {
-		httpErr = &HTTPError{Status: http.StatusRequestEntityTooLarge, Message: http.StatusText(http.StatusRequestEntityTooLarge)}
+		httpErr = RequestEntityTooLarge(http.StatusText(http.StatusRequestEntityTooLarge))
 		explicitError = false
 	}
 
@@ -196,16 +200,16 @@ func (e *Engine) staticFS(prefix string, filesystem http.FileSystem) {
 	fsHandler := http.StripPrefix(prefix, http.FileServer(filesystem))
 
 	handler := rawHandler(fsHandler)
+	// ServeMux routes HEAD requests to GET patterns (Go 1.22+), so no separate
+	// HEAD registration is needed. Omitting them also keeps more specific GET
+	// routes registered by the user unambiguous.
 	// ServeMux's trailing "{any...}" also matches the bare prefix, so index
 	// files at the root are served without a separate "/" registration.
 	if prefix == "/" {
 		e.GET("/{any...}", handler)
-		e.HEAD("/{any...}", handler)
 	} else {
 		e.GET(prefix, handler)
-		e.HEAD(prefix, handler)
 		e.GET(prefix+"/{any...}", handler)
-		e.HEAD(prefix+"/{any...}", handler)
 	}
 }
 
@@ -249,45 +253,78 @@ func (e *Engine) DefaultValidator() *validator.Validate {
 }
 
 // Run starts the HTTP server and blocks until a shutdown signal is received.
+// Listen errors are logged; use RunE to receive them. Run is single-use after
+// Shutdown: a server that has been shut down cannot listen again, so create a
+// new Engine to restart.
 func (e *Engine) Run() {
-	e.runServer(e.server.ListenAndServe, false)
+	if err := e.RunE(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Error("Server error: %v", err)
+	}
+}
+
+// RunE starts the HTTP server and blocks until a shutdown signal is received.
+// It returns startup listen errors; a graceful shutdown (including one
+// triggered by an external Shutdown call) returns nil. Like Run, RunE is
+// single-use after Shutdown.
+func (e *Engine) RunE() error {
+	return e.runServer(e.server.ListenAndServe, false)
 }
 
 // RunTLS starts the HTTPS server with the given certificate and key files,
-// and blocks until a shutdown signal is received.
+// and blocks until a shutdown signal is received. Listen errors are logged;
+// use RunTLSE to receive them. RunTLS is single-use after Shutdown.
 func (e *Engine) RunTLS(certFile, keyFile string) {
-	e.runServer(func() error {
+	if err := e.RunTLSE(certFile, keyFile); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Error("Server error: %v", err)
+	}
+}
+
+// RunTLSE starts the HTTPS server with the given certificate and key files and
+// blocks until a shutdown signal is received. It returns startup listen errors;
+// a graceful shutdown returns nil. Like RunTLS, RunTLSE is single-use after
+// Shutdown.
+func (e *Engine) RunTLSE(certFile, keyFile string) error {
+	return e.runServer(func() error {
 		return e.server.ListenAndServeTLS(certFile, keyFile)
 	}, true)
 }
 
-// OnShutdown registers hooks that run when the engine shuts down: after the
-// server stops accepting connections and in-flight requests have drained.
-// Hooks run synchronously in registration order on the goroutine performing
-// shutdown. Register them before starting the server; hooks must not call
-// Shutdown themselves.
+// OnShutdown registers best-effort hooks that run when the engine shuts down:
+// after the server stops accepting connections and in-flight requests have
+// drained. Hooks run synchronously in registration order on the goroutine
+// performing shutdown, and only when Shutdown returns nil. If Shutdown fails
+// (for example, on a context deadline), hooks are skipped and never retried:
+// callers must handle cleanup themselves. Register hooks before starting the
+// server; hooks must not call Shutdown themselves.
 func (e *Engine) OnShutdown(hooks ...func()) {
 	e.shutdownHooks = append(e.shutdownHooks, hooks...)
 }
 
 // Shutdown gracefully stops the server without interrupting active requests.
-// It blocks until connections are idle or ctx expires. The shutdown and its
-// hooks run exactly once: later calls return the first call's error without
-// running hooks again. A context timeout leaves the server in shutdown state;
-// the error is returned so the caller can decide how to handle it.
+// It blocks until connections are idle or ctx expires. The shutdown runs exactly
+// once: later calls return the first call's error without running hooks again.
+// OnShutdown hooks run only when the first call returns nil; a context timeout
+// leaves the server in shutdown state, skips the hooks, and returns the error so
+// the caller can decide how to handle it. A server that has been shut down
+// cannot be restarted; create a new Engine instead.
 func (e *Engine) Shutdown(ctx context.Context) error {
 	e.shutdownOnce.Do(func() {
 		e.shutdownErr = e.server.Shutdown(ctx)
-		for _, hook := range e.shutdownHooks {
-			hook()
+		if e.shutdownErr == nil {
+			for _, hook := range e.shutdownHooks {
+				hook()
+			}
 		}
 	})
 	return e.shutdownErr
 }
 
 // Internal execution runner for handling system interrupts and process execution loops.
-func (e *Engine) runServer(listen func() error, secure bool) {
-	fmt.Print(system.Banner(e.server.Addr, secure))
+// It returns startup listen errors to the RunE/RunTLSE caller.
+func (e *Engine) runServer(listen func() error, secure bool) error {
+	if !e.disableBanner {
+		fmt.Print(system.Banner(e.server.Addr, secure))
+	}
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -298,17 +335,20 @@ func (e *Engine) runServer(listen func() error, secure bool) {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(quit)
 
+	var listenErr error
 	select {
 	case err := <-errCh:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Error("Server error: %v", err)
+			listenErr = err
 		}
 	case <-quit:
 	}
 
 	// No-op when Shutdown was already called externally; the sync.Once also
-	// guarantees hooks run on startup failures and signal-driven exits alike.
+	// guarantees shutdown (and its hooks) run at most once on startup failures
+	// and signal-driven exits alike.
 	e.shutdownWithTimeout()
+	return listenErr
 }
 
 // shutdownWithTimeout applies the configured shutdown deadline when Run drives

@@ -3,6 +3,7 @@ package middleware
 import (
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -32,16 +33,14 @@ func Compress() zen.HandlerFunc {
 }
 
 // CompressWithLevel returns gzip compression middleware with the given level.
+// An invalid level panics here, at configuration time, rather than on the
+// first request that needs compression.
 func CompressWithLevel(level int) zen.HandlerFunc {
+	_ = newGzipWriter(level) // eager validation; the probe writer is disposable
+
 	// Isolated local pools bound strictly to this function's lexical scope (closure)
 	var gzipPool = sync.Pool{
-		New: func() any {
-			w, err := gzip.NewWriterLevel(io.Discard, level)
-			if err != nil {
-				panic("gzip optimization configuration fatal: " + err.Error())
-			}
-			return w
-		},
+		New: func() any { return newGzipWriter(level) },
 	}
 
 	var writerStructPool = sync.Pool{
@@ -225,6 +224,15 @@ func (w *compressResponseWriter) initGzipStream() {
 	}
 }
 
+// newGzipWriter constructs a gzip writer or panics with a configuration error.
+func newGzipWriter(level int) *gzip.Writer {
+	w, err := gzip.NewWriterLevel(io.Discard, level)
+	if err != nil {
+		panic(fmt.Sprintf("middleware: invalid gzip compression level %d: %v", level, err))
+	}
+	return w
+}
+
 // releaseGzip clears the wrapped writer before pooling so a pooled gzip.Writer
 // never retains a reference to the previous request's ResponseWriter.
 func releaseGzip(pool *sync.Pool, gz *gzip.Writer) {
@@ -232,9 +240,9 @@ func releaseGzip(pool *sync.Pool, gz *gzip.Writer) {
 	pool.Put(gz)
 }
 
-// writeFinal flushes buffered output at the end of the response, emitting
-// remaining bytes raw when streaming was never activated and closing the
-// gzip stream otherwise.
+// writeFinal flushes buffered output at the end of the response. Write()
+// switches to gzip streaming as soon as the compression threshold is crossed,
+// so anything still buffered here is below the threshold and is sent raw.
 func (w *compressResponseWriter) writeFinal() {
 	w.wroteHeader = true
 
@@ -247,22 +255,18 @@ func (w *compressResponseWriter) writeFinal() {
 		return
 	}
 
-	// If the accumulated payload is small, skip gzip entirely to save CPU and bandwidth
-	if w.bodyBuffer.Len() < minCompressionThreshold {
-		w.ResponseWriter.WriteHeader(w.status)
-		_, _ = w.ResponseWriter.Write(w.bodyBuffer.Bytes())
+	// A custom error handler can cross the threshold while Fail is rendering;
+	// close that stream instead of trying to finalize it twice.
+	if w.gz != nil {
+		_ = w.gz.Close()
+		releaseGzip(w.gzipPool, w.gz)
+		w.gz = nil
 		return
 	}
 
-	// Payload is large enough to compress. Initialize gzip for the buffered data.
-	w.startGzip()
-
-	gz := w.gzipPool.Get().(*gzip.Writer)
-	gz.Reset(w.ResponseWriter)
-
-	_, _ = gz.Write(w.bodyBuffer.Bytes())
-	_ = gz.Close()
-	releaseGzip(w.gzipPool, gz)
+	w.ResponseWriter.WriteHeader(w.status)
+	_, _ = w.ResponseWriter.Write(w.bodyBuffer.Bytes())
+	w.bodyBuffer.Reset()
 }
 
 func (w *compressResponseWriter) Flush() {

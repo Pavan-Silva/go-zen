@@ -53,15 +53,22 @@ func (c *Ctx) SSEvent(event string, data any) error {
 		if _, err := w.Write(prefixEvent); err != nil {
 			return err
 		}
-		// Clean out carriage returns, write once
-		cleaned := make([]byte, 0, len(event))
-		for i := 0; i < len(event); i++ {
-			if c := event[i]; c != '\r' && c != '\n' {
-				cleaned = append(cleaned, c)
+		if strings.IndexAny(event, "\r\n") < 0 {
+			// Fast path: no CR/LF to strip, so write the string as-is.
+			if _, err := io.WriteString(w, event); err != nil {
+				return err
 			}
-		}
-		if _, err := w.Write(cleaned); err != nil {
-			return err
+		} else {
+			// Clean out carriage returns, write once.
+			cleaned := make([]byte, 0, len(event))
+			for i := 0; i < len(event); i++ {
+				if c := event[i]; c != '\r' && c != '\n' {
+					cleaned = append(cleaned, c)
+				}
+			}
+			if _, err := w.Write(cleaned); err != nil {
+				return err
+			}
 		}
 		if _, err := w.Write(tokenNL); err != nil {
 			return err
@@ -85,14 +92,14 @@ func (c *Ctx) writeSSEData(w http.ResponseWriter, data any) error {
 	case []byte:
 		return writeBytesSSE(w, value)
 	default:
-		// Fallback to serialization for complex maps/structs
-		if _, err := w.Write(prefixData); err != nil {
-			return err
-		}
 		// Standard-library encoding; the configured JSONSerializer is
-		// intentionally not used on the SSE hot path.
+		// intentionally not used on the SSE hot path. Serialize first so a
+		// failure cannot leave a dangling "data: " prefix in the stream.
 		b, err := json.Marshal(value)
 		if err != nil {
+			return err
+		}
+		if _, err := w.Write(prefixData); err != nil {
 			return err
 		}
 		if _, err := w.Write(b); err != nil {
@@ -108,6 +115,10 @@ func (c *Ctx) writeSSEData(w http.ResponseWriter, data any) error {
 // writeStringSSE streams a string payload without an unsafe string-to-byte conversion.
 func writeStringSSE(w http.ResponseWriter, s string) error {
 	if s == "" {
+		// Even an empty payload needs a data field or browsers drop the frame.
+		if _, err := w.Write(prefixData); err != nil {
+			return err
+		}
 		_, err := w.Write(tokenDoubleNL)
 		return err
 	}
@@ -140,6 +151,10 @@ func writeStringSSE(w http.ResponseWriter, s string) error {
 // It mirrors writeStringSSE so string and []byte payloads produce identical frames.
 func writeBytesSSE(w http.ResponseWriter, b []byte) error {
 	if len(b) == 0 {
+		// Match the string path: emit a blank data field.
+		if _, err := w.Write(prefixData); err != nil {
+			return err
+		}
 		_, err := w.Write(tokenDoubleNL)
 		return err
 	}

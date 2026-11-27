@@ -11,7 +11,7 @@ import (
 type User struct {
 	ID       string         // Unique identifier for the user.
 	Username string         // Display or login name of the user.
-	Roles    []string       // Roles assigned to the user; checks resolve permissions via the rbac package.
+	Roles    []string       // Role names supplied by the identity provider; rbac consumes them for authorization (auth does not resolve them).
 	Claims   map[string]any // Arbitrary claims associated with the user.
 }
 
@@ -84,8 +84,13 @@ func GetClaim(c zen.Ctx, key string) (any, bool) {
 }
 
 // RequireClaim creates middleware that requires a specific user claim value.
-// It must be used after Middleware. Optionally pass a custom error handler.
+// It must be used after Middleware. At most one custom error handler may be
+// passed; more than one is a misconfiguration and panics.
 func RequireClaim(key string, expected any, onError ...func(zen.Ctx) error) zen.HandlerFunc {
+	if len(onError) > 1 {
+		panic("auth: RequireClaim accepts at most one error handler")
+	}
+
 	return authorize(func(c zen.Ctx) bool {
 		value, exists := GetClaim(c, key)
 		return exists && equalClaims(value, expected)

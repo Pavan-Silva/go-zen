@@ -85,6 +85,17 @@ func TestSSEvent_Headers(t *testing.T) {
 	}
 }
 
+func TestSSEvent_EventNameNewlinesStripped(t *testing.T) {
+	w := httptest.NewRecorder()
+	c := Ctx{Response: w}
+	if err := c.SSEvent("ev\r\nent", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := w.Body.String(), "event: event\ndata: hello\n\n"; got != want {
+		t.Fatalf("body = %q, want %q", got, want)
+	}
+}
+
 func TestSSEvent_ErrFlusherUnsupported(t *testing.T) {
 	c := &Ctx{Response: &noFlushWriter{}}
 	err := c.SSEvent("msg", "data")
@@ -113,3 +124,24 @@ func (w *errWriter) Header() http.Header       { return http.Header{} }
 func (w *errWriter) Write([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
 func (w *errWriter) WriteHeader(int)           {}
 func (w *errWriter) Flush()                    {}
+
+func TestSSEvent_EmptyPayloads(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data any
+	}{
+		{"string", ""},
+		{"bytes", []byte{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c := Ctx{Response: w}
+			if err := c.SSEvent("ping", tc.data); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := w.Body.String(), "event: ping\ndata: \n\n"; got != want {
+				t.Fatalf("body = %q, want %q", got, want)
+			}
+		})
+	}
+}

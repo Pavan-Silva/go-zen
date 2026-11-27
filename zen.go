@@ -1,6 +1,8 @@
 // Package zen is a lightweight HTTP microframework built on net/http.ServeMux.
-// Routes use Go 1.22+ ServeMux patterns, and handlers return errors for the
-// engine to render as JSON responses.
+// Routes use Go 1.22+ ServeMux patterns. A handler returns nil after writing its
+// response with String, HTML, JSON, XML, Blob, Stream, SSEvent, Render, or a
+// similar method; a returned error is rendered by the engine (as JSON by
+// default, or through a custom ErrorHandler) when no response was committed.
 //
 //	app := zen.New(":8080")
 //	app.GET("/hello", func(c zen.Ctx) error {

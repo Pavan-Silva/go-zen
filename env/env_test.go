@@ -1,7 +1,9 @@
 package env
 
 import (
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -82,6 +84,51 @@ func TestGetDuration_Default(t *testing.T) {
 	if got != 10*time.Second {
 		t.Fatalf("got %v, want %v", got, 10*time.Second)
 	}
+}
+
+// An empty environment value is treated exactly like a missing one.
+func TestEmptyValuesAreUnset(t *testing.T) {
+	t.Setenv("TEST_EMPTY", "")
+
+	if got := GetString("TEST_EMPTY", "fallback"); got != "fallback" {
+		t.Errorf("GetString = %q, want fallback", got)
+	}
+	if got := GetInt("TEST_EMPTY", 42); got != 42 {
+		t.Errorf("GetInt = %d, want 42", got)
+	}
+	if got := GetBool("TEST_EMPTY", true); !got {
+		t.Error("GetBool = false, want default true")
+	}
+	if got := GetDuration("TEST_EMPTY", time.Second); got != time.Second {
+		t.Errorf("GetDuration = %v, want 1s", got)
+	}
+
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("MustGetString should panic for an empty value")
+			}
+		}()
+		MustGetString("TEST_EMPTY")
+	}()
+}
+
+// Parse-failure panics must identify the key and kind but never echo the raw
+// value, which may be a credential.
+func TestMustEnvPanicDoesNotLeakValue(t *testing.T) {
+	const secret = "super-secret-not-an-int"
+	t.Setenv("TEST_SECRET_BAD", secret)
+
+	defer func() {
+		msg := fmt.Sprint(recover())
+		if !strings.Contains(msg, "TEST_SECRET_BAD") || !strings.Contains(msg, "int") {
+			t.Errorf("panic = %q, want key and kind", msg)
+		}
+		if strings.Contains(msg, secret) {
+			t.Errorf("panic leaked the raw value: %q", msg)
+		}
+	}()
+	MustGetInt("TEST_SECRET_BAD")
 }
 
 func TestMustGetString(t *testing.T) {

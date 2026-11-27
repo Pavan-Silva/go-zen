@@ -33,8 +33,7 @@ func (c *Ctx) parseMultipartForm() error {
 //
 //	header, file, err := c.FormFile("avatar")
 //	if err != nil {
-//	    c.Error(http.StatusBadRequest, err.Error())
-//	    return
+//	    return c.Error(http.StatusBadRequest, err.Error())
 //	}
 //	defer file.Close()
 func (c *Ctx) FormFile(fieldName string) (*multipart.FileHeader, multipart.File, error) {
@@ -57,8 +56,7 @@ func (c *Ctx) FormFile(fieldName string) (*multipart.FileHeader, multipart.File,
 //
 //	headers, err := c.FormFiles("attachments")
 //	if err != nil {
-//	    c.Error(http.StatusBadRequest, err.Error())
-//	    return
+//	    return c.Error(http.StatusBadRequest, err.Error())
 //	}
 //	for _, h := range headers {
 //	    file, _ := h.Open()

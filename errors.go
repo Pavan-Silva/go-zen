@@ -26,7 +26,7 @@ func NewHTTPError(err error) *HTTPError {
 	if errors.As(err, &he) {
 		return he
 	}
-	return &HTTPError{Status: http.StatusInternalServerError, Message: err.Error()}
+	return InternalServerError(err.Error())
 }
 
 // isBodyTooLarge reports whether err was caused by the configured request body limit.
@@ -46,7 +46,7 @@ func classifyBindError(err error) error {
 		return httpErr
 	}
 	if isBodyTooLarge(err) {
-		return &HTTPError{Status: http.StatusRequestEntityTooLarge, Message: http.StatusText(http.StatusRequestEntityTooLarge)}
+		return RequestEntityTooLarge(http.StatusText(http.StatusRequestEntityTooLarge))
 	}
 	return BadRequest(err.Error())
 }
@@ -69,4 +69,14 @@ func Unauthorized(message string) *HTTPError {
 // Forbidden returns a 403 HTTPError.
 func Forbidden(message string) *HTTPError {
 	return &HTTPError{Status: http.StatusForbidden, Message: message}
+}
+
+// InternalServerError returns a 500 HTTPError.
+func InternalServerError(message string) *HTTPError {
+	return &HTTPError{Status: http.StatusInternalServerError, Message: message}
+}
+
+// RequestEntityTooLarge returns a 413 HTTPError.
+func RequestEntityTooLarge(message string) *HTTPError {
+	return &HTTPError{Status: http.StatusRequestEntityTooLarge, Message: message}
 }

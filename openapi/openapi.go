@@ -1,9 +1,11 @@
-// Package openapi serves a swaggo-generated OpenAPI specification and the
-// embedded Scalar documentation UI on a zen engine. Import it only when API
-// docs are enabled; the core zen package has no dependency on swag.
+// Package openapi serves a swaggo-generated Swagger 2.0 specification — the
+// format swag emits, not an OpenAPI 3 document — and the embedded Scalar
+// documentation UI on a zen engine. Import it only when API docs are enabled;
+// the core zen package has no dependency on swag.
 package openapi
 
 import (
+	"bytes"
 	json "encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -19,31 +21,42 @@ import (
 const (
 	contentTypeJSON = "application/json"
 	contentTypeHTML = "text/html; charset=utf-8"
+	assetsRoute     = "/openapi/ui"
 )
 
 // Config configures how the API documentation is served. The spec content
-// comes from swag; everything about the API itself (title, version, security
-// definitions) is declared with annotations in your code.
+// comes from swag (Swagger 2.0); everything about the API itself (title,
+// version, security definitions) is declared with annotations in your code.
 type Config struct {
-	SpecPath         string         // Path to serve the generated spec JSON (default "/openapi.json").
-	DocPath          string         // Path to serve the docs UI (default "/docs").
-	DisableUI        bool           // When true, no documentation UI is served.
-	SwagInstance     string         // Name of the registered swag instance (default swag.Name; matches "swag init --instanceName").
-	SwaggerUIOptions map[string]any // Options passed to the Scalar UI initializer.
+	SpecPath     string         // Path to serve the generated Swagger 2.0 document (default "/openapi.json").
+	DocPath      string         // Path to serve the docs UI (default "/docs").
+	DisableUI    bool           // When true, no documentation UI is served.
+	SwagInstance string         // Name of the registered swag instance (default swag.Name; matches "swag init --instanceName").
+	UIOptions    map[string]any // Options passed to the Scalar UI initializer (rendered into the HTML page).
 }
 
-// OpenAPI serves a swaggo-generated OpenAPI specification and the embedded
+// OpenAPI serves a swaggo-generated Swagger 2.0 specification and the embedded
 // Scalar UI on a zen engine.
 type OpenAPI struct {
-	cfg      Config
-	mu       sync.RWMutex
+	cfg Config
+	mu  sync.RWMutex
+	// specJSON is cached once the registered swag instance has been read.
 	specJSON []byte
+	// specURL and assetsURL are the URLs rendered into the docs HTML. They are
+	// resolved by New (no prefix) and updated by Install (group prefix).
+	specURL   string
+	assetsURL string
 }
 
 var _ zen.Installer = (*OpenAPI)(nil)
 
-// New creates an OpenAPI installer with the given configuration.
+// New creates an OpenAPI installer with the given configuration. At most one
+// Config may be passed; more than one is a misconfiguration and panics.
 func New(cfg ...Config) *OpenAPI {
+	if len(cfg) > 1 {
+		panic("openapi: New accepts at most one Config")
+	}
+
 	c := Config{}
 	if len(cfg) > 0 {
 		c = cfg[0]
@@ -57,25 +70,50 @@ func New(cfg ...Config) *OpenAPI {
 	if c.SwagInstance == "" {
 		c.SwagInstance = swag.Name
 	}
-	return &OpenAPI{cfg: c}
+
+	o := &OpenAPI{cfg: c}
+	o.specURL, o.assetsURL = o.paths("")
+	return o
 }
 
-// SpecJSON returns the generated OpenAPI specification as JSON bytes. The
+// paths computes the same public spec and asset URLs Install uses for a group
+// prefix. Both always start with "/".
+func (o *OpenAPI) paths(prefix string) (specPath, assetsPath string) {
+	return joinPath(prefix, o.cfg.SpecPath), joinPath(prefix, assetsRoute) + "/"
+}
+
+// setPaths records the URLs for the group Install is mounting on.
+func (o *OpenAPI) setPaths(prefix string) {
+	specPath, assetsPath := o.paths(prefix)
+	o.mu.Lock()
+	o.specURL, o.assetsURL = specPath, assetsPath
+	o.mu.Unlock()
+}
+
+// urls returns the URLs most recently resolved by New or Install.
+func (o *OpenAPI) urls() (specPath, assetsPath string) {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	return o.specURL, o.assetsURL
+}
+
+// SpecJSON returns the generated Swagger 2.0 specification as JSON bytes. The
 // document is produced once by the registered swag instance and cached; an
 // error is returned when no swag documentation has been registered under the
-// configured instance name.
+// configured instance name. Every call returns its own copy, so mutating the
+// result cannot corrupt the cache or later responses.
 func (o *OpenAPI) SpecJSON() ([]byte, error) {
 	o.mu.RLock()
 	cached := o.specJSON
 	o.mu.RUnlock()
 	if cached != nil {
-		return cached, nil
+		return bytes.Clone(cached), nil
 	}
 
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.specJSON != nil {
-		return o.specJSON, nil
+		return bytes.Clone(o.specJSON), nil
 	}
 
 	doc, err := swag.ReadDoc(o.cfg.SwagInstance)
@@ -84,12 +122,11 @@ func (o *OpenAPI) SpecJSON() ([]byte, error) {
 		return nil, fmt.Errorf("openapi: %w", err)
 	}
 
-	b := []byte(doc)
-	o.specJSON = b
-	return b, nil
+	o.specJSON = []byte(doc)
+	return bytes.Clone(o.specJSON), nil
 }
 
-// writeSpec serves the OpenAPI spec JSON on w.
+// writeSpec serves the generated Swagger 2.0 document on w.
 func (o *OpenAPI) writeSpec(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", contentTypeJSON)
 
@@ -118,45 +155,44 @@ func (o *OpenAPI) writeDoc(w http.ResponseWriter, specPath, assetsPath string) {
 
 	w.Header().Set("Content-Type", contentTypeHTML)
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(scalar.UIHTML(specPath, assetsPath, o.cfg.SwaggerUIOptions)))
+	_, _ = w.Write([]byte(scalar.UIHTML(specPath, assetsPath, o.cfg.UIOptions)))
 }
 
 // SpecHandler returns an http.Handler that serves the configured spec path.
+// Install mounts it at cfg.SpecPath, which includes any group prefix.
 func (o *OpenAPI) SpecHandler() http.Handler {
 	return http.HandlerFunc(o.writeSpec)
 }
 
 // DocHandler returns an http.Handler that serves the API documentation UI.
-// Returns a 404 handler when DisableUI is true.
+// The rendered spec and asset URLs use the prefix from the most recent
+// Install, or the unprefixed defaults when no group has installed it. Returns
+// a 404 handler when DisableUI is true.
 func (o *OpenAPI) DocHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		o.writeDoc(w, o.cfg.SpecPath, "/openapi/ui/")
+		specPath, assetsPath := o.urls()
+		o.writeDoc(w, specPath, assetsPath)
 	})
 }
 
-// Install mounts the spec and docs endpoints on g. Rendered spec and asset
-// URLs include g's prefix.
-func (o *OpenAPI) Install(g *zen.RouterGroup) {
-	prefix := g.Prefix()
-	specPath := joinPath(prefix, o.cfg.SpecPath)
-	assetsPath := joinPath(prefix, "/openapi/ui") + "/"
+// AssetsHandler returns an http.Handler that serves the embedded UI assets at
+// the asset URL resolved by the most recent Install (or the default).
+func (o *OpenAPI) AssetsHandler() http.Handler {
+	_, assetsPath := o.urls()
+	return http.StripPrefix(assetsPath, http.FileServer(scalar.Assets()))
+}
 
-	g.GET(o.cfg.SpecPath, func(c zen.Ctx) error {
-		o.writeSpec(c.Response, c.Request)
-		return nil
-	})
+// Install mounts the spec, docs, and asset endpoints on g. Rendered spec and
+// asset URLs include g's prefix; DocHandler and AssetsHandler use the same
+// resolved URLs.
+func (o *OpenAPI) Install(g *zen.RouterGroup) {
+	o.setPaths(g.Prefix())
+
+	g.GET(o.cfg.SpecPath, zen.FromHTTPHandler(o.SpecHandler()))
 
 	if !o.cfg.DisableUI {
-		g.GET(o.cfg.DocPath, func(c zen.Ctx) error {
-			o.writeDoc(c.Response, specPath, assetsPath)
-			return nil
-		})
-
-		assets := http.StripPrefix(assetsPath, http.FileServer(scalar.Assets()))
-		g.GET("/openapi/ui/{path...}", func(c zen.Ctx) error {
-			assets.ServeHTTP(c.Response, c.Request)
-			return nil
-		})
+		g.GET(o.cfg.DocPath, zen.FromHTTPHandler(o.DocHandler()))
+		g.GET(assetsRoute+"/{path...}", zen.FromHTTPHandler(o.AssetsHandler()))
 	}
 }
 

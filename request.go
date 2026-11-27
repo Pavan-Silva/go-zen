@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -13,7 +14,11 @@ import (
 // initializing the cache on first access.
 func (c *Ctx) queryParams() url.Values {
 	if c.queryCache == nil {
-		c.queryCache = c.Request.URL.Query()
+		if c.Request != nil && c.Request.URL != nil {
+			c.queryCache = c.Request.URL.Query()
+		} else {
+			c.queryCache = url.Values{}
+		}
 	}
 	return c.queryCache
 }
@@ -26,6 +31,9 @@ func (c *Ctx) queryParams() url.Values {
 //	page := c.QueryParam("page")      // GET /posts?page=2 -> "2"
 //	search := c.QueryParam("q")       // GET /posts?q=golang -> "golang"
 func (c *Ctx) QueryParam(key string) string {
+	if c.Request == nil || c.Request.URL == nil {
+		return ""
+	}
 	// If the full query map was already built (e.g. by QueryParams), use it.
 	// Otherwise, look the key up directly in the raw query, avoiding the
 	// url.Values map allocation for the common case of reading only a few
@@ -77,10 +85,20 @@ func (c *Ctx) Param(key string) string {
 	return c.Request.PathValue(key)
 }
 
-// QueryParams returns all query parameters from the request URL as a map.
-// Each key maps to a slice of values (e.g. ?a=1&a=2 -> {"a": ["1", "2"]}).
+// QueryParams returns a copy of all query parameters from the request URL as a
+// map. Each key maps to a slice of values (e.g. ?a=1&a=2 -> {"a": ["1", "2"]}).
+// Mutating the result never affects the cached values used by QueryParam.
 func (c *Ctx) QueryParams() map[string][]string {
-	return c.queryParams()
+	if c.Request == nil || c.Request.URL == nil {
+		return nil
+	}
+
+	values := c.queryParams()
+	cp := make(url.Values, len(values))
+	for key, v := range values {
+		cp[key] = slices.Clone(v)
+	}
+	return cp
 }
 
 // DefaultQuery returns the query parameter value for the given key, falling
@@ -113,12 +131,20 @@ func (c *Ctx) DefaultParam(key, defaultVal string) string {
 	return v
 }
 
-// Params returns all matched URL path parameters as a map.
+// Params returns all matched URL path parameters as a map. Wildcard names are
+// cached on the route at registration; a Ctx created outside routing falls
+// back to parsing the request pattern once.
 func (c *Ctx) Params() map[string]string {
 	if c.Request == nil {
 		return nil
 	}
-	names := pathParamNames(c.Request.Pattern)
+	names := c.paramNames
+	if names == nil {
+		names = pathParamNames(c.Request.Pattern)
+	}
+	if len(names) == 0 {
+		return nil
+	}
 	m := make(map[string]string, len(names))
 	for _, name := range names {
 		m[name] = c.Request.PathValue(name)
@@ -131,6 +157,10 @@ func (c *Ctx) Params() map[string]string {
 // detection trusts whatever source sets those headers (typically a proxy you
 // control).
 func ClientIP(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+
 	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
 		if before, _, ok := strings.Cut(fwd, ","); ok {
 			return strings.TrimSpace(before)
@@ -158,6 +188,9 @@ func (c *Ctx) ClientIP() string {
 // Body reads and returns the complete raw request body as a byte slice.
 // It is the caller's responsibility to interpret the bytes.
 func (c *Ctx) Body() ([]byte, error) {
+	if c.Request == nil || c.Request.Body == nil {
+		return nil, nil
+	}
 	return io.ReadAll(c.Request.Body)
 }
 
@@ -168,18 +201,21 @@ func (c *Ctx) Body() ([]byte, error) {
 //
 //	token := c.Header("Authorization")  // "Bearer <token>"
 func (c *Ctx) Header(key string) string {
+	if c.Request == nil {
+		return ""
+	}
 	return c.Request.Header.Get(key)
 }
 
 // IsAjax returns true if the request was made via XMLHttpRequest (X-Requested-With header).
 func (c *Ctx) IsAjax() bool {
-	return c.Request.Header.Get("X-Requested-With") == "XMLHttpRequest"
+	return c.Header("X-Requested-With") == "XMLHttpRequest"
 }
 
 // ContentType returns the MIME content type of the request body, stripped of
 // any parameters (e.g. "application/json", "text/html; charset=utf-8" → "text/html").
 func (c *Ctx) ContentType() string {
-	ct := c.Request.Header.Get("Content-Type")
+	ct := c.Header("Content-Type")
 	if ct == "" {
 		return ""
 	}

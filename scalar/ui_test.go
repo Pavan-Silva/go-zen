@@ -20,6 +20,22 @@ func TestUIHTML(t *testing.T) {
 	}
 }
 
+func TestUIHTML_UIOptions(t *testing.T) {
+	body := UIHTML("/spec.json", "/assets/", map[string]any{
+		"theme":      "purple",
+		"hideModels": true,
+	})
+
+	for _, want := range []string{`theme: "purple"`, `hideModels: true`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("HTML missing UI option %q: %s", want, body)
+		}
+	}
+	if strings.Contains(body, "// ui-extra-options") {
+		t.Error("options placeholder was not replaced")
+	}
+}
+
 // Literal '%' characters in the embedded UI HTML must survive substitution
 // untouched (fmt.Sprintf would corrupt them).
 func TestUIHTMLLiteralPercent(t *testing.T) {

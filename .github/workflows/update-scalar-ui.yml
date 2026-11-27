@@ -40,6 +40,39 @@ jobs:
           }
           echo "$VER" > scalar/assets/version.txt
 
+      - name: Validate customized UI contract
+        if: steps.check.outputs.latest != steps.check.outputs.current
+        run: |
+          # Only scalar.js and version.txt are replaced upstream. Fail the run
+          # if the customized index.html placeholders or local assets drifted.
+          test -s scalar/assets/dist/logo.svg || {
+            echo "logo.svg is missing or empty" >&2
+            exit 1
+          }
+          test -s scalar/assets/dist/scalar.js || {
+            echo "scalar.js is missing or empty" >&2
+            exit 1
+          }
+          for expected in '%[1]s' 'v%[2]s' '%[3]slogo.svg' '%[3]sscalar.js' 'Scalar.createApiReference' '// ui-extra-options'; do
+            grep -Fq "$expected" scalar/assets/dist/index.html || {
+              echo "index.html no longer contains required contract: $expected" >&2
+              exit 1
+            }
+          done
+          test "$(cat scalar/assets/version.txt)" = "${{ steps.check.outputs.latest }}" || {
+            echo "version.txt does not match the downloaded release" >&2
+            exit 1
+          }
+
+      - uses: actions/setup-go@v5
+        if: steps.check.outputs.latest != steps.check.outputs.current
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        if: steps.check.outputs.latest != steps.check.outputs.current
+        run: go test ./...
+
       - name: Create PR
         if: steps.check.outputs.latest != steps.check.outputs.current
         uses: peter-evans/create-pull-request@v6

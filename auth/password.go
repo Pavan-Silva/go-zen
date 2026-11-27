@@ -15,9 +15,14 @@ func ValidatePassword(storedHash, plain string) bool {
 }
 
 // HashPassword hashes a password using bcrypt.
-// The salt is generated internally by bcrypt. If cost is not provided,
-// the default bcrypt cost is used.
+// The salt is generated internally by bcrypt. At most one cost may be passed;
+// with none, bcrypt.DefaultCost is used. More than one is a misconfiguration
+// and panics.
 func HashPassword(password string, costs ...int) (string, error) {
+	if len(costs) > 1 {
+		panic("auth: HashPassword accepts at most one cost")
+	}
+
 	cost := bcrypt.DefaultCost
 	if len(costs) > 0 && costs[0] > 0 {
 		cost = costs[0]
