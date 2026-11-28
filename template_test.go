@@ -77,19 +77,21 @@ func TestRender_TemplateNotFound(t *testing.T) {
 
 	app := New(":0")
 	app.GET("/missing", func(c Ctx) error {
-		// Should not panic, just log the error
-		c.Render(200, tmpl, "nonexistent.html", nil)
-		return nil
+		return c.Render(http.StatusOK, tmpl, "nonexistent.html", nil)
 	})
 
 	req := httptest.NewRequest("GET", "/missing", nil)
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, req)
 
-	// Status is already written when Render is called, so we get 200
-	// but the body should be empty since the template wasn't found
-	if w.Code != 200 {
-		t.Fatalf("status = %d, want 200", w.Code)
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want %d", w.Code, http.StatusInternalServerError)
+	}
+	if got := w.Header().Get("Content-Type"); got != "application/json" {
+		t.Fatalf("Content-Type = %q, want %q", got, "application/json")
+	}
+	if strings.Contains(w.Body.String(), "nonexistent.html") {
+		t.Fatalf("body leaked template error: %q", w.Body.String())
 	}
 }
 

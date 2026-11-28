@@ -1,6 +1,7 @@
 package zen
 
 import (
+	"bytes"
 	"errors"
 	"html/template"
 	"io/fs"
@@ -42,7 +43,8 @@ func LoadTemplates(fsys fs.FS, patterns ...string) (*Templates, error) {
 	return NewTemplates(tmpl), nil
 }
 
-// Render executes a named template and writes the result to the response.
+// Render executes a named template into the shared response buffer and writes
+// the result only on success, so execution errors cannot produce a partial 200.
 // Sets Content-Type to "text/html; charset=utf-8".
 //
 // Example:
@@ -52,6 +54,12 @@ func (c *Ctx) Render(status int, tmpl *Templates, name string, data any) error {
 	if tmpl == nil || tmpl.tmpl == nil {
 		return ErrNilTemplate
 	}
-	c.commitResponse(status, contentTypeHTML)
-	return tmpl.tmpl.ExecuteTemplate(c.Response, filepath.Base(name), data)
+	buf := responseBufferPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	defer putResponseBuffer(buf)
+
+	if err := tmpl.tmpl.ExecuteTemplate(buf, filepath.Base(name), data); err != nil {
+		return err
+	}
+	return c.writeBytes(status, contentTypeHTML, buf.Bytes())
 }
