@@ -20,11 +20,20 @@ import (
 //	app.Use(middleware.Recover) // Must be first
 //	app.Use(middleware.Logger)
 func Recover(c zen.Ctx) (err error) {
+	method, path, remoteAddr := "", "", ""
+	if c.Request != nil {
+		method = c.Request.Method
+		remoteAddr = c.Request.RemoteAddr
+		if c.Request.URL != nil {
+			path = c.Request.URL.Path
+		}
+	}
+
 	defer func() {
 		if r := recover(); r != nil {
 			stack := debug.Stack()
 			log.Error("HTTP panic recovered, error=%v method=%s path=%s remote_ip=%s\n%s",
-				r, c.Request.Method, c.Request.URL.Path, c.Request.RemoteAddr, stack)
+				r, method, path, remoteAddr, stack)
 			err = errors.New("internal server error")
 		}
 	}()

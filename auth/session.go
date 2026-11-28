@@ -2,7 +2,9 @@ package auth
 
 import (
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 )
@@ -47,6 +49,18 @@ func (s *SessionAuth) Authenticate(r *http.Request) (*User, error) {
 type sessionEntry struct {
 	user      *User
 	expiresAt time.Time
+}
+
+// cloneUser copies caller-owned user data so later mutations cannot change an
+// active session or race with concurrent Get calls.
+func cloneUser(user *User) *User {
+	if user == nil {
+		return nil
+	}
+	cloned := *user
+	cloned.Roles = slices.Clone(user.Roles)
+	cloned.Claims = maps.Clone(user.Claims)
+	return &cloned
 }
 
 // InMemorySessionStore is a simple in-memory session store for development.
@@ -123,7 +137,7 @@ func (s *InMemorySessionStore) Get(sessionID string) (*User, error) {
 		delete(s.sessions, sessionID)
 		return nil, errors.New("session expired")
 	}
-	return entry.user, nil
+	return cloneUser(entry.user), nil
 }
 
 // Set stores a session for the given session ID. Empty IDs are ignored and
@@ -138,7 +152,7 @@ func (s *InMemorySessionStore) Set(sessionID string, user *User) {
 	if s.ttl > 0 {
 		expiresAt = time.Now().Add(s.ttl)
 	}
-	s.sessions[sessionID] = sessionEntry{user: user, expiresAt: expiresAt}
+	s.sessions[sessionID] = sessionEntry{user: cloneUser(user), expiresAt: expiresAt}
 	s.mu.Unlock()
 }
 

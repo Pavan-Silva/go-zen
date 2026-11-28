@@ -27,7 +27,11 @@ func bearerTokenFromRequest(r *http.Request) (string, error) {
 
 	const scheme = "bearer "
 	if len(ah[0]) > len(scheme) && strings.EqualFold(ah[0][:len(scheme)], scheme) {
-		return ah[0][len(scheme):], nil
+		token := strings.TrimSpace(ah[0][len(scheme):])
+		if token == "" {
+			return "", errors.New("empty bearer token")
+		}
+		return token, nil
 	}
 
 	return "", errors.New("invalid authorization header format")
@@ -71,6 +75,9 @@ func userFromClaims(claimsFunc func(jwt.MapClaims) *User, claims jwt.MapClaims) 
 	}
 	if user == nil {
 		return nil, errNilUser
+	}
+	if user.ID == "" {
+		return nil, errEmptySubject
 	}
 	return user, nil
 }

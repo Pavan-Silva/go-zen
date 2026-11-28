@@ -8,6 +8,7 @@ import (
 	"bytes"
 	json "encoding/json/v2"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -28,10 +29,12 @@ const (
 // comes from swag (Swagger 2.0); everything about the API itself (title,
 // version, security definitions) is declared with annotations in your code.
 type Config struct {
-	SpecPath     string         // Path to serve the generated Swagger 2.0 document (default "/openapi.json").
-	DocPath      string         // Path to serve the docs UI (default "/docs").
-	DisableUI    bool           // When true, no documentation UI is served.
-	SwagInstance string         // Name of the registered swag instance (default swag.Name; matches "swag init --instanceName").
+	SpecPath  string // Path to serve the generated Swagger 2.0 document (default "/openapi.json").
+	DocPath   string // Path to serve the docs UI (default "/docs").
+	DisableUI bool   // When true, no documentation UI is served.
+	// SwagInstance names the registered swag instance. It defaults to swag.Name
+	// and matches "swag init --instanceName".
+	SwagInstance string
 	UIOptions    map[string]any // Options passed to the Scalar UI initializer (rendered into the HTML page).
 }
 
@@ -70,6 +73,7 @@ func New(cfg ...Config) *OpenAPI {
 	if c.SwagInstance == "" {
 		c.SwagInstance = swag.Name
 	}
+	c.UIOptions = maps.Clone(c.UIOptions)
 
 	o := &OpenAPI{cfg: c}
 	o.specURL, o.assetsURL = o.paths("")

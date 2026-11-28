@@ -145,3 +145,24 @@ func TestSSEvent_EmptyPayloads(t *testing.T) {
 		})
 	}
 }
+
+func TestSSEvent_BareCarriageReturnSplitsDataLines(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data any
+	}{
+		{"string", "a\rb"},
+		{"bytes", []byte("a\rb")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c := Ctx{Response: w}
+			if err := c.SSEvent("", tc.data); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := w.Body.String(), "data: a\ndata: b\n\n"; got != want {
+				t.Fatalf("body = %q, want %q", got, want)
+			}
+		})
+	}
+}

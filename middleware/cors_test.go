@@ -68,3 +68,27 @@ func TestCORS_OptionsWithoutOriginReachesHandler(t *testing.T) {
 		t.Errorf("same-origin OPTIONS without Origin header must reach handler, called=%v status=%d", *called, w.Code)
 	}
 }
+
+func TestCORS_DisallowedOriginSetsVaryOrigin(t *testing.T) {
+	app, _ := corsTestEngine()
+
+	req := httptest.NewRequest("OPTIONS", "/api/thing", nil)
+	req.Header.Set("Origin", "http://bad.example")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403 for a disallowed origin", w.Code)
+	}
+
+	found := false
+	for _, value := range w.Header().Values("Vary") {
+		if value == "Origin" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("Vary = %v, want an Origin entry", w.Header().Values("Vary"))
+	}
+}

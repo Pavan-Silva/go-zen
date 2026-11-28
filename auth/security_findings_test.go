@@ -313,3 +313,30 @@ func TestDefaultUserMapper_StringRoleClaims(t *testing.T) {
 		})
 	}
 }
+
+func TestJWTAuth_RejectsEmptySubject(t *testing.T) {
+	j := &JWTAuth{Secret: []byte("test-secret"), SigningMethod: jwt.SigningMethodHS256}
+	token, err := j.Generate(jwt.MapClaims{"roles": []string{"admin"}}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Set("Authorization", "Bearer "+token)
+	user, err := j.Authenticate(r)
+	if err == nil || user != nil {
+		t.Fatalf("JWT without sub authenticated as %+v", user)
+	}
+	if !errors.Is(err, errEmptySubject) {
+		t.Fatalf("error = %v, want errEmptySubject", err)
+	}
+}
+
+func TestBearerTokenFromRequest_WhitespaceOnlyToken(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Set("Authorization", "Bearer   ")
+
+	if token, err := bearerTokenFromRequest(r); err == nil {
+		t.Fatalf("whitespace-only bearer token accepted as %q", token)
+	}
+}

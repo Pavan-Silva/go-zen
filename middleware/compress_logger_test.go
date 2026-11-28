@@ -214,6 +214,64 @@ func TestCompress_AcceptsGzipUnit(t *testing.T) {
 	}
 }
 
+func TestCompress_EmptyFlushThenLargeWriteStaysRaw(t *testing.T) {
+	const payload = "raw-stream-payload"
+
+	app := zen.New(":0")
+	app.Use(Compress())
+	app.GET("/stream", func(c zen.Ctx) error {
+		flusher, ok := c.Response.(http.Flusher)
+		if !ok {
+			t.Fatal("compress writer must implement http.Flusher")
+		}
+		flusher.Flush()
+		_, err := io.WriteString(c.Response, payload)
+		return err
+	})
+
+	req := httptest.NewRequest("GET", "/stream", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if got := w.Header().Get("Content-Encoding"); got != "" {
+		t.Fatalf("Content-Encoding = %q, want no compression after an empty flush", got)
+	}
+	if got := w.Body.String(); got != payload {
+		t.Fatalf("body = %q, want raw payload %q", got, payload)
+	}
+}
+
+func TestCompressResponseWriter_Unwrap(t *testing.T) {
+	underlying := httptest.NewRecorder()
+	cw := &compressResponseWriter{ResponseWriter: underlying}
+
+	unwrapper, ok := any(cw).(interface{ Unwrap() http.ResponseWriter })
+	if !ok {
+		t.Fatal("compress writer must expose Unwrap for http.ResponseController")
+	}
+	if got := unwrapper.Unwrap(); got != underlying {
+		t.Fatalf("Unwrap returned %T, want the underlying writer", got)
+	}
+}
+
+func TestRecover_NilRequestFromOuterMiddleware(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(func(c zen.Ctx) error {
+		c.Request = nil
+		return c.Next()
+	})
+	app.Use(Recover)
+	app.GET("/", func(c zen.Ctx) error { panic("boom with nil request") })
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500 after recovery", w.Code)
+	}
+}
+
 // Regression: Logger never restored c.Response, so any outer middleware that
 // touched c.Response after Next() hit a pooled wrapper whose embedded writer
 // was nil and panicked with a nil pointer dereference.

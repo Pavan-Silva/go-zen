@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -289,5 +290,45 @@ func TestNextRepeatsDownstreamChain(t *testing.T) {
 		if order[i] != want[i] {
 			t.Fatalf("order = %v, want %v", order, want)
 		}
+	}
+}
+
+func TestCtxFail_NilEngineDoesNotConsumeError(t *testing.T) {
+	w := httptest.NewRecorder()
+	c := &Ctx{Response: w, state: &ctxState{}}
+	first := errors.New("first error")
+
+	if got := c.Fail(first); got != first {
+		t.Fatalf("Fail with no engine = %v, want the original error", got)
+	}
+	if c.state.errorRendered {
+		t.Fatal("Fail with no engine must not mark the error as rendered")
+	}
+
+	c.engine = New(":0")
+	second := NewHTTPError(http.StatusBadRequest, "second error")
+	if err := c.Fail(second); err != nil {
+		t.Fatalf("Fail after setting engine = %v, want nil", err)
+	}
+	if !strings.Contains(w.Body.String(), "second error") {
+		t.Fatalf("body = %q, want the second error", w.Body.String())
+	}
+}
+
+func TestRenderError_NilRequestURL(t *testing.T) {
+	app := New(":0")
+	w := httptest.NewRecorder()
+	c := &Ctx{
+		Response: w,
+		Request:  &http.Request{Method: http.MethodGet},
+		engine:   app,
+		state:    &ctxState{},
+	}
+
+	if err := c.Fail(errors.New("boom")); err != nil {
+		t.Fatalf("Fail = %v, want nil", err)
+	}
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", w.Code)
 	}
 }

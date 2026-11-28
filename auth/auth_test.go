@@ -548,3 +548,38 @@ func TestDefaultUserMapper_SingleRoleClaim(t *testing.T) {
 		t.Fatalf("roles = %#v, want [admin]", user.Roles)
 	}
 }
+
+func TestInMemorySessionStore_CopiesUser(t *testing.T) {
+	store := NewInMemorySessionStore(0)
+	defer store.StopCleanup()
+
+	user := &User{
+		ID:       "user-1",
+		Username: "alice",
+		Roles:    []string{"viewer"},
+		Claims:   map[string]any{"tenant": "acme"},
+	}
+	store.Set("session-1", user)
+
+	user.ID = "mutated"
+	user.Roles[0] = "admin"
+	user.Claims["tenant"] = "other"
+
+	got, err := store.Get("session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != "user-1" || got.Roles[0] != "viewer" || got.Claims["tenant"] != "acme" {
+		t.Fatalf("store retained caller-owned user data: %+v", got)
+	}
+
+	got.Roles[0] = "tampered"
+	got.Claims["tenant"] = "tampered"
+	again, err := store.Get("session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Roles[0] != "viewer" || again.Claims["tenant"] != "acme" {
+		t.Fatalf("Get returned aliased user data: %+v", again)
+	}
+}

@@ -49,6 +49,7 @@ func CORS(config CORSConfig) zen.HandlerFunc {
 	maxAgeStr := strconv.Itoa(config.MaxAge)
 
 	return func(c zen.Ctx) error {
+		respHeaders := c.Response.Header()
 		origin := ""
 		if ov := c.Request.Header["Origin"]; len(ov) > 0 {
 			origin = ov[0]
@@ -62,12 +63,11 @@ func CORS(config CORSConfig) zen.HandlerFunc {
 		// Check origin against allowed list.
 		if !allowAll {
 			if _, allowed := allowedOriginsMap[origin]; !allowed {
-				// Abort with forbidden status.
+				// Caches must not reuse an allowed response for this origin.
+				respHeaders.Add("Vary", "Origin")
 				return zen.NewHTTPError(http.StatusForbidden, "CORS: Origin Disallowed")
 			}
 		}
-
-		respHeaders := c.Response.Header()
 
 		// Set CORS headers. "*" is only echoed with no credentials; with
 		// AllowCredentials, or when the origin is allow-listed, the request

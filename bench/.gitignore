@@ -1,3 +1,4 @@
 *.test
+bench.txt
 cpu.out
 mem.out

@@ -100,7 +100,8 @@ func TestLoadTemplatesMultiplePatterns(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "partials"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "page.html"), []byte(`<h1>{{template "header.tmpl"}}</h1>`), 0644); err != nil {
+	page := `<h1>{{template "header.tmpl"}}</h1>`
+	if err := os.WriteFile(filepath.Join(dir, "page.html"), []byte(page), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "partials", "header.tmpl"), []byte("Header"), 0644); err != nil {

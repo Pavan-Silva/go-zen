@@ -146,7 +146,8 @@ func TestRequireAllRoles(t *testing.T) {
 func TestRequireAnyPermission(t *testing.T) {
 	authz := seedRoles()
 	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"viewer"}})
-	app.GET("/docs", authz.RequireAnyPermission("admin:system", "docs:read"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/docs", authz.RequireAnyPermission("admin:system", "docs:read"),
+		func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))
@@ -158,7 +159,8 @@ func TestRequireAnyPermission(t *testing.T) {
 func TestRequireAllPermissions(t *testing.T) {
 	authz := seedRoles()
 	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"editor"}})
-	app.GET("/docs", authz.RequireAllPermissions("docs:read", "docs:write"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/docs", authz.RequireAllPermissions("docs:read", "docs:write"),
+		func(c zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/docs", nil))

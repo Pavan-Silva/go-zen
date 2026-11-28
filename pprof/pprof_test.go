@@ -17,7 +17,7 @@ func TestCustomPrefixServesProfiles(t *testing.T) {
 	app := zen.New(":0")
 	app.Install(New(Config{Prefix: "/prof"}))
 
-	for _, path := range []string{"/prof/heap", "/prof/goroutine", "/prof/allocs"} {
+	for _, path := range []string{"/prof/heap", "/prof/goroutine", "/prof/goroutineleak", "/prof/allocs"} {
 		req := httptest.NewRequest("GET", path, nil)
 		w := httptest.NewRecorder()
 		app.ServeHTTP(w, req)

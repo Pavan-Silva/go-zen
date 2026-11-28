@@ -121,7 +121,7 @@ func writeStringSSE(w http.ResponseWriter, s string) error {
 		if _, err := w.Write(prefixData); err != nil {
 			return err
 		}
-		idx := strings.IndexByte(s, '\n')
+		idx, skip := nextStringLineEnd(s)
 		if idx < 0 {
 			_, err := io.WriteString(w, strings.TrimSuffix(s, "\r"))
 			if err != nil {
@@ -130,19 +130,36 @@ func writeStringSSE(w http.ResponseWriter, s string) error {
 			_, err = w.Write(tokenDoubleNL)
 			return err
 		}
-		clean := strings.TrimSuffix(s[:idx], "\r")
-		if _, err := io.WriteString(w, clean); err != nil {
+		if _, err := io.WriteString(w, s[:idx]); err != nil {
 			return err
 		}
 		if _, err := w.Write(tokenNL); err != nil {
 			return err
 		}
-		s = s[idx+1:]
+		s = s[idx+skip:]
 	}
 }
 
-// writeBytesSSE processes multi-line data blocks smoothly using direct byte segment spans.
-// It mirrors writeStringSSE so string and []byte payloads produce identical frames.
+// nextStringLineEnd returns the index of the next SSE line terminator and the
+// number of bytes to skip. A trailing carriage return is stripped as part of
+// the final segment instead of producing an empty data field.
+func nextStringLineEnd(s string) (int, int) {
+	idx := strings.IndexAny(s, "\r\n")
+	if idx < 0 {
+		return -1, 0
+	}
+	if s[idx] == '\r' {
+		if idx+1 == len(s) {
+			return -1, 0
+		}
+		if s[idx+1] == '\n' {
+			return idx, 2
+		}
+	}
+	return idx, 1
+}
+
+// writeBytesSSE mirrors writeStringSSE for byte payloads.
 func writeBytesSSE(w http.ResponseWriter, b []byte) error {
 	if len(b) == 0 {
 		// Match the string path: emit a blank data field.
@@ -153,29 +170,43 @@ func writeBytesSSE(w http.ResponseWriter, b []byte) error {
 		return err
 	}
 
-	remaining := b
 	for {
 		if _, err := w.Write(prefixData); err != nil {
 			return err
 		}
-
-		idx := bytes.IndexByte(remaining, '\n')
+		idx, skip := nextBytesLineEnd(b)
 		if idx < 0 {
-			if err := cleanWrite(w, remaining); err != nil {
+			if err := cleanWrite(w, b); err != nil {
 				return err
 			}
 			_, err := w.Write(tokenDoubleNL)
 			return err
 		}
-
-		if err := cleanWrite(w, remaining[:idx]); err != nil {
+		if err := cleanWrite(w, b[:idx]); err != nil {
 			return err
 		}
 		if _, err := w.Write(tokenNL); err != nil {
 			return err
 		}
-		remaining = remaining[idx+1:]
+		b = b[idx+skip:]
 	}
+}
+
+// nextBytesLineEnd is nextStringLineEnd for byte payloads.
+func nextBytesLineEnd(b []byte) (int, int) {
+	idx := bytes.IndexAny(b, "\r\n")
+	if idx < 0 {
+		return -1, 0
+	}
+	if b[idx] == '\r' {
+		if idx+1 == len(b) {
+			return -1, 0
+		}
+		if b[idx+1] == '\n' {
+			return idx, 2
+		}
+	}
+	return idx, 1
 }
 
 // cleanWrite strips out trailing carriage returns ('\r') inline during raw stream flush.

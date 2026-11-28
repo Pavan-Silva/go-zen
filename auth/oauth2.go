@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -25,17 +26,18 @@ type OAuth2TokenInfo struct {
 
 // OAuth2Auth implements OAuth2 token introspection authentication.
 type OAuth2Auth struct {
-	TokenIntrospectionEndpoint string                           // URL of the OAuth2 token introspection endpoint.
-	ClientID                   string                           // Client ID for the introspection endpoint.
-	ClientSecret               string                           // Client secret for token introspection.
-	HTTPClient                 *http.Client                     // HTTP client used for introspection requests.
-	ClaimsFunc                 func(claims jwt.MapClaims) *User // Optional function mapping introspection claims to a User.
+	TokenIntrospectionEndpoint string       // URL of the OAuth2 token introspection endpoint.
+	ClientID                   string       // Client ID for the introspection endpoint.
+	ClientSecret               string       // Client secret for token introspection.
+	HTTPClient                 *http.Client // HTTP client used for introspection requests.
+	// ClaimsFunc optionally maps introspection claims to a User.
+	ClaimsFunc func(claims jwt.MapClaims) *User
 }
 
 // Authenticate validates the access token using OAuth2 token introspection.
 func (o *OAuth2Auth) Authenticate(r *http.Request) (*User, error) {
 	if o == nil {
-		return nil, fmt.Errorf("oauth2 auth is not configured")
+		return nil, errors.New("oauth2 auth is not configured")
 	}
 
 	client := o.HTTPClient
@@ -54,12 +56,12 @@ func (o *OAuth2Auth) Authenticate(r *http.Request) (*User, error) {
 	}
 
 	if !tokenInfo.Active {
-		return nil, fmt.Errorf("token is not active")
+		return nil, errors.New("token is not active")
 	}
 
 	// Check expiry
 	if tokenInfo.ExpiresAt > 0 && time.Now().Unix() >= tokenInfo.ExpiresAt {
-		return nil, fmt.Errorf("token has expired")
+		return nil, errors.New("token has expired")
 	}
 
 	if strings.TrimSpace(tokenInfo.Subject) == "" {

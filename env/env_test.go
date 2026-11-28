@@ -2,15 +2,13 @@ package env
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestGetString(t *testing.T) {
-	_ = os.Setenv("TEST_STRING", "hello")
-	defer os.Unsetenv("TEST_STRING")
+	t.Setenv("TEST_STRING", "hello")
 
 	got := GetString("TEST_STRING", "default")
 	if got != "hello" {
@@ -26,8 +24,7 @@ func TestGetString_Default(t *testing.T) {
 }
 
 func TestGetInt(t *testing.T) {
-	_ = os.Setenv("TEST_INT", "42")
-	defer os.Unsetenv("TEST_INT")
+	t.Setenv("TEST_INT", "42")
 
 	got := GetInt("TEST_INT", 0)
 	if got != 42 {
@@ -43,8 +40,7 @@ func TestGetInt_Default(t *testing.T) {
 }
 
 func TestGetInt_Invalid(t *testing.T) {
-	_ = os.Setenv("TEST_INT_BAD", "not-a-number")
-	defer os.Unsetenv("TEST_INT_BAD")
+	t.Setenv("TEST_INT_BAD", "not-a-number")
 
 	got := GetInt("TEST_INT_BAD", 42)
 	if got != 42 {
@@ -53,8 +49,7 @@ func TestGetInt_Invalid(t *testing.T) {
 }
 
 func TestGetBool(t *testing.T) {
-	_ = os.Setenv("TEST_BOOL", "true")
-	defer os.Unsetenv("TEST_BOOL")
+	t.Setenv("TEST_BOOL", "true")
 
 	got := GetBool("TEST_BOOL", false)
 	if !got {
@@ -70,8 +65,7 @@ func TestGetBool_Default(t *testing.T) {
 }
 
 func TestGetDuration(t *testing.T) {
-	_ = os.Setenv("TEST_DURATION", "5s")
-	defer os.Unsetenv("TEST_DURATION")
+	t.Setenv("TEST_DURATION", "5s")
 
 	got := GetDuration("TEST_DURATION", 0)
 	if got != 5*time.Second {
@@ -132,8 +126,7 @@ func TestMustEnvPanicDoesNotLeakValue(t *testing.T) {
 }
 
 func TestMustGetString(t *testing.T) {
-	_ = os.Setenv("TEST_MUST_STRING", "value")
-	defer os.Unsetenv("TEST_MUST_STRING")
+	t.Setenv("TEST_MUST_STRING", "value")
 
 	got := MustGetString("TEST_MUST_STRING")
 	if got != "value" {
@@ -151,8 +144,7 @@ func TestMustGetString_Panic(t *testing.T) {
 }
 
 func TestMustGetInt(t *testing.T) {
-	_ = os.Setenv("TEST_MUST_INT", "123")
-	defer os.Unsetenv("TEST_MUST_INT")
+	t.Setenv("TEST_MUST_INT", "123")
 
 	got := MustGetInt("TEST_MUST_INT")
 	if got != 123 {
@@ -166,14 +158,12 @@ func TestMustGetInt_Panic(t *testing.T) {
 			t.Fatal("expected panic")
 		}
 	}()
-	_ = os.Setenv("TEST_MUST_INT_BAD", "not-a-number")
-	defer os.Unsetenv("TEST_MUST_INT_BAD")
+	t.Setenv("TEST_MUST_INT_BAD", "not-a-number")
 	MustGetInt("TEST_MUST_INT_BAD")
 }
 
 func TestMustGetBool(t *testing.T) {
-	_ = os.Setenv("TEST_MUST_BOOL", "true")
-	defer os.Unsetenv("TEST_MUST_BOOL")
+	t.Setenv("TEST_MUST_BOOL", "true")
 
 	got := MustGetBool("TEST_MUST_BOOL")
 	if !got {
@@ -187,14 +177,12 @@ func TestMustGetBool_Panic(t *testing.T) {
 			t.Fatal("expected panic")
 		}
 	}()
-	_ = os.Setenv("TEST_MUST_BOOL_BAD", "not-a-bool")
-	defer os.Unsetenv("TEST_MUST_BOOL_BAD")
+	t.Setenv("TEST_MUST_BOOL_BAD", "not-a-bool")
 	MustGetBool("TEST_MUST_BOOL_BAD")
 }
 
 func TestMustGetDuration(t *testing.T) {
-	_ = os.Setenv("TEST_MUST_DURATION", "1m")
-	defer os.Unsetenv("TEST_MUST_DURATION")
+	t.Setenv("TEST_MUST_DURATION", "1m")
 
 	got := MustGetDuration("TEST_MUST_DURATION")
 	if got != 1*time.Minute {
@@ -208,7 +196,6 @@ func TestMustGetDuration_Panic(t *testing.T) {
 			t.Fatal("expected panic")
 		}
 	}()
-	_ = os.Setenv("TEST_MUST_DURATION_BAD", "not-a-duration")
-	defer os.Unsetenv("TEST_MUST_DURATION_BAD")
+	t.Setenv("TEST_MUST_DURATION_BAD", "not-a-duration")
 	MustGetDuration("TEST_MUST_DURATION_BAD")
 }

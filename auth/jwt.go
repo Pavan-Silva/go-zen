@@ -19,8 +19,10 @@ import (
 // fields are the single source of truth used both to verify incoming tokens
 // (Authenticate) and to issue new ones (Generate).
 type JWTAuth struct {
-	Secret        []byte                           // Secret key used to verify token signatures.
-	SigningMethod jwt.SigningMethod                // Expected HMAC method (e.g. jwt.SigningMethodHS256); RSA/EC are not supported because the key is []byte.
+	Secret []byte // Secret key used to verify token signatures.
+	// SigningMethod is the expected HMAC method, such as jwt.SigningMethodHS256.
+	// RSA and EC methods are not supported because the key is []byte.
+	SigningMethod jwt.SigningMethod
 	ClaimsFunc    func(claims jwt.MapClaims) *User // Optional function to map JWT claims to a User pointer.
 }
 

@@ -9,10 +9,12 @@ import (
 
 // User represents authenticated user information.
 type User struct {
-	ID       string         // Unique identifier for the user.
-	Username string         // Display or login name of the user.
-	Roles    []string       // Role names supplied by the identity provider; rbac consumes them for authorization (auth does not resolve them).
-	Claims   map[string]any // Arbitrary claims associated with the user.
+	ID       string // Unique identifier for the user.
+	Username string // Display or login name of the user.
+	// Roles are role names supplied by the identity provider. rbac consumes
+	// them for authorization; auth does not resolve them.
+	Roles  []string
+	Claims map[string]any // Arbitrary claims associated with the user.
 }
 
 // Authenticator defines the interface for authentication logic. Implement

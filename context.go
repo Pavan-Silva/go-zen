@@ -154,6 +154,9 @@ func (c *Ctx) Fail(err error) error {
 	if c == nil || err == nil {
 		return nil
 	}
+	if c.engine == nil {
+		return err
+	}
 	if c.state == nil {
 		c.state = &ctxState{}
 	}
@@ -161,9 +164,6 @@ func (c *Ctx) Fail(err error) error {
 		return nil
 	}
 	c.state.errorRendered = true
-	if c.engine == nil {
-		return err
-	}
 	c.engine.renderError(c, err)
 	return nil
 }

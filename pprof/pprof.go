@@ -58,7 +58,7 @@ func (p *Profiler) Install(g *zen.RouterGroup) {
 	// of pprof.Index: Index resolves profile names by trimming a hardcoded
 	// "/debug/pprof/" prefix from the request path, which breaks any custom
 	// Prefix (the request would fall through to the HTML index page).
-	for _, profile := range []string{"goroutine", "heap", "threadcreate", "block", "mutex", "allocs"} {
+	for _, profile := range []string{"goroutine", "goroutineleak", "heap", "threadcreate", "block", "mutex", "allocs"} {
 		mount(prefix+"/"+profile, netpprof.Handler(profile))
 	}
 

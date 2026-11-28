@@ -272,6 +272,7 @@ func (w *compressResponseWriter) writeFinal() {
 func (w *compressResponseWriter) Flush() {
 	// Flush commits the response in net/http even with no buffered body.
 	if w.gz == nil && !w.direct && w.bodyBuffer.Len() == 0 && !w.wroteHeader {
+		w.direct = true
 		w.wroteHeader = true
 		w.ResponseWriter.WriteHeader(w.status)
 	}
@@ -290,4 +291,10 @@ func (w *compressResponseWriter) Flush() {
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
+}
+
+// Unwrap exposes the underlying http.ResponseWriter so that
+// http.ResponseController can reach it (SetWriteDeadline, EnableFullDuplex, ...).
+func (w *compressResponseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }

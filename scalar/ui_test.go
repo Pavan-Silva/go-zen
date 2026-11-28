@@ -36,6 +36,23 @@ func TestUIHTML_UIOptions(t *testing.T) {
 	}
 }
 
+func TestUIHTML_SkipsUnserializableUIOption(t *testing.T) {
+	body := UIHTML("/spec.json", "/assets/", map[string]any{
+		"theme":       "purple",
+		"unsupported": make(chan int),
+	})
+
+	if !strings.Contains(body, `"theme": "purple"`) {
+		t.Fatalf("valid UI option was dropped: %s", body)
+	}
+	if strings.Contains(body, "unsupported") {
+		t.Fatalf("unserializable UI option was emitted: %s", body)
+	}
+	if strings.Contains(body, "// ui-extra-options") {
+		t.Error("options placeholder was not replaced")
+	}
+}
+
 func TestUIHTML_UIOptionKeysAreQuoted(t *testing.T) {
 	body := UIHTML("/spec.json", "/assets/", map[string]any{`bad"key`: "safe"})
 	if !strings.Contains(body, `"bad\"key": "safe"`) {

@@ -50,8 +50,6 @@ func UIHTML(specPath, assetsPath string, uiOpts map[string]any) string {
 	html = strings.Replace(html, "%[2]s", system.Version, 1)
 	html = strings.ReplaceAll(html, "%[3]s", assetsPath)
 
-	// Replacing with "" when there are no options is the same operation, so
-	// the extra if/else branch was redundant.
 	html = strings.Replace(html, "// ui-extra-options", uiOptionsString(uiOpts), 1)
 
 	return html

@@ -73,6 +73,27 @@ func TestWithRoles_ReplacesSameRole(t *testing.T) {
 	}
 }
 
+func TestAddRoles_ClonesCallerSlices(t *testing.T) {
+	permissions := []string{"posts:read"}
+	parents := []string{"viewer"}
+	authz := WithRoles(Role{
+		Name:         "editor",
+		Permissions:  permissions,
+		InheritsFrom: parents,
+	})
+
+	permissions[0] = "posts:write"
+	parents[0] = "ghost"
+	authz.AddRoles(Role{Name: "viewer", Permissions: []string{"posts:read"}})
+
+	if !authz.HasPermission([]string{"editor"}, "posts:read") {
+		t.Error("caller mutation of Permissions or InheritsFrom changed the registered role")
+	}
+	if authz.HasPermission([]string{"editor"}, "posts:write") {
+		t.Error("caller mutation of Permissions introduced an unregistered permission")
+	}
+}
+
 func TestHasPermission_EdgeCases(t *testing.T) {
 	authz := WithRoles(Role{Name: "viewer", Permissions: []string{"posts:read"}})
 

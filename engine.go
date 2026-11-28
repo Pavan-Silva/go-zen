@@ -149,7 +149,10 @@ func (e *Engine) renderError(c *Ctx, err error) {
 
 	method, path := "", ""
 	if c.Request != nil {
-		method, path = c.Request.Method, c.Request.URL.Path
+		method = c.Request.Method
+		if c.Request.URL != nil {
+			path = c.Request.URL.Path
+		}
 	}
 
 	explicit, explicitError := errors.AsType[*HTTPError](err)

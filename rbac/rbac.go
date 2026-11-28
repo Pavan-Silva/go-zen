@@ -100,6 +100,8 @@ func (a *Authorizer) AddRoles(roles ...Role) *Authorizer {
 		a.defs = make(map[string]Role, len(roles))
 	}
 	for _, c := range roles {
+		c.Permissions = slices.Clone(c.Permissions)
+		c.InheritsFrom = slices.Clone(c.InheritsFrom)
 		a.defs[c.Name] = c
 	}
 	a.rebuild()

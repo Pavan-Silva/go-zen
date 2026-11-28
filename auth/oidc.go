@@ -17,7 +17,9 @@ var ErrOIDCKeyFuncNotConfigured = errors.New("oidc: SkipTokenVerification is fal
 
 // ErrOIDCSigningMethodsNotConfigured is returned when token verification is
 // enabled without an explicit allowlist of accepted signing algorithms.
-var ErrOIDCSigningMethodsNotConfigured = errors.New("oidc: SkipTokenVerification is false but no SigningMethods are configured")
+var ErrOIDCSigningMethodsNotConfigured = errors.New(
+	"oidc: SkipTokenVerification is false but no SigningMethods are configured",
+)
 
 // OIDCUserInfo represents the user information returned by the userinfo endpoint.
 type OIDCUserInfo struct {
@@ -36,20 +38,27 @@ type OIDCUserInfo struct {
 // UserInfoEndpoint explicitly for providers that use /userinfo rather than the
 // provider-specific default.
 type OIDCAuth struct {
-	Issuer                string                           // OIDC issuer URL.
-	ClientID              string                           // Client ID for the application.
-	UserInfoEndpoint      string                           // Userinfo endpoint (provider-specific default: issuer + "/oauth2/v2/userinfo").
-	HTTPClient            *http.Client                     // HTTP client for userinfo requests.
-	ClaimsFunc            func(claims jwt.MapClaims) *User // Optional function to map JWT claims to a User struct.
-	SkipTokenVerification bool                             // True to skip JWT signature verification of the access token.
-	KeyFunc               jwt.Keyfunc                      // Verification key; required if SkipTokenVerification is false.
-	SigningMethods        []string                         // Allowed token signing algorithms (e.g. []string{"RS256"}); required if SkipTokenVerification is false.
+	Issuer   string // OIDC issuer URL.
+	ClientID string // Client ID for the application.
+	// UserInfoEndpoint is the userinfo URL. When empty, it defaults to the
+	// issuer plus "/oauth2/v2/userinfo", which is provider-specific.
+	UserInfoEndpoint string       // Userinfo endpoint.
+	HTTPClient       *http.Client // HTTP client for userinfo requests.
+	// ClaimsFunc optionally maps JWT claims to a User struct.
+	ClaimsFunc func(claims jwt.MapClaims) *User
+	// SkipTokenVerification skips JWT signature verification for opaque tokens.
+	SkipTokenVerification bool
+	// KeyFunc is required when SkipTokenVerification is false.
+	KeyFunc jwt.Keyfunc
+	// SigningMethods is an allowlist such as []string{"RS256"}; it is required
+	// when SkipTokenVerification is false.
+	SigningMethods []string
 }
 
 // Authenticate validates the access token by calling the userinfo endpoint.
 func (o *OIDCAuth) Authenticate(r *http.Request) (*User, error) {
 	if o == nil {
-		return nil, fmt.Errorf("oidc auth is not configured")
+		return nil, errors.New("oidc auth is not configured")
 	}
 
 	client := o.HTTPClient

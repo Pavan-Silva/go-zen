@@ -44,7 +44,9 @@ func TestNew(t *testing.T) {
 		t.Fatalf("expected default swag instance %q, got %q", swag.Name, doc.cfg.SwagInstance)
 	}
 	defaults := New().cfg
-	if defaults.SpecPath != doc.cfg.SpecPath || defaults.DocPath != doc.cfg.DocPath || defaults.SwagInstance != doc.cfg.SwagInstance {
+	if defaults.SpecPath != doc.cfg.SpecPath ||
+		defaults.DocPath != doc.cfg.DocPath ||
+		defaults.SwagInstance != doc.cfg.SwagInstance {
 		t.Fatalf("New() defaults = %+v, want %+v", defaults, doc.cfg)
 	}
 }
@@ -280,6 +282,27 @@ func TestAssetsHandlerResolvesPrefixAtRequestTime(t *testing.T) {
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/openapi/ui/scalar.js", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("prefixed asset = %d, want 200", rec.Code)
+	}
+}
+
+func TestNewClonesUIOptions(t *testing.T) {
+	options := map[string]any{"theme": "purple"}
+	doc := New(Config{
+		SwagInstance: registerFakeSwag(t, openapiSampleSpec),
+		UIOptions:    options,
+	})
+	options["theme"] = "green"
+	options["extra"] = true
+
+	w := httptest.NewRecorder()
+	doc.DocHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/docs", nil))
+	body := w.Body.String()
+
+	if !strings.Contains(body, `"theme": "purple"`) {
+		t.Fatalf("UI options changed after New: %s", body)
+	}
+	if strings.Contains(body, `"extra"`) {
+		t.Fatalf("new UI option leaked into rendered HTML: %s", body)
 	}
 }
 

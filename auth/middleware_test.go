@@ -250,6 +250,35 @@ func TestSkipPaths(t *testing.T) {
 	}
 }
 
+func TestRequireClaim_CustomErrorHandler(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(Middleware(&testAuthenticator{
+		user: &User{ID: "1", Claims: map[string]any{"tenant": "other"}},
+	}))
+
+	called := false
+	app.GET("/admin",
+		RequireClaim("tenant", "acme", func(c zen.Ctx) error {
+			called = true
+			return c.String(http.StatusTeapot, "custom denial")
+		}),
+		func(c zen.Ctx) error {
+			t.Error("downstream handler ran after a failed claim check")
+			return nil
+		},
+	)
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/admin", nil))
+
+	if !called {
+		t.Fatal("custom error handler was not called")
+	}
+	if w.Code != http.StatusTeapot || w.Body.String() != "custom denial" {
+		t.Fatalf("response = %d %q, want 418 custom denial", w.Code, w.Body.String())
+	}
+}
+
 func TestSkipPrefixes(t *testing.T) {
 	skip := SkipPrefixes("/public", "/api/v1")
 	for _, tt := range []struct {
