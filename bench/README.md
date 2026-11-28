@@ -17,6 +17,13 @@ go test -run=^$ -bench=. -benchmem -count=6 | tee bench.txt
 benchstat bench.txt
 ```
 
+Real-world endpoint benchmarks:
+
+```sh
+cd bench
+go test -run=^$ -bench=BenchmarkRealWorld -benchmem -count=10
+```
+
 Profiles:
 
 ```sh
@@ -36,7 +43,10 @@ go tool pprof -top -alloc_space mem.out
 - `JSONResponse/std-literal` writes a constant JSON body; it is deliberately not equivalent to encoding a payload and only isolates raw `ServeMux` overhead.
 - Gin runs in release mode; Zen uses `Config{DisableBanner: true}`; Echo has no logger/recovery middleware.
 - `BindJSONValidation` uses go-playground/validator for all frameworks: Zen binds automatically, Gin binds via `ShouldBindJSON`, Echo calls `Bind` then `Validate`, and stdlib calls `json.Decoder` then `validator.Struct`.
-- Results below are medians from interleaved base/final runs with `-benchtime=200ms -count=6` on darwin/arm64, Apple M5. Interleaving matters here: sequential A/B runs drifted by ~7% for every framework, including untouched std/Gin/Echo.
+- `RealWorldAPI` composes `POST /api/v1/users/{id}` with tenant context, a request-ID header, an API-key guard, path and query parameters, JSON bind plus validation, and a JSON response. Every framework returns the same body and uses go-playground/validator.
+- `RealWorldAPINetwork` serves the same handler through `httptest.Server` with persistent connections and `b.RunParallel`. It includes socket, client, and scheduler costs, so it measures end-to-end throughput rather than framework-only overhead.
+- Microbenchmark results below are medians from interleaved base/final runs with `-benchtime=200ms -count=6` on darwin/arm64, Apple M5. Interleaving matters here: sequential A/B runs drifted by ~7% for every framework, including untouched std/Gin/Echo.
+- Real-world results below are medians from 20 interleaved rounds of a precompiled binary with `-benchtime=200ms -benchmem`; each round rotates the framework order. A separate 12-round session produced the same ordering. Both ran on darwin/arm64, Apple M5, Go 1.27.4.
 
 ## Results
 
@@ -70,6 +80,27 @@ Allocations are equal to or better than stdlib for most paths:
 | BindJSONValidation | 617 B / 13 | 553 B / 8 | 170 B / 9 | 219 B / 10 |
 | ErrorResponse | 40 B / 2 | 432 B / 8 | 488 B / 10 | 64 B / 2 |
 
+### Real-world composite API
+
+| Scenario | std | Gin | Echo | Zen |
+|---|---:|---:|---:|---:|
+| `RealWorldAPI` ns/op | 3.880µ | 2.916µ | 3.236µ | 3.263µ |
+| `RealWorldAPI` B/op | 1,722 | 1,552 | 402 | 385 |
+| `RealWorldAPI` allocs/op | 24 | 18 | 15 | 14 |
+
+Gin is 10.6% faster than Zen on this composite path (`p=0.000`). Echo and Zen are statistically tied (`p=0.947`). std is 18.9% slower than Zen (`p=0.000`) and allocates 4.5× as much.
+
+### Real-world loopback HTTP
+
+| Scenario | std | Gin | Echo | Zen |
+|---|---:|---:|---:|---:|
+| `RealWorldAPINetwork` ns/op | 22.70µ | 24.86µ | 21.66µ | 21.48µ |
+| `RealWorldAPINetwork` req/s | 44,060 | 40,240 | 46,190 | 46,580 |
+| `RealWorldAPINetwork` B/op | 9.462 KiB | 9.407 KiB | 8.033 KiB | 8.050 KiB |
+| `RealWorldAPINetwork` allocs/op | 116 | 110 | 107 | 106 |
+
+Zen and Echo are statistically tied here (`p=0.799`). Both beat std by about 5% and Gin by about 14% on throughput (`p<=0.004`); allocation counts differ by at most one between Zen and Echo.
+
 ## Findings
 
 1. **Only the shared state is pooled, not the whole context.** `Ctx` is a small value handle passed through the chain; a full `Ctx` pool would add `Get`/`Put` work and require clearing `Response`, `Request`, and `next` without removing an allocation on the normal path. The pooled `ctxState` is the only per-request object that would otherwise be heap-allocated.
@@ -83,6 +114,8 @@ Allocations are equal to or better than stdlib for most paths:
 9. **Binding is no longer a Zen bottleneck.** Without validation Zen is fastest in this suite; with validation it is close to std and Echo. Gin is faster because of its binding/validation stack, not because Zen is doing extra context work.
 10. **Template rendering buffers before commit.** `Render` executes into the shared response pool, so a failed `ExecuteTemplate` returns a clean 500 instead of a partial 200. An unpooled Echo-style buffer measured +5%; reusing the shared pool cost `651.0→668.5 ns` (+2.7%) over 20 interleaved rounds with unchanged allocations and a flat std control. Preconfigured templates are supported through `NewTemplates`, and `LoadTemplates` accepts multiple `ParseFS` patterns.
 11. **Error and serializer selection share one path.** Error rendering and JSON/XML serializer lookup now use small helpers instead of duplicating predicates. A 12-round interleaved A/B measured error responses `107.8→98.6 ns` (-8.5%) and unvalidated JSON binding `321.4→308.9 ns` (-3.9%) with unchanged allocations; JSON/XML response and std controls stayed within drift.
+12. **Gin wins the CPU-heavy composite endpoint.** Its optimized JSON stack makes `RealWorldAPI` about 10% faster than Zen or Echo. Zen and Echo allocate 4× less on the same path, and std's `encoding/json` plus `context.WithValue` is the slowest and most allocating.
+13. **Zen and Echo lead end-to-end throughput.** On the loopback HTTP benchmark they are statistically tied, with Zen one allocation per request below Echo. Network and client work compress framework differences: the 5% gain over std and 14% gain over Gin are meaningful but much smaller than the composite in-process gaps.
 
 ## Compared with current Echo/Gin/std
 
