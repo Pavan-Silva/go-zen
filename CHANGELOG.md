@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ## v2.0.0
 
+### Added
+
+- **ratelimit**: new add-on with a wiki-style ticker limiter and a store-backed token bucket, an atomic compare-and-swap store contract with an in-memory default for external DB/Redis adapters, and `ratelimit.Middleware` for per-request limits with configurable keys, skipping, headers, and denial handling. Dependencies flow one way: `zen` ← `ratelimit`; the core imports none of its types
+
 ### Changed
 
 - **module**: moved to `github.com/Pavan-Silva/go-zen/v2` and requires Go 1.27; existing imports must add the `/v2` suffix
