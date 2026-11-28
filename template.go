@@ -36,7 +36,6 @@ func LoadTemplates(fsys fs.FS, pattern string) (*Templates, error) {
 //
 //	return c.Render(http.StatusOK, t, "index.html", map[string]any{"title": "Home"})
 func (c *Ctx) Render(status int, tmpl *Templates, name string, data any) error {
-	return c.writeResponse(status, contentTypeHTML, func() error {
-		return tmpl.tmpl.ExecuteTemplate(c.Response, filepath.Base(name), data)
-	})
+	c.commitResponse(status, contentTypeHTML)
+	return tmpl.tmpl.ExecuteTemplate(c.Response, filepath.Base(name), data)
 }

@@ -190,6 +190,36 @@ func TestContext_String(t *testing.T) {
 	}
 }
 
+type plainResponseWriter struct {
+	header http.Header
+	body   bytes.Buffer
+	status int
+}
+
+func newPlainResponseWriter() *plainResponseWriter {
+	return &plainResponseWriter{header: make(http.Header)}
+}
+
+func (w *plainResponseWriter) Header() http.Header { return w.header }
+func (w *plainResponseWriter) Write(p []byte) (int, error) {
+	return w.body.Write(p)
+}
+func (w *plainResponseWriter) WriteHeader(status int) { w.status = status }
+
+func TestContext_String_PlainWriter(t *testing.T) {
+	w := newPlainResponseWriter()
+	c := Ctx{Response: w}
+	if err := c.String(http.StatusOK, "hello world"); err != nil {
+		t.Fatalf("String failed: %v", err)
+	}
+	if w.status != http.StatusOK {
+		t.Fatalf("status = %d, want %d", w.status, http.StatusOK)
+	}
+	if got := w.body.String(); got != "hello world" {
+		t.Fatalf("body = %q, want %q", got, "hello world")
+	}
+}
+
 func TestContext_Status(t *testing.T) {
 	app := New(":0")
 	app.DELETE("/item", func(c Ctx) error {

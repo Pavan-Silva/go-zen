@@ -57,6 +57,19 @@ func releaseResponseScratch(s *responseScratch) {
 	responseScratchPool.Put(s)
 }
 
+// writeScratch serializes into a pooled scratch context, then copies any
+// headers set by the serializer only after encoding succeeds.
+func (c *Ctx) writeScratch(status int, contentType string, serialize func(*Ctx) error) error {
+	scratch := responseScratchPool.Get().(*responseScratch)
+	defer releaseResponseScratch(scratch)
+
+	if err := serialize(scratch.reset(c)); err != nil {
+		return err
+	}
+	maps.Copy(c.Response.Header(), scratch.writer.Header())
+	return c.writeBytes(status, contentType, scratch.buf.Bytes())
+}
+
 // JSONSerializer is the interface for JSON encoding and decoding.
 // Implementations handle serializing Go values to JSON for responses
 // and deserializing JSON request bodies into Go values.
@@ -146,18 +159,9 @@ func (c *Ctx) writeJSON(status int, data any, indent string) error {
 		return c.writeBytes(status, contentTypeJSON, buf.Bytes())
 	}
 
-	scratch := responseScratchPool.Get().(*responseScratch)
-	defer releaseResponseScratch(scratch)
-
-	tmp := scratch.reset(c)
-	if err := serializer.Serialize(tmp, data, indent); err != nil {
-		return err
-	}
-
-	// Custom serializers may set headers (e.g. a vendor Content-Type).
-	maps.Copy(c.Response.Header(), scratch.writer.Header())
-
-	return c.writeBytes(status, contentTypeJSON, scratch.buf.Bytes())
+	return c.writeScratch(status, contentTypeJSON, func(tmp *Ctx) error {
+		return serializer.Serialize(tmp, data, indent)
+	})
 }
 
 // BindJSON decodes the request body as JSON into dest.

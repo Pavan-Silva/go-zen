@@ -49,20 +49,9 @@ func (c *Ctx) XML(status int, data any) error {
 		return c.writeBytes(status, contentTypeXML, buf.Bytes())
 	}
 
-	scratch := responseScratchPool.Get().(*responseScratch)
-	defer releaseResponseScratch(scratch)
-
-	tmp := scratch.reset(c)
-	if err := custom.Serialize(tmp, data); err != nil {
-		return err
-	}
-
-	// Custom serializers may set headers before writing the body.
-	for k, values := range scratch.writer.Header() {
-		c.Response.Header()[k] = values
-	}
-
-	return c.writeBytes(status, contentTypeXML, scratch.buf.Bytes())
+	return c.writeScratch(status, contentTypeXML, func(tmp *Ctx) error {
+		return custom.Serialize(tmp, data)
+	})
 }
 
 // BindXML decodes the request body as XML into dest.

@@ -2,6 +2,8 @@ package zen
 
 import (
 	"encoding/xml"
+	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -121,6 +123,57 @@ func TestXML_EncodeError(t *testing.T) {
 	}
 	if strings.Contains(w.Body.String(), "<") {
 		t.Fatalf("body = %q, want clean JSON error", w.Body.String())
+	}
+}
+
+type headerSettingXMLSerializer struct{}
+
+func (headerSettingXMLSerializer) Serialize(c *Ctx, _ any) error {
+	c.Response.Header().Set("Content-Type", "application/vnd.test+xml")
+	_, err := c.Response.Write([]byte("<ok/>"))
+	return err
+}
+
+func (headerSettingXMLSerializer) Deserialize(*Ctx, any) error { return nil }
+
+func TestCustomXMLSerializerHeaders(t *testing.T) {
+	app := New(":0")
+	app.XMLSerializer = headerSettingXMLSerializer{}
+	app.GET("/xml", func(c Ctx) error { return c.XML(http.StatusOK, nil) })
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/xml", nil))
+
+	if got := w.Header().Get("Content-Type"); got != "application/vnd.test+xml" {
+		t.Fatalf("Content-Type = %q, want %q", got, "application/vnd.test+xml")
+	}
+	if got := w.Body.String(); got != "<ok/>" {
+		t.Fatalf("body = %q, want %q", got, "<ok/>")
+	}
+}
+
+type failingHeaderXMLSerializer struct{}
+
+func (failingHeaderXMLSerializer) Serialize(c *Ctx, _ any) error {
+	c.Response.Header().Set("X-Should-Not-Leak", "1")
+	return errors.New("serialize failed")
+}
+
+func (failingHeaderXMLSerializer) Deserialize(*Ctx, any) error { return nil }
+
+func TestCustomXMLSerializerErrorDoesNotLeakHeaders(t *testing.T) {
+	app := New(":0")
+	app.XMLSerializer = failingHeaderXMLSerializer{}
+	app.GET("/bad", func(c Ctx) error { return c.XML(http.StatusOK, nil) })
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/bad", nil))
+
+	if got := w.Header().Get("X-Should-Not-Leak"); got != "" {
+		t.Fatalf("header leaked after serializer error: %q", got)
+	}
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want %d", w.Code, http.StatusInternalServerError)
 	}
 }
 

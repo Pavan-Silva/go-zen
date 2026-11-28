@@ -42,17 +42,17 @@ go tool pprof -top -alloc_space mem.out
 
 | Scenario | std | Gin | Echo | Zen | Zen vs std |
 |---|---:|---:|---:|---:|---:|
-| DispatchStatic | 62.79 ns | 90.93 ns | 101.2 ns | 75.34 ns | 1.20× |
-| DispatchParam | 92.04 ns | 95.60 ns | 115.1 ns | 104.6 ns | 1.14× |
-| Middleware (3 no-ops) | 69.61 ns | 119.0 ns | 104.8 ns | 90.17 ns | 1.30× |
-| ContextStore (Set + Get) | 77.36 ns | 185.5 ns | 125.9 ns | 93.98 ns | 1.21× |
-| JSONResponse | 201.9 ns | 218.9 ns | 232.9 ns | 217.8 ns | 1.08× |
-| JSONResponse (std literal) | 67.69 ns | — | — | — | — |
-| XMLResponse | 883.0 ns | 873.5 ns | 865.9 ns | 885.1 ns | 1.00× |
-| QueryParam | 187.1 ns | 206.1 ns | 123.6 ns | 116.9 ns | 0.62× |
-| BindJSONNoValidation | 400.9 ns | 432.3 ns | 357.8 ns | 340.2 ns | 0.85× |
-| BindJSONValidation | 891.0 ns | 508.0 ns | 848.5 ns | 835.6 ns | 0.94× |
-| ErrorResponse | 73.73 ns | 374.8 ns | 538.4 ns | 112.9 ns | 1.53× |
+| DispatchStatic | 69.1 ns | 87.9 ns | 101.8 ns | 72.2 ns | 1.05× |
+| DispatchParam | 87.3 ns | 91.4 ns | 114.7 ns | 96.9 ns | 1.11× |
+| Middleware (3 no-ops) | 66.8 ns | 115.7 ns | 106.8 ns | 83.2 ns | 1.25× |
+| ContextStore (Set + Get) | 76.4 ns | 168.8 ns | 125.5 ns | 85.6 ns | 1.12× |
+| JSONResponse | 188.3 ns | 210.1 ns | 222.8 ns | 202.8 ns | 1.08× |
+| JSONResponse (std literal) | 63.6 ns | — | — | — | — |
+| XMLResponse | 765.5 ns | 748.2 ns | 769.9 ns | 763.0 ns | 1.00× |
+| QueryParam | 172.1 ns | 204.9 ns | 120.6 ns | 109.3 ns | 0.64× |
+| BindJSONNoValidation | 382.6 ns | 414.9 ns | 344.3 ns | 326.4 ns | 0.85× |
+| BindJSONValidation | 854.9 ns | 488.4 ns | 810.7 ns | 794.1 ns | 0.93× |
+| ErrorResponse | 69.2 ns | 361.1 ns | 510.6 ns | 105.8 ns | 1.53× |
 
 Allocations are equal to or better than stdlib for most paths:
 
@@ -67,7 +67,7 @@ Allocations are equal to or better than stdlib for most paths:
 | XMLResponse | 4.531 KiB / 11 | 4.408 KiB / 9 | 4.455 KiB / 10 | 4.411 KiB / 9 |
 | QueryParam | 432 B / 4 | 464 B / 4 | 16 B / 1 | 16 B / 1 |
 | BindJSONNoValidation | 488 B / 6 | 521 B / 6 | 48 B / 2 | 96 B / 3 |
-| BindJSONValidation | 618 B / 13 | 553 B / 8 | 170 B / 9 | 219 B / 10 |
+| BindJSONValidation | 617 B / 13 | 553 B / 8 | 170 B / 9 | 219 B / 10 |
 | ErrorResponse | 40 B / 2 | 432 B / 8 | 488 B / 10 | 64 B / 2 |
 
 ## Findings
@@ -78,18 +78,22 @@ Allocations are equal to or better than stdlib for most paths:
 4. **`QueryParam` no longer parses the whole query.** It reads the requested key directly from `RawQuery`, matching `URL.Query().Get` semantics without building a `url.Values`. Zen is faster than std and slightly faster than Echo. The hand-rolled lookup is fuzzed against `URL.Query()`; unlike `URL.Query`, it is not subject to the 10,000-parameter DoS limit because it never builds a map.
 5. **JSON is close to std when both encode a payload.** The `std-literal` row writes a constant body in 67.7 ns because it skips encoding entirely. The fair comparison is `std` using `encoding/json.Marshal`: 201.9 ns / 128 B / 4 allocs versus Zen 217.8 ns / 80 B / 3 allocs. Default serialization writes into a pooled `bytes.Buffer` without a temporary writer/context/header; buffers above 64 KiB are dropped instead of pinned. `WithIndent` alone is sufficient because it implies multiline output. Buffering is also faster than encoding straight to the response writer (137 ns vs 147 ns in an isolated comparison).
 6. **The default error path is nearly allocation-free.** Simple `HTTPError` values are quoted with `jsontext.AppendQuote` into a pooled buffer; `errors.AsType` replaces `errors.As`, the body-too-large scan is skipped for explicit errors, and the `HTTPError` copy is gone. Errors are `64 B / 2 allocs`, matching std's allocation count. A hand-rolled escaper and a `//go:noinline` hint were removed after both proved neutral in interleaved benchmarks; fuzzing confirms the fast path still matches the serializer, including invalid UTF-8.
-7. **XML uses the same direct-buffer path as JSON.** The default encoder writes into a pooled buffer so encode errors cannot produce a partial response; only custom serializers use the pooled scratch context to preserve header side effects. That saved 2.2% in a focused A/B run, with unchanged allocations. Zen uses `4.411 KiB / 9 allocs` versus std's `4.531 KiB / 11` and Echo's `4.455 KiB / 10`.
-8. **Binding is no longer a Zen bottleneck.** Without validation Zen is fastest in this suite; with validation it is close to std and Echo. Gin is faster because of its binding/validation stack, not because Zen is doing extra context work.
+7. **XML uses the same direct-buffer path as JSON.** The default encoder writes into a pooled buffer so encode errors cannot produce a partial response; only custom serializers use the pooled scratch context. Zen uses `4.411 KiB / 9 allocs` versus std's `4.531 KiB / 11` and Echo's `4.455 KiB / 10`.
+8. **Response writing has one commit path and one scratch path.** `commitResponse` replaces the per-response closure, and `writeScratch` shares the custom JSON/XML serializer buffer and header merge. Both were neutral in interleaved runs (custom serializer paths moved <1%). `String` and `HTML` now route through `Blob` with a read-only byte view of the string instead of probing `io.StringWriter`; focused 16-round interleaved runs measured `DispatchStatic` 1.35%, `Middleware` 1.87%, and `QueryParam` 1.67% faster than base, with identical allocations.
+9. **Binding is no longer a Zen bottleneck.** Without validation Zen is fastest in this suite; with validation it is close to std and Echo. Gin is faster because of its binding/validation stack, not because Zen is doing extra context work.
 
 ## Compared with current Echo/Gin/std
 
 Reviewing Echo v5.4.7, Gin v1.12.0, and Go 1.27 internals confirmed several decisions:
 
-- Kept: by-value `Ctx` plus partial state pool (vs Echo/Gin whole-context pools), registration-time compiled chains (vs Gin's index/abort), raw single-key query scan (vs Gin/Echo query caches), `ServeMux`/`PathValue` params, streaming `json/v2` binding, and buffered JSON/XML writes.
+- Kept: by-value `Ctx` plus partial state pool (vs Echo/Gin whole-context pools), registration-time compiled chains (vs Gin's index/abort), raw single-key query scan (vs Gin/Echo query caches), `ServeMux`/`PathValue` params, streaming `json/v2` binding, buffered JSON/XML writes, and the pooled custom-serializer scratch.
 - Rejected: Echo's template buffering (a focused A/B measured `472.5 ns` vs `449.9 ns`, +5%, with identical allocations), Echo's unconditional `QueryUnescape`, Gin's map-only `Keys`, Gin's shared Content-Type slice, Gin's render hierarchy, and a default-only 10,000-query-parameter guard (the `strings.Count` scan would tax every lookup without mirroring `GODEBUG` overrides).
-- Rejected Echo's/stdlib's `io.WriteString` fallback for non-`StringWriter` writers; the existing unsafe read-only slice is `1.8 ns / 0 allocs` versus `11.4 ns / 48 B / 1 alloc`.
+- Rejected `io.WriteString` as a generic fallback: it allocates `[]byte(s)` for writers without `StringWriter`. `String`/`HTML` now use a read-only byte view through `Blob`; this removed the `io.StringWriter` branch and measured 1.35–1.87% faster on text-heavy paths.
+- Rejected dropping the custom-serializer scratch pool: an unpooled prototype measured `291→389 ns / 4→10 allocs` for custom JSON and `842→932 ns / 11→17 allocs` for custom XML. The shared `writeScratch` helper removed the duplicated JSON/XML code while keeping the pool and its release hygiene.
+- Rejected replacing `MarshalWrite`/`xml.Encoder` with `json.Marshal`/`xml.Marshal`: `json/v2.Marshal` clones its encoder buffer, and `xml.Marshal` allocates a fresh `bytes.Buffer`. The existing pooled buffers remain leaner and still guarantee no partial body on encode errors.
+- Rejected Echo's representation-header cleanup, `ResponseController`-based SSE flushing, and Gin's no-body status guard here: they are behavior changes rather than response-layer simplifications.
 - Added pool hygiene from `encoding/json` and Echo: pooled response buffers larger than 64 KiB are dropped rather than retained indefinitely. This was neutral in interleaved benchmarks (<1 ns).
 
-**Measurement note.** Small differences below ~3% were treated as noise because untouched frameworks moved by the same amount between runs. Only the context-store change produced a large, repeatable improvement; other candidate changes were dropped rather than kept on a single favorable run.
+**Measurement note.** Small differences below ~3% were treated as noise because untouched frameworks moved by the same amount between runs. The context-store change was the only large, repeatable improvement; the `String`/`HTML` change was smaller but repeated across focused interleaved runs. Other candidate changes were dropped rather than kept on a single favorable run.
 
 The remaining gap to raw `ServeMux` on non-encoding paths is roughly 10–20 ns of `Ctx`/state setup, with no extra allocations.

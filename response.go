@@ -16,61 +16,42 @@ const (
 	contentTypeText = "text/plain; charset=utf-8"
 )
 
-// setContentType sets the Content-Type header only when absent. Header.Set
-// stores a fresh value slice so callers can never mutate a shared response
-// header value.
-func (c *Ctx) setContentType(ct string) {
-	h := c.Response.Header()
-	if _, exists := h["Content-Type"]; exists {
-		return
-	}
-	h.Set("Content-Type", ct)
-}
-
-// writeString writes s without allocating a []byte copy. Writers that support
-// io.StringWriter take the native path; otherwise the string's bytes are
-// exposed read-only for the duration of the Write call.
-func writeString(w io.Writer, s string) (int, error) {
-	if sw, ok := w.(io.StringWriter); ok {
-		return sw.WriteString(s)
-	}
+// unsafeBytes exposes s as a read-only byte slice for the duration of a Write.
+// Writers must not modify or retain the returned slice, as required by io.Writer.
+func unsafeBytes(s string) []byte {
 	if s == "" {
-		return 0, nil
+		return nil
 	}
-	return w.Write(unsafe.Slice(unsafe.StringData(s), len(s)))
+	return unsafe.Slice(unsafe.StringData(s), len(s))
 }
 
-// writeResponse commits the content type and status, then writes the body.
-func (c *Ctx) writeResponse(status int, contentType string, write func() error) error {
-	c.setContentType(contentType)
+// commitResponse sets the default content type, then commits the status.
+// Header.Set stores a fresh value slice so callers can never mutate a shared
+// response header value.
+func (c *Ctx) commitResponse(status int, contentType string) {
+	h := c.Response.Header()
+	if _, exists := h["Content-Type"]; !exists {
+		h.Set("Content-Type", contentType)
+	}
 	c.markCommitted()
 	c.Response.WriteHeader(status)
-	return write()
 }
 
 // writeBytes commits the content type and status, then writes a buffered body.
 func (c *Ctx) writeBytes(status int, contentType string, body []byte) error {
-	c.setContentType(contentType)
-	c.markCommitted()
-	c.Response.WriteHeader(status)
+	c.commitResponse(status, contentType)
 	_, err := c.Response.Write(body)
 	return err
 }
 
 // HTML writes an HTML string directly to the response with the given HTTP status.
 func (c *Ctx) HTML(status int, html string) error {
-	return c.writeResponse(status, contentTypeHTML, func() error {
-		_, err := writeString(c.Response, html)
-		return err
-	})
+	return c.Blob(status, contentTypeHTML, unsafeBytes(html))
 }
 
 // String writes a plain text string directly to the response with the given HTTP status.
 func (c *Ctx) String(status int, text string) error {
-	return c.writeResponse(status, contentTypeText, func() error {
-		_, err := writeString(c.Response, text)
-		return err
-	})
+	return c.Blob(status, contentTypeText, unsafeBytes(text))
 }
 
 // Status writes a response header with no body and the given HTTP status.
@@ -115,18 +96,16 @@ func (c *Ctx) Inline(filePath string) error {
 
 // Blob writes a byte slice as the response body with the given content type.
 func (c *Ctx) Blob(status int, contentType string, data []byte) error {
-	return c.writeResponse(status, contentType, func() error {
-		_, err := c.Response.Write(data)
-		return err
-	})
+	c.commitResponse(status, contentType)
+	_, err := c.Response.Write(data)
+	return err
 }
 
 // Stream copies data from an io.Reader to the response body with the given content type.
 func (c *Ctx) Stream(status int, contentType string, body io.Reader) error {
-	return c.writeResponse(status, contentType, func() error {
-		_, err := io.Copy(c.Response, body)
-		return err
-	})
+	c.commitResponse(status, contentType)
+	_, err := io.Copy(c.Response, body)
+	return err
 }
 
 // Error writes a plain text error message to the response with the given HTTP status.
