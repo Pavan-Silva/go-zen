@@ -1,6 +1,7 @@
 package system
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -31,6 +32,18 @@ func TestBanner_NoColor(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	if banner := Banner(":8080", false); strings.Contains(banner, "\033[") {
 		t.Fatalf("NO_COLOR banner should contain no ANSI escapes: %q", banner)
+	}
+}
+
+func TestBanner_UsesOnlyGrayscaleColors(t *testing.T) {
+	colors := regexp.MustCompile(`38;2;(\d+);(\d+);(\d+)m`).FindAllStringSubmatch(Banner(":8080", false), -1)
+	if len(colors) == 0 {
+		t.Fatal("banner should contain grayscale color escapes")
+	}
+	for _, color := range colors {
+		if color[1] != color[2] || color[2] != color[3] {
+			t.Errorf("banner uses a non-grayscale color: %s", color[0])
+		}
 	}
 }
 
