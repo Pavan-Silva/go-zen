@@ -1,10 +1,12 @@
 package zen
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"sync"
 	"unsafe"
 )
 
@@ -15,6 +17,19 @@ const (
 	contentTypeHTML = "text/html; charset=utf-8"
 	contentTypeText = "text/plain; charset=utf-8"
 )
+
+// responseBufferPool is shared by the default JSON and XML encoders.
+var responseBufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+// maxPooledBufferCap mirrors encoding/json's pool hygiene: a single unusually
+// large response should not keep its buffer alive indefinitely.
+const maxPooledBufferCap = 64 << 10
+
+func putResponseBuffer(buf *bytes.Buffer) {
+	if buf.Cap() <= maxPooledBufferCap {
+		responseBufferPool.Put(buf)
+	}
+}
 
 // unsafeBytes exposes s as a read-only byte slice for the duration of a Write.
 // Writers must not modify or retain the returned slice, as required by io.Writer.

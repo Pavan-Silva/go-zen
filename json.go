@@ -5,20 +5,7 @@ import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"io"
-	"sync"
 )
-
-var responseBufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
-
-// maxPooledBufferCap mirrors encoding/json's pool hygiene: a single unusually
-// large response should not keep its buffer alive indefinitely.
-const maxPooledBufferCap = 64 << 10
-
-func putResponseBuffer(buf *bytes.Buffer) {
-	if buf.Cap() <= maxPooledBufferCap {
-		responseBufferPool.Put(buf)
-	}
-}
 
 // JSONSerializer is the interface for JSON encoding and decoding.
 // Implementations only convert between bytes and Go values; Zen owns the
