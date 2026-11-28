@@ -1,5 +1,5 @@
 // Package auth provides identity, authentication middleware, and providers
-// (JWT, OAuth2, OIDC, Basic, API key, session, password). Each provider
+// (JWT, OAuth2, OIDC, Basic, API key, session). Each provider
 // implements Authenticator and returns *User values; authorization is
 // resolved through the standalone rbac package.
 package auth

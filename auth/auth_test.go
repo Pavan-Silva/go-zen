@@ -11,44 +11,6 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-func TestValidatePassword_Bcrypt(t *testing.T) {
-	hashed, err := HashPassword("secret123")
-	if err != nil {
-		t.Fatalf("HashPassword error: %v", err)
-	}
-
-	if !ValidatePassword(hashed, "secret123") {
-		t.Fatal("should validate correct password")
-	}
-	if ValidatePassword(hashed, "wrong") {
-		t.Fatal("should not validate wrong password")
-	}
-}
-
-func TestValidatePassword_Empty(t *testing.T) {
-	if ValidatePassword("", "secret") {
-		t.Fatal("empty hash should not validate")
-	}
-	if ValidatePassword("hash", "") {
-		t.Fatal("empty password should not validate")
-	}
-}
-
-func TestHashPassword_PanicsOnMultipleCosts(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("HashPassword should panic on more than one cost")
-		}
-	}()
-	_, _ = HashPassword("secret123", 4, 10)
-}
-
-func TestValidatePassword_InvalidFormat(t *testing.T) {
-	if ValidatePassword("nodelimiter", "secret") {
-		t.Fatal("hash without delimiter should not validate")
-	}
-}
-
 func TestJWT_GenerateAndParse(t *testing.T) {
 	cfg := &JWTAuth{
 		Secret:        []byte("test-secret"),

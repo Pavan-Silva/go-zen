@@ -44,6 +44,7 @@ All notable changes to this project are documented in this file.
 - HTTP error constructors `zen.BadRequest`, `zen.NotFound`, `zen.Unauthorized`, `zen.Forbidden`, `zen.InternalServerError`, and `zen.RequestEntityTooLarge`; use `zen.NewHTTPError(status, message)` instead
 - add-on registration helpers: `openapi.Enable`, `(*openapi.OpenAPI).RegisterRoutes`, `middleware.RegisterPprof`, `middleware.RegisterPprofWithConfig`, and `middleware.DefaultPprofConfig` — install `openapi.New()` and `pprof.New()` with `RouterGroup.Install`
 - RBAC global registration and option-style constructors: `rbac.New`, `rbac.Apply`, `rbac.Must`, `rbac.Option`, `rbac.DefaultConfigPath`, `rbac.WithFile`/`rbac.WithRoles` as `rbac.Option` values, package-level `rbac.HasPermission`/`rbac.Require*` and the one-shot `registered` guard. The constructor-style `rbac.WithFile`, `rbac.WithRoles`, and `rbac.MustFile` remain: create an `Authorizer` with one of them, use `AddRoles` to merge definitions, and call its `Has*`/`Require*` methods
+- `auth.HashPassword` and `auth.ValidatePassword`; hash passwords in your application with a library you choose and validate them in your own `BasicAuth.Validate` function
 
 ### Fixed
 
