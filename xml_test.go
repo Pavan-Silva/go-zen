@@ -3,6 +3,7 @@ package zen
 import (
 	"encoding/xml"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -126,54 +127,87 @@ func TestXML_EncodeError(t *testing.T) {
 	}
 }
 
-type headerSettingXMLSerializer struct{}
+type bytesXMLSerializer struct{}
 
-func (headerSettingXMLSerializer) Serialize(c *Ctx, _ any) error {
-	c.Response.Header().Set("Content-Type", "application/vnd.test+xml")
-	_, err := c.Response.Write([]byte("<ok/>"))
-	return err
-}
+func (bytesXMLSerializer) Serialize(any) ([]byte, error) { return []byte("<ok/>"), nil }
 
-func (headerSettingXMLSerializer) Deserialize(*Ctx, any) error { return nil }
+func (bytesXMLSerializer) Deserialize(io.Reader, any) error { return nil }
 
-func TestCustomXMLSerializerHeaders(t *testing.T) {
+func TestCustomXMLSerializer(t *testing.T) {
 	app := New(":0")
-	app.XMLSerializer = headerSettingXMLSerializer{}
+	app.XMLSerializer = bytesXMLSerializer{}
 	app.GET("/xml", func(c Ctx) error { return c.XML(http.StatusOK, nil) })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/xml", nil))
 
-	if got := w.Header().Get("Content-Type"); got != "application/vnd.test+xml" {
-		t.Fatalf("Content-Type = %q, want %q", got, "application/vnd.test+xml")
+	if got := w.Header().Get("Content-Type"); got != "application/xml" {
+		t.Fatalf("Content-Type = %q, want %q", got, "application/xml")
 	}
 	if got := w.Body.String(); got != "<ok/>" {
 		t.Fatalf("body = %q, want %q", got, "<ok/>")
 	}
 }
 
-type failingHeaderXMLSerializer struct{}
+type failingXMLSerializer struct{}
 
-func (failingHeaderXMLSerializer) Serialize(c *Ctx, _ any) error {
-	c.Response.Header().Set("X-Should-Not-Leak", "1")
-	return errors.New("serialize failed")
+func (failingXMLSerializer) Serialize(any) ([]byte, error) {
+	return nil, errors.New("serialize failed")
 }
 
-func (failingHeaderXMLSerializer) Deserialize(*Ctx, any) error { return nil }
+func (failingXMLSerializer) Deserialize(io.Reader, any) error { return nil }
 
-func TestCustomXMLSerializerErrorDoesNotLeakHeaders(t *testing.T) {
+func TestCustomXMLSerializerError(t *testing.T) {
 	app := New(":0")
-	app.XMLSerializer = failingHeaderXMLSerializer{}
+	app.XMLSerializer = failingXMLSerializer{}
 	app.GET("/bad", func(c Ctx) error { return c.XML(http.StatusOK, nil) })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/bad", nil))
 
 	if got := w.Header().Get("X-Should-Not-Leak"); got != "" {
-		t.Fatalf("header leaked after serializer error: %q", got)
+		t.Fatalf("unexpected header: %q", got)
+	}
+	if got := w.Header().Get("Content-Type"); got != "application/json" {
+		t.Fatalf("Content-Type = %q, want %q", got, "application/json")
 	}
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want %d", w.Code, http.StatusInternalServerError)
+	}
+	if strings.Contains(w.Body.String(), "serialize failed") {
+		t.Fatalf("body leaked serializer error: %q", w.Body.String())
+	}
+}
+
+type readerXMLDeserializer struct{}
+
+func (readerXMLDeserializer) Serialize(any) ([]byte, error) { return []byte("<ok/>"), nil }
+
+func (readerXMLDeserializer) Deserialize(r io.Reader, v any) error {
+	if _, err := io.Copy(io.Discard, r); err != nil {
+		return err
+	}
+	*(v.(*string)) = "custom"
+	return nil
+}
+
+func TestBindXMLUsesCustomDeserializer(t *testing.T) {
+	app := New(":0")
+	app.XMLSerializer = readerXMLDeserializer{}
+	app.POST("/bind", func(c Ctx) error {
+		var got string
+		if err := c.BindXML(&got); err != nil {
+			return err
+		}
+		return c.String(http.StatusOK, got)
+	})
+
+	req := httptest.NewRequest("POST", "/bind", strings.NewReader("<anything>true</anything>"))
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if got := w.Body.String(); got != "custom" {
+		t.Fatalf("body = %q, want %q", got, "custom")
 	}
 }
 

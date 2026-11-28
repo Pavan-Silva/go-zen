@@ -220,6 +220,34 @@ func TestContext_String_PlainWriter(t *testing.T) {
 	}
 }
 
+type configuredXMLValue struct{ Value string }
+
+func TestConfiguredJSONAndXMLContentTypes(t *testing.T) {
+	app := New(":0")
+	app.JSONContentType = "application/vnd.test+json"
+	app.XMLContentType = "application/vnd.test+xml"
+	app.GET("/json", func(c Ctx) error { return c.JSON(http.StatusOK, map[string]string{"ok": "yes"}) })
+	app.GET("/xml", func(c Ctx) error { return c.XML(http.StatusOK, configuredXMLValue{Value: "ok"}) })
+	app.GET("/error", func(Ctx) error { return NewHTTPError(http.StatusBadRequest, "bad") })
+
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{"/json", "application/vnd.test+json"},
+		{"/xml", "application/vnd.test+xml"},
+		{"/error", "application/vnd.test+json"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			app.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
+			if got := w.Header().Get("Content-Type"); got != tc.want {
+				t.Fatalf("Content-Type = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestContext_Status(t *testing.T) {
 	app := New(":0")
 	app.DELETE("/item", func(c Ctx) error {

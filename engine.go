@@ -48,6 +48,8 @@ type Engine struct {
 	validator          Validator
 	JSONSerializer     JSONSerializer
 	XMLSerializer      XMLSerializer
+	JSONContentType    string // Default Content-Type for JSON responses.
+	XMLContentType     string // Default Content-Type for XML responses.
 	MaxMultipartMemory int64
 
 	// ErrorHandler, when set, handles errors returned by handlers and
@@ -80,6 +82,8 @@ func New(addr string, config ...Config) *Engine {
 		maxRequestBody:     cfg.MaxRequestBodyBytes,
 		JSONSerializer:     jsonSerializer{},
 		XMLSerializer:      xmlSerializer{},
+		JSONContentType:    contentTypeJSON,
+		XMLContentType:     contentTypeXML,
 		MaxMultipartMemory: defaultMultipartMemory,
 	}
 

@@ -4,23 +4,9 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
-	"maps"
-	"net/http"
+	"io"
 	"sync"
 )
-
-// responseScratch holds the buffer, temporary writer, and temporary context
-// used by JSON and XML responses. Pooling the whole scratch avoids per-response
-// allocations while keeping custom serializers isolated from the real writer.
-type responseScratch struct {
-	buf    bytes.Buffer
-	writer bufferWriter
-	ctx    Ctx
-}
-
-var responseScratchPool = sync.Pool{New: func() any {
-	return &responseScratch{writer: bufferWriter{header: make(http.Header, 1)}}
-}}
 
 var responseBufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 
@@ -34,50 +20,14 @@ func putResponseBuffer(buf *bytes.Buffer) {
 	}
 }
 
-// bufferWriter lets a custom serializer write to an in-memory buffer so
-// encoding errors are detected before headers are sent.
-type bufferWriter struct {
-	*bytes.Buffer
-	header http.Header
-}
-
-func (w *bufferWriter) Header() http.Header { return w.header }
-func (w *bufferWriter) WriteHeader(int)     {}
-
-func (s *responseScratch) reset(c *Ctx) *Ctx {
-	s.buf.Reset()
-	s.writer.Buffer = &s.buf
-	s.ctx = Ctx{Response: &s.writer, Request: c.Request, engine: c.engine, state: c.state}
-	return &s.ctx
-}
-
-func releaseResponseScratch(s *responseScratch) {
-	s.ctx = Ctx{}
-	clear(s.writer.header)
-	responseScratchPool.Put(s)
-}
-
-// writeScratch serializes into a pooled scratch context, then copies any
-// headers set by the serializer only after encoding succeeds.
-func (c *Ctx) writeScratch(status int, contentType string, serialize func(*Ctx) error) error {
-	scratch := responseScratchPool.Get().(*responseScratch)
-	defer releaseResponseScratch(scratch)
-
-	if err := serialize(scratch.reset(c)); err != nil {
-		return err
-	}
-	maps.Copy(c.Response.Header(), scratch.writer.Header())
-	return c.writeBytes(status, contentType, scratch.buf.Bytes())
-}
-
 // JSONSerializer is the interface for JSON encoding and decoding.
-// Implementations handle serializing Go values to JSON for responses
-// and deserializing JSON request bodies into Go values.
+// Implementations only convert between bytes and Go values; Zen owns the
+// response headers and status.
 type JSONSerializer interface {
-	// Serialize writes v to the response, optionally indented.
-	Serialize(c *Ctx, v any, indent string) error
-	// Deserialize decodes the request body into v.
-	Deserialize(c *Ctx, v any) error
+	// Serialize returns the JSON encoding of v, optionally indented.
+	Serialize(v any, indent string) ([]byte, error)
+	// Deserialize decodes JSON from r into v.
+	Deserialize(r io.Reader, v any) error
 }
 
 // writeErrorJSON writes a simple error through the pooled JSON buffer. It
@@ -95,25 +45,25 @@ func (c *Ctx) writeErrorJSON(status int, message string) error {
 	buf.Write(encoded)
 	buf.WriteString("}")
 
-	return c.writeBytes(status, contentTypeJSON, buf.Bytes())
+	return c.writeBytes(status, c.jsonContentType(), buf.Bytes())
 }
 
 type jsonSerializer struct{}
 
-func (jsonSerializer) Serialize(c *Ctx, v any, indent string) error {
+func (jsonSerializer) Serialize(v any, indent string) ([]byte, error) {
 	if indent == "" {
-		return json.MarshalWrite(c.Response, v)
+		return json.Marshal(v)
 	}
 
-	return json.MarshalWrite(c.Response, v, jsontext.WithIndent(indent))
+	return json.Marshal(v, jsontext.WithIndent(indent))
 }
 
-func (jsonSerializer) Deserialize(c *Ctx, v any) error {
-	if c.Request == nil || c.Request.Body == nil {
+func (jsonSerializer) Deserialize(r io.Reader, v any) error {
+	if r == nil {
 		return nil
 	}
 
-	return json.UnmarshalRead(c.Request.Body, v)
+	return json.UnmarshalRead(r, v)
 }
 
 // JSON encodes data as JSON with strict encoding/json/v2 defaults.
@@ -127,7 +77,8 @@ func (c *Ctx) JSONPretty(status int, data any) error {
 }
 
 // jsonSerializer returns the configured serializer and reports whether it is
-// a custom implementation that may set headers.
+// a custom implementation. The default implementation keeps the pooled fast
+// path in writeJSON.
 func (c *Ctx) jsonSerializer() (JSONSerializer, bool) {
 	if c.engine == nil || c.engine.JSONSerializer == nil {
 		return jsonSerializer{}, false
@@ -138,10 +89,18 @@ func (c *Ctx) jsonSerializer() (JSONSerializer, bool) {
 	return c.engine.JSONSerializer, true
 }
 
+func (c *Ctx) jsonContentType() string {
+	if c.engine != nil && c.engine.JSONContentType != "" {
+		return c.engine.JSONContentType
+	}
+	return contentTypeJSON
+}
+
 // writeJSON serializes before committing the status so encode errors can be
 // returned to the caller instead of producing a partial 200 response.
 func (c *Ctx) writeJSON(status int, data any, indent string) error {
 	serializer, custom := c.jsonSerializer()
+	contentType := c.jsonContentType()
 	if !custom {
 		buf := responseBufferPool.Get().(*bytes.Buffer)
 		buf.Reset()
@@ -156,12 +115,14 @@ func (c *Ctx) writeJSON(status int, data any, indent string) error {
 		if err != nil {
 			return err
 		}
-		return c.writeBytes(status, contentTypeJSON, buf.Bytes())
+		return c.writeBytes(status, contentType, buf.Bytes())
 	}
 
-	return c.writeScratch(status, contentTypeJSON, func(tmp *Ctx) error {
-		return serializer.Serialize(tmp, data, indent)
-	})
+	body, err := serializer.Serialize(data, indent)
+	if err != nil {
+		return err
+	}
+	return c.writeBytes(status, contentType, body)
 }
 
 // BindJSON decodes the request body as JSON into dest.
@@ -172,7 +133,7 @@ func (c *Ctx) BindJSON(dest any) error {
 	}
 
 	if c.Request != nil {
-		if err := serializer.Deserialize(c, dest); err != nil {
+		if err := serializer.Deserialize(c.Request.Body, dest); err != nil {
 			return classifyBindError(err)
 		}
 	}

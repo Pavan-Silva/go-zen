@@ -2,6 +2,7 @@ package zen
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -277,29 +278,64 @@ func BenchmarkJSON(b *testing.B) {
 	}
 }
 
-func TestCustomJSONSerializerHeaders(t *testing.T) {
+type bytesJSONSerializer struct{}
+
+func (bytesJSONSerializer) Serialize(v any, _ string) ([]byte, error) {
+	return json.Marshal(v)
+}
+
+func (bytesJSONSerializer) Deserialize(r io.Reader, v any) error {
+	return json.NewDecoder(r).Decode(v)
+}
+
+func TestCustomJSONSerializer(t *testing.T) {
 	app := New(":0")
-	app.JSONSerializer = headerSettingSerializer{}
-	app.GET("/json", func(c Ctx) error { return c.JSON(200, map[string]string{"ok": "yes"}) })
+	app.JSONSerializer = bytesJSONSerializer{}
+	app.GET("/json", func(c Ctx) error { return c.JSON(http.StatusOK, map[string]string{"ok": "yes"}) })
 
 	req := httptest.NewRequest("GET", "/json", nil)
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, req)
 
-	if got := w.Header().Get("Content-Type"); got != "application/vnd.test+json" {
-		t.Fatalf("Content-Type = %q, want %q", got, "application/vnd.test+json")
+	if got := w.Header().Get("Content-Type"); got != "application/json" {
+		t.Fatalf("Content-Type = %q, want %q", got, "application/json")
+	}
+	if got := w.Body.String(); got != `{"ok":"yes"}` {
+		t.Fatalf("body = %q, want %q", got, `{"ok":"yes"}`)
 	}
 }
 
-type headerSettingSerializer struct{}
+type readerJSONDeserializer struct{}
 
-func (headerSettingSerializer) Serialize(c *Ctx, v any, _ string) error {
-	c.Response.Header().Set("Content-Type", "application/vnd.test+json")
-	_, err := c.Response.Write([]byte(`{"ok":"yes"}`))
-	return err
+func (readerJSONDeserializer) Serialize(any, string) ([]byte, error) { return []byte(`{}`), nil }
+
+func (readerJSONDeserializer) Deserialize(r io.Reader, v any) error {
+	if _, err := io.Copy(io.Discard, r); err != nil {
+		return err
+	}
+	*(v.(*string)) = "custom"
+	return nil
 }
 
-func (headerSettingSerializer) Deserialize(*Ctx, any) error { return nil }
+func TestBindJSONUsesCustomDeserializer(t *testing.T) {
+	app := New(":0")
+	app.JSONSerializer = readerJSONDeserializer{}
+	app.POST("/bind", func(c Ctx) error {
+		var got string
+		if err := c.BindJSON(&got); err != nil {
+			return err
+		}
+		return c.String(http.StatusOK, got)
+	})
+
+	req := httptest.NewRequest("POST", "/bind", strings.NewReader(`{"anything":true}`))
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if got := w.Body.String(); got != "custom" {
+		t.Fatalf("body = %q, want %q", got, "custom")
+	}
+}
 
 func TestWriteErrorJSONMatchesSerializer(t *testing.T) {
 	messages := []string{
