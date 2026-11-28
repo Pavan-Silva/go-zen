@@ -34,7 +34,7 @@ func main() {
 
 ## Documentation
 
-Full v2 guide: [zen-docs-steel.vercel.app](https://zen-docs-steel.vercel.app). Migration notes are in [CHANGELOG.md](CHANGELOG.md); only the v2.0.0 section describes the current API.
+Full v2 guide: [zen-docs-steel.vercel.app](https://zen-docs-steel.vercel.app). Migration notes are in [CHANGELOG.md](CHANGELOG.md#v200); only the v2.0.0 section describes the current API.
 
 ## License
 
