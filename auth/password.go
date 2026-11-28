@@ -4,8 +4,9 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// ValidatePassword securely validates a plaintext password against a stored bcrypt hash.
-// Uses constant-time comparison via bcrypt.CompareHashAndPassword.
+// ValidatePassword validates a plaintext password against a stored bcrypt hash.
+// For non-empty inputs, comparison is performed by bcrypt; empty inputs return
+// false immediately.
 func ValidatePassword(storedHash, plain string) bool {
 	if storedHash == "" || plain == "" {
 		return false
@@ -16,8 +17,8 @@ func ValidatePassword(storedHash, plain string) bool {
 
 // HashPassword hashes a password using bcrypt.
 // The salt is generated internally by bcrypt. At most one cost may be passed;
-// with none, bcrypt.DefaultCost is used. More than one is a misconfiguration
-// and panics.
+// a non-positive cost also uses bcrypt.DefaultCost. More than one is a
+// misconfiguration and panics.
 func HashPassword(password string, costs ...int) (string, error) {
 	if len(costs) > 1 {
 		panic("auth: HashPassword accepts at most one cost")

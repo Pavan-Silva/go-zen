@@ -243,8 +243,8 @@ func TestDocHandlerUsesInstallPrefixAndUIOptions(t *testing.T) {
 	for _, want := range []string{
 		`url: "/api/openapi.json"`,
 		`src="/api/openapi/ui/scalar.js"`,
-		`hideModels: true`,
-		`theme: "purple"`,
+		`"hideModels": true`,
+		`"theme": "purple"`,
 	} {
 		rec := httptest.NewRecorder()
 		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/docs", nil))
@@ -256,7 +256,7 @@ func TestDocHandlerUsesInstallPrefixAndUIOptions(t *testing.T) {
 	// The exported handler renders the same prefixed URLs after Install.
 	w := httptest.NewRecorder()
 	doc.DocHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/docs", nil))
-	for _, want := range []string{`url: "/api/openapi.json"`, `src="/api/openapi/ui/scalar.js"`, `theme: "purple"`} {
+	for _, want := range []string{`url: "/api/openapi.json"`, `src="/api/openapi/ui/scalar.js"`, `"theme": "purple"`} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("DocHandler HTML missing %q: %s", want, w.Body.String())
 		}
@@ -266,6 +266,20 @@ func TestDocHandlerUsesInstallPrefixAndUIOptions(t *testing.T) {
 	e.ServeHTTP(asset, httptest.NewRequest(http.MethodGet, "/api/openapi/ui/scalar.js", nil))
 	if asset.Code != http.StatusOK {
 		t.Errorf("prefixed asset = %d, want 200", asset.Code)
+	}
+}
+
+func TestAssetsHandlerResolvesPrefixAtRequestTime(t *testing.T) {
+	doc := New(Config{SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
+	handler := doc.AssetsHandler()
+
+	e := zen.New(":0")
+	e.Group("/api").Install(doc)
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/openapi/ui/scalar.js", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("prefixed asset = %d, want 200", rec.Code)
 	}
 }
 

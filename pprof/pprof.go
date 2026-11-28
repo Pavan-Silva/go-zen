@@ -44,19 +44,22 @@ func New(config ...Config) *Profiler {
 // Install mounts the profiling endpoints on g.
 func (p *Profiler) Install(g *zen.RouterGroup) {
 	prefix := p.prefix
+	mount := func(path string, handler http.Handler) {
+		g.GET(path, zen.FromHTTPHandler(handler))
+	}
 
-	g.GET(prefix+"/", zen.FromHTTPHandler(http.HandlerFunc(netpprof.Index)))
-	g.GET(prefix+"/cmdline", zen.FromHTTPHandler(http.HandlerFunc(netpprof.Cmdline)))
-	g.GET(prefix+"/profile", zen.FromHTTPHandler(http.HandlerFunc(netpprof.Profile)))
-	g.GET(prefix+"/symbol", zen.FromHTTPHandler(http.HandlerFunc(netpprof.Symbol)))
-	g.GET(prefix+"/trace", zen.FromHTTPHandler(http.HandlerFunc(netpprof.Trace)))
+	mount(prefix+"/", http.HandlerFunc(netpprof.Index))
+	mount(prefix+"/cmdline", http.HandlerFunc(netpprof.Cmdline))
+	mount(prefix+"/profile", http.HandlerFunc(netpprof.Profile))
+	mount(prefix+"/symbol", http.HandlerFunc(netpprof.Symbol))
+	mount(prefix+"/trace", http.HandlerFunc(netpprof.Trace))
 
 	// Individual profiles are served by their dedicated pprof.Handler instead
 	// of pprof.Index: Index resolves profile names by trimming a hardcoded
 	// "/debug/pprof/" prefix from the request path, which breaks any custom
 	// Prefix (the request would fall through to the HTML index page).
 	for _, profile := range []string{"goroutine", "heap", "threadcreate", "block", "mutex", "allocs"} {
-		g.GET(prefix+"/"+profile, zen.FromHTTPHandler(netpprof.Handler(profile)))
+		mount(prefix+"/"+profile, netpprof.Handler(profile))
 	}
 
 	g.POST(prefix+"/symbol", zen.FromHTTPHandler(http.HandlerFunc(netpprof.Symbol)))

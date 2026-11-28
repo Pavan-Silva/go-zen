@@ -31,7 +31,10 @@ func NewTemplates(tmpl *template.Template) *Templates {
 //
 // Example:
 //
-//	t := zen.LoadTemplates(os.DirFS("views"), "*.html", "partials/*.tmpl")
+//	t, err := zen.LoadTemplates(os.DirFS("views"), "*.html", "partials/*.tmpl")
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
 //	app.GET("/", func(c zen.Ctx) error {
 //	    return c.Render(200, t, "index.html", map[string]any{"title": "Home"})
 //	})
@@ -43,9 +46,9 @@ func LoadTemplates(fsys fs.FS, patterns ...string) (*Templates, error) {
 	return NewTemplates(tmpl), nil
 }
 
-// Render executes a named template into the shared response buffer and writes
-// the result only on success, so execution errors cannot produce a partial 200.
-// Sets Content-Type to "text/html; charset=utf-8".
+// Render executes a named template into a pooled response buffer and writes the
+// result only on success, so execution errors cannot produce a partial 200. It
+// sets the default Content-Type to "text/html; charset=utf-8" when none is set.
 //
 // Example:
 //

@@ -26,13 +26,20 @@ func TestUIHTML_UIOptions(t *testing.T) {
 		"hideModels": true,
 	})
 
-	for _, want := range []string{`theme: "purple"`, `hideModels: true`} {
+	for _, want := range []string{`"theme": "purple"`, `"hideModels": true`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("HTML missing UI option %q: %s", want, body)
 		}
 	}
 	if strings.Contains(body, "// ui-extra-options") {
 		t.Error("options placeholder was not replaced")
+	}
+}
+
+func TestUIHTML_UIOptionKeysAreQuoted(t *testing.T) {
+	body := UIHTML("/spec.json", "/assets/", map[string]any{`bad"key`: "safe"})
+	if !strings.Contains(body, `"bad\"key": "safe"`) {
+		t.Fatalf("UI option key was not escaped: %s", body)
 	}
 }
 

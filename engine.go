@@ -18,7 +18,7 @@ import (
 	"github.com/go-playground/validator/v10"
 )
 
-// Config holds server-level timeout and header size settings.
+// Config holds server, lifecycle, request-size, and startup-output settings.
 // Use DefaultConfig to obtain sensible defaults, then override fields as needed.
 type Config struct {
 	ReadTimeout         time.Duration
@@ -54,7 +54,8 @@ type Engine struct {
 
 	// ErrorHandler, when set, handles errors returned by handlers and
 	// engine-level errors (such as body-limit rejections). When nil, errors
-	// are written as JSON. Configure before serving requests.
+	// are rendered through the configured JSON serializer and content type.
+	// Configure before serving requests.
 	ErrorHandler func(Ctx, error)
 
 	shutdownOnce  sync.Once
@@ -117,7 +118,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if e.maxRequestBody > 0 {
 		if r.ContentLength > e.maxRequestBody {
-			e.handleError(w, r, NewHTTPError(http.StatusRequestEntityTooLarge, http.StatusText(http.StatusRequestEntityTooLarge)))
+			e.handleError(w, r, entityTooLargeError())
 			return
 		}
 		if r.Body != nil {
@@ -157,11 +158,12 @@ func (e *Engine) renderError(c *Ctx, err error) {
 		httpErr = NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	if !explicitError && isBodyTooLarge(err) {
-		httpErr = NewHTTPError(http.StatusRequestEntityTooLarge, http.StatusText(http.StatusRequestEntityTooLarge))
+		httpErr = entityTooLargeError()
 	}
 
-	// Work on fields instead of copying HTTPError. The fast path never needs a
-	// heap object; only errors with Data or a custom serializer use JSON.
+	// Work on fields instead of copying HTTPError. The fast path avoids an
+	// HTTPError allocation by writing {"message":...} through the pooled buffer;
+	// Data and custom serializers fall back to JSON.
 	status, message, data := httpErr.Status, httpErr.Message, httpErr.Data
 	invalidStatus := status < 400
 	if invalidStatus {
@@ -175,15 +177,7 @@ func (e *Engine) renderError(c *Ctx, err error) {
 		}
 	}
 
-	_, customJSON := c.jsonSerializer()
-
-	var renderErr error
-	if !customJSON && data == nil {
-		renderErr = c.writeErrorJSON(status, message)
-	} else {
-		renderErr = c.JSON(status, &HTTPError{Status: status, Message: message, Data: data})
-	}
-	if renderErr != nil {
+	if renderErr := c.writeError(status, message, data); renderErr != nil {
 		log.Error("HTTP error response failed: method=%s path=%s error=%v", method, path, renderErr)
 	}
 }
@@ -247,7 +241,8 @@ func (e *Engine) Validate(dest any) error {
 }
 
 // DefaultValidator returns the underlying go-playground/validator/v10 instance
-// when using the default built-in validator, or nil if a custom validator is set.
+// when using the default built-in validator, or nil if the validator is custom
+// or disabled.
 // Use this to register custom validation tags:
 //
 //	e.DefaultValidator().RegisterValidation("is-even", func(fl validator.FieldLevel) bool {

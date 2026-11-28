@@ -53,12 +53,13 @@ func (jsonSerializer) Deserialize(r io.Reader, v any) error {
 	return json.UnmarshalRead(r, v)
 }
 
-// JSON encodes data as JSON with strict encoding/json/v2 defaults.
+// JSON encodes data through the configured JSON serializer. The default uses
+// strict encoding/json/v2 defaults.
 func (c *Ctx) JSON(status int, data any) error {
 	return c.writeJSON(status, data, "")
 }
 
-// JSONPretty encodes data as indented JSON.
+// JSONPretty encodes data as indented JSON through the configured serializer.
 func (c *Ctx) JSONPretty(status int, data any) error {
 	return c.writeJSON(status, data, "  ")
 }
@@ -112,12 +113,12 @@ func (c *Ctx) writeJSON(status int, data any, indent string) error {
 	return c.writeBytes(status, contentType, body)
 }
 
-// BindJSON decodes the request body as JSON into dest.
+// BindJSON decodes the request body as JSON into dest and then runs the
+// configured validator. If Request is nil, decoding is skipped; validation
+// still runs when an engine is configured. Custom deserializers must treat a
+// nil reader as an empty body.
 func (c *Ctx) BindJSON(dest any) error {
-	serializer := JSONSerializer(jsonSerializer{})
-	if c.engine != nil && c.engine.JSONSerializer != nil {
-		serializer = c.engine.JSONSerializer
-	}
+	serializer, _ := c.jsonSerializer()
 
 	if c.Request != nil {
 		if err := serializer.Deserialize(c.Request.Body, dest); err != nil {

@@ -18,7 +18,8 @@ const (
 	contentTypeText = "text/plain; charset=utf-8"
 )
 
-// responseBufferPool is shared by the default JSON and XML encoders.
+// responseBufferPool is shared by default JSON responses, XML responses, error
+// JSON, and template rendering.
 var responseBufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 
 // maxPooledBufferCap mirrors encoding/json's pool hygiene: a single unusually
@@ -40,14 +41,15 @@ func unsafeBytes(s string) []byte {
 	return unsafe.Slice(unsafe.StringData(s), len(s))
 }
 
-// commitResponse sets the default content type, then commits the status.
-// Header.Set stores a fresh value slice so callers can never mutate a shared
-// response header value.
-func (c *Ctx) commitResponse(status int, contentType string) {
-	h := c.Response.Header()
-	if _, exists := h["Content-Type"]; !exists {
-		h.Set("Content-Type", contentType)
+func setDefaultHeader(h http.Header, key, value string) {
+	if _, exists := h[key]; !exists {
+		h[key] = []string{value}
 	}
+}
+
+// commitResponse sets the default content type, then commits the status.
+func (c *Ctx) commitResponse(status int, contentType string) {
+	setDefaultHeader(c.Response.Header(), "Content-Type", contentType)
 	c.markCommitted()
 	c.Response.WriteHeader(status)
 }
@@ -111,9 +113,7 @@ func (c *Ctx) Inline(filePath string) error {
 
 // Blob writes a byte slice as the response body with the given content type.
 func (c *Ctx) Blob(status int, contentType string, data []byte) error {
-	c.commitResponse(status, contentType)
-	_, err := c.Response.Write(data)
-	return err
+	return c.writeBytes(status, contentType, data)
 }
 
 // Stream copies data from an io.Reader to the response body with the given content type.

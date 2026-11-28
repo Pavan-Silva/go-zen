@@ -26,7 +26,7 @@ func CrossOriginProtection() zen.HandlerFunc {
 
 // CrossOriginProtectionWithConfig returns the same middleware with custom settings.
 func CrossOriginProtectionWithConfig(config CrossOriginProtectionConfig) zen.HandlerFunc {
-	// Initialize the official standard library engine
+	// Create the standard-library CSRF protector.
 	cop := http.NewCrossOriginProtection()
 
 	for _, origin := range config.TrustedOrigins {

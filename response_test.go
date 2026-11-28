@@ -12,6 +12,13 @@ import (
 	"testing"
 )
 
+func TestFormFile_NilRequest(t *testing.T) {
+	var c Ctx
+	if _, _, err := c.FormFile("file"); err == nil {
+		t.Fatal("FormFile without request should fail")
+	}
+}
+
 func TestFormFile_SingleFile(t *testing.T) {
 	app := New(":0")
 	var capturedHeader *multipart.FileHeader

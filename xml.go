@@ -30,17 +30,25 @@ func (xmlSerializer) Deserialize(r io.Reader, v any) error {
 	return xml.NewDecoder(r).Decode(v)
 }
 
-// XML encodes data as XML and writes it to the response with the given HTTP status code.
-func (c *Ctx) XML(status int, data any) error {
-	var custom XMLSerializer
-	if c.engine != nil && c.engine.XMLSerializer != nil {
-		if _, ok := c.engine.XMLSerializer.(xmlSerializer); !ok {
-			custom = c.engine.XMLSerializer
-		}
+// xmlSerializer returns the configured serializer and reports whether it is a
+// custom implementation. The default implementation keeps the pooled fast path
+// in XML.
+func (c *Ctx) xmlSerializer() (XMLSerializer, bool) {
+	if c.engine == nil || c.engine.XMLSerializer == nil {
+		return xmlSerializer{}, false
 	}
+	if _, ok := c.engine.XMLSerializer.(xmlSerializer); ok {
+		return c.engine.XMLSerializer, false
+	}
+	return c.engine.XMLSerializer, true
+}
 
+// XML encodes data through the configured XML serializer and writes it to the
+// response with the given HTTP status code. The default uses encoding/xml.
+func (c *Ctx) XML(status int, data any) error {
+	serializer, custom := c.xmlSerializer()
 	contentType := c.xmlContentType()
-	if custom == nil {
+	if !custom {
 		buf := responseBufferPool.Get().(*bytes.Buffer)
 		buf.Reset()
 		defer putResponseBuffer(buf)
@@ -51,7 +59,7 @@ func (c *Ctx) XML(status int, data any) error {
 		return c.writeBytes(status, contentType, buf.Bytes())
 	}
 
-	body, err := custom.Serialize(data)
+	body, err := serializer.Serialize(data)
 	if err != nil {
 		return err
 	}
@@ -65,12 +73,12 @@ func (c *Ctx) xmlContentType() string {
 	return contentTypeXML
 }
 
-// BindXML decodes the request body as XML into dest.
+// BindXML decodes the request body as XML into dest and then runs the
+// configured validator. If Request is nil, decoding is skipped; validation
+// still runs when an engine is configured. Custom deserializers must treat a
+// nil reader as an empty body.
 func (c *Ctx) BindXML(dest any) error {
-	serializer := XMLSerializer(xmlSerializer{})
-	if c.engine != nil && c.engine.XMLSerializer != nil {
-		serializer = c.engine.XMLSerializer
-	}
+	serializer, _ := c.xmlSerializer()
 
 	if c.Request != nil {
 		if err := serializer.Deserialize(c.Request.Body, dest); err != nil {

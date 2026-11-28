@@ -130,8 +130,9 @@ func releaseCtxState(state *ctxState) {
 	ctxStatePool.Put(state)
 }
 
-// HandlerFunc handles a request or acts as middleware; a returned error
-// produces an error response.
+// HandlerFunc handles a request or acts as middleware. A returned error is
+// passed to the engine or error handler unless a response is already committed
+// or an error response was rendered.
 type HandlerFunc func(Ctx) error
 
 // Ctx is the per-request value passed to handlers and middleware. It is valid

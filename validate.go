@@ -67,8 +67,11 @@ func newValidator() *validator.Validate {
 // --- Ctx validation ---
 
 // Validate runs struct validation on dest using the engine's configured
-// validator. Returns nil if no validator is set. Binding already validates
-// using this validator.
+// validator. Returns nil if no validator is set or the context has no engine.
+// Binding already validates using this validator.
 func (c *Ctx) Validate(dest any) error {
+	if c == nil || c.engine == nil {
+		return nil
+	}
 	return c.engine.Validate(dest)
 }

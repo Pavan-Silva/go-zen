@@ -44,8 +44,8 @@ func (b *BasicAuth) Challenge(w http.ResponseWriter) {
 type APIKeyAuth struct {
 	HeaderName string // HTTP header name for the API key (e.g. "X-API-Key").
 
-	QueryParam      string                          // Query parameter name for the API key, used only when AllowQueryToken is true.
-	AllowQueryToken bool                            // Explicit opt-in to accept the key from QueryParam; false by default.
+	QueryParam      string                          // Query parameter name; both this and AllowQueryToken are required to accept query keys.
+	AllowQueryToken bool                            // Explicit opt-in to read QueryParam; false by default.
 	Validate        func(key string) (*User, error) // Function to validate the API key and return a User.
 }
 

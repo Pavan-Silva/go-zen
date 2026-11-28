@@ -27,7 +27,7 @@ type Authenticator interface {
 // more than one is a misconfiguration and panics. Pass none to require
 // authentication on every request.
 //
-//	app.Use(auth.Middleware(auth.JWT(...), auth.SkipPaths("/health")))
+//	app.Use(auth.Middleware(myAuthenticator, auth.SkipPaths("/health")))
 func Middleware(authenticator Authenticator, skip ...zen.SkipFunc) zen.HandlerFunc {
 	if authenticator == nil {
 		panic("auth: nil Authenticator provided to Middleware")
@@ -121,12 +121,17 @@ func equalClaims(a, b any) bool {
 	return fmt.Sprint(a) == fmt.Sprint(b)
 }
 
+func exactKeySet(values ...string) map[string]struct{} {
+	set := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		set[value] = struct{}{}
+	}
+	return set
+}
+
 // SkipPaths returns a SkipFunc that bypasses authentication for exact path matches.
 func SkipPaths(paths ...string) zen.SkipFunc {
-	allowed := make(map[string]struct{}, len(paths))
-	for _, p := range paths {
-		allowed[p] = struct{}{}
-	}
+	allowed := exactKeySet(paths...)
 	return func(r *http.Request) bool {
 		_, ok := allowed[r.URL.Path]
 		return ok
@@ -173,10 +178,11 @@ func SkipPrefixes(prefixes ...string) zen.SkipFunc {
 
 // SkipMethodsAndPaths returns a SkipFunc that bypasses authentication for specific method/path pairs.
 func SkipMethodsAndPaths(method string, paths ...string) zen.SkipFunc {
-	allowed := make(map[string]struct{}, len(paths))
-	for _, p := range paths {
-		allowed[method+" "+p] = struct{}{}
+	keys := make([]string, len(paths))
+	for i, p := range paths {
+		keys[i] = method + " " + p
 	}
+	allowed := exactKeySet(keys...)
 	return func(r *http.Request) bool {
 		_, ok := allowed[r.Method+" "+r.URL.Path]
 		return ok

@@ -1,6 +1,7 @@
 package zen
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -10,10 +11,17 @@ import (
 // Default is 32 MiB.
 const defaultMultipartMemory int64 = 32 << 20
 
-// parseMultipartForm ensures the multipart form is parsed.
+// parseMultipartForm ensures the multipart form is parsed. It returns an error
+// when the context has no request.
 func (c *Ctx) parseMultipartForm() error {
+	if c == nil || c.Request == nil {
+		return errors.New("zen: nil request")
+	}
 	if c.Request.MultipartForm == nil {
-		maxMemory := c.engine.MaxMultipartMemory
+		var maxMemory int64
+		if c.engine != nil {
+			maxMemory = c.engine.MaxMultipartMemory
+		}
 		if maxMemory <= 0 {
 			maxMemory = defaultMultipartMemory
 		}

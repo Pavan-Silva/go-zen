@@ -64,7 +64,7 @@ func Assets() http.FileSystem {
 
 // uiOptionsString serializes a map of Scalar UI init options (forwarded to
 // Scalar.createApiReference) into indented JavaScript object-literal lines.
-// Each value is marshaled as a JSON literal so that strings, booleans,
+// Keys and values are marshaled as JSON literals so that strings, booleans,
 // numbers, arrays, and nested objects are all represented correctly. Returns
 // an empty string when the map is empty.
 func uiOptionsString(uiOpts map[string]any) string {
@@ -83,7 +83,12 @@ func uiOptionsString(uiOpts map[string]any) string {
 		if !first {
 			b.WriteString(",\n        ")
 		}
-		b.WriteString(k)
+		key, err := jsonv2.Marshal(k, jsonv1.DefaultOptionsV1())
+		if err != nil {
+			log.Debug("scalar: skipping UI option %q: %v", k, err)
+			continue
+		}
+		b.Write(key)
 		b.WriteString(": ")
 		b.Write(j)
 		first = false

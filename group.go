@@ -105,7 +105,7 @@ func (g *RouterGroup) OPTIONS(path string, handlers ...HandlerFunc) {
 // registerRoute registers a route with the given method, path, and handlers.
 func (g *RouterGroup) registerRoute(method, fullPath string, handlers []HandlerFunc) {
 	if method == "" {
-		panic("zen: route registered without an HTTP method (use the \"METHOD /path\" pattern, e.g. \"GET /hello\")")
+		panic("zen: route registered without an HTTP method (use Handle(\"GET\", \"/hello\"))")
 	}
 	if len(handlers) == 0 {
 		panic("zen: route registered with zero handlers")
@@ -141,8 +141,8 @@ func (a *handlerAdapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // compileChain builds a nested closure chain where each middleware forwards to
-// the next via Ctx.Next. Errors are rendered by the first middleware that
-// observes them, or by the adapter after the chain returns.
+// the next via Ctx.Next. Errors propagate to middleware; wrappers that replace
+// Response must call Ctx.Fail, and the adapter renders any error still returned.
 func compileChain(chain []HandlerFunc) HandlerFunc {
 	finalHandler := chain[len(chain)-1]
 	for i := len(chain) - 2; i >= 0; i-- {

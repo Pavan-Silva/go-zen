@@ -289,6 +289,13 @@ func TestBindJSON_NestedValidationTags(t *testing.T) {
 	}
 }
 
+func TestValidation_NoEngine(t *testing.T) {
+	var c Ctx
+	if err := c.Validate(struct{}{}); err != nil {
+		t.Fatalf("Validate without engine = %v, want nil", err)
+	}
+}
+
 func BenchmarkValidation(b *testing.B) {
 	e := New(":0")
 

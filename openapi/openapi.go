@@ -159,7 +159,8 @@ func (o *OpenAPI) writeDoc(w http.ResponseWriter, specPath, assetsPath string) {
 }
 
 // SpecHandler returns an http.Handler that serves the configured spec path.
-// Install mounts it at cfg.SpecPath, which includes any group prefix.
+// Install mounts it on its group at cfg.SpecPath; the group prefix is prepended
+// by RouterGroup.
 func (o *OpenAPI) SpecHandler() http.Handler {
 	return http.HandlerFunc(o.writeSpec)
 }
@@ -176,10 +177,14 @@ func (o *OpenAPI) DocHandler() http.Handler {
 }
 
 // AssetsHandler returns an http.Handler that serves the embedded UI assets at
-// the asset URL resolved by the most recent Install (or the default).
+// the asset URL resolved by the most recent Install (or the default). The URL
+// is resolved per request so handlers obtained before Install use the right
+// prefix.
 func (o *OpenAPI) AssetsHandler() http.Handler {
-	_, assetsPath := o.urls()
-	return http.StripPrefix(assetsPath, http.FileServer(scalar.Assets()))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, assetsPath := o.urls()
+		http.StripPrefix(assetsPath, http.FileServer(scalar.Assets())).ServeHTTP(w, r)
+	})
 }
 
 // Install mounts the spec, docs, and asset endpoints on g. Rendered spec and

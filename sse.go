@@ -22,8 +22,10 @@ var (
 	tokenDoubleNL = []byte("\n\n")
 )
 
-// SSEvent writes a Server-Sent Event to the client.
-// It sets required SSE headers and flushes the response.
+// SSEvent writes a Server-Sent Event to the client. It sets default SSE headers
+// and flushes the response. Strings and byte slices are written raw with each
+// line prefixed by "data: "; other values are encoded with encoding/json/v2 and
+// do not use Engine.JSONSerializer.
 func (c *Ctx) SSEvent(event string, data any) error {
 	// Fast Path: Check if response implements flusher directly
 	flusher, ok := c.Response.(http.Flusher)
@@ -32,18 +34,10 @@ func (c *Ctx) SSEvent(event string, data any) error {
 	}
 
 	headers := c.Response.Header()
-	if _, exists := headers["Content-Type"]; !exists {
-		headers["Content-Type"] = []string{sseContentType}
-	}
-	if _, exists := headers["Cache-Control"]; !exists {
-		headers["Cache-Control"] = []string{"no-cache"}
-	}
-	if _, exists := headers["Connection"]; !exists {
-		headers["Connection"] = []string{"keep-alive"}
-	}
-	if _, exists := headers["X-Accel-Buffering"]; !exists {
-		headers["X-Accel-Buffering"] = []string{"no"}
-	}
+	setDefaultHeader(headers, "Content-Type", sseContentType)
+	setDefaultHeader(headers, "Cache-Control", "no-cache")
+	setDefaultHeader(headers, "Connection", "keep-alive")
+	setDefaultHeader(headers, "X-Accel-Buffering", "no")
 
 	w := c.Response
 	c.markCommitted()

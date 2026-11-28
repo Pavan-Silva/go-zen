@@ -32,11 +32,13 @@ type OIDCUserInfo struct {
 	Locale            string `json:"locale"`             // User's locale (e.g. "en-US").
 }
 
-// OIDCAuth implements OIDC authentication using access tokens.
+// OIDCAuth implements OIDC authentication using access tokens. Set
+// UserInfoEndpoint explicitly for providers that use /userinfo rather than the
+// provider-specific default.
 type OIDCAuth struct {
 	Issuer                string                           // OIDC issuer URL.
 	ClientID              string                           // Client ID for the application.
-	UserInfoEndpoint      string                           // Userinfo endpoint (default issuer + "/oauth2/v2/userinfo").
+	UserInfoEndpoint      string                           // Userinfo endpoint (provider-specific default: issuer + "/oauth2/v2/userinfo").
 	HTTPClient            *http.Client                     // HTTP client for userinfo requests.
 	ClaimsFunc            func(claims jwt.MapClaims) *User // Optional function to map JWT claims to a User struct.
 	SkipTokenVerification bool                             // True to skip JWT signature verification of the access token.
