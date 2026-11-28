@@ -1,9 +1,13 @@
 package zen
 
 import (
+	"errors"
+	"html/template"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -37,11 +41,10 @@ func TestRender(t *testing.T) {
 
 	app := New(":0")
 	app.GET("/page", func(c Ctx) error {
-		c.Render(200, tmpl, "page.html", map[string]any{
+		return c.Render(http.StatusOK, tmpl, "page.html", map[string]any{
 			"Title": "Welcome",
 			"Body":  "Hello World",
 		})
-		return nil
 	})
 
 	req := httptest.NewRequest("GET", "/page", nil)
@@ -87,5 +90,56 @@ func TestRender_TemplateNotFound(t *testing.T) {
 	// but the body should be empty since the template wasn't found
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
+	}
+}
+
+func TestLoadTemplatesMultiplePatterns(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "partials"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "page.html"), []byte(`<h1>{{template "header.tmpl"}}</h1>`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "partials", "header.tmpl"), []byte("Header"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	tmpl, err := LoadTemplates(os.DirFS(dir), "*.html", "partials/*.tmpl")
+	if err != nil {
+		t.Fatalf("LoadTemplates failed: %v", err)
+	}
+
+	w := httptest.NewRecorder()
+	c := Ctx{Response: w, state: &ctxState{}}
+	if err := c.Render(http.StatusOK, tmpl, "page.html", nil); err != nil {
+		t.Fatalf("Render failed: %v", err)
+	}
+	if got := w.Body.String(); got != "<h1>Header</h1>" {
+		t.Fatalf("body = %q, want %q", got, "<h1>Header</h1>")
+	}
+}
+
+func TestNewTemplatesWithFuncMapAndDelims(t *testing.T) {
+	parsed := template.Must(template.New("page").
+		Delims("[[", "]]").
+		Funcs(template.FuncMap{"upper": strings.ToUpper}).
+		Parse("[[ upper .Name ]]"))
+
+	w := httptest.NewRecorder()
+	c := Ctx{Response: w, state: &ctxState{}}
+	if err := c.Render(http.StatusOK, NewTemplates(parsed), "page", map[string]string{"Name": "zen"}); err != nil {
+		t.Fatalf("Render failed: %v", err)
+	}
+	if got := w.Body.String(); got != "ZEN" {
+		t.Fatalf("body = %q, want %q", got, "ZEN")
+	}
+}
+
+func TestRenderNilTemplate(t *testing.T) {
+	w := httptest.NewRecorder()
+	c := Ctx{Response: w, state: &ctxState{}}
+	if err := c.Render(http.StatusOK, nil, "page", nil); !errors.Is(err, ErrNilTemplate) {
+		t.Fatalf("Render error = %v, want %v", err, ErrNilTemplate)
 	}
 }

@@ -1,32 +1,45 @@
 package zen
 
 import (
+	"errors"
 	"html/template"
 	"io/fs"
 	"path/filepath"
 )
+
+// ErrNilTemplate is returned by Render when no parsed template is available.
+var ErrNilTemplate = errors.New("zen: nil template")
 
 // Templates holds parsed HTML templates for rendering.
 type Templates struct {
 	tmpl *template.Template
 }
 
-// LoadTemplates parses all templates matching the glob pattern from the given
+// NewTemplates wraps a preconfigured html/template. Use it when templates need
+// FuncMap, custom delimiters, options, or definitions beyond LoadTemplates.
+func NewTemplates(tmpl *template.Template) *Templates {
+	if tmpl == nil {
+		return nil
+	}
+	return &Templates{tmpl: tmpl}
+}
+
+// LoadTemplates parses all templates matching the glob patterns from the given
 // filesystem. Use os.DirFS for the local filesystem or embed.FS for embedded
 // templates.
 //
 // Example:
 //
-//	t := zen.LoadTemplates(os.DirFS("views"), "*.html")
+//	t := zen.LoadTemplates(os.DirFS("views"), "*.html", "partials/*.tmpl")
 //	app.GET("/", func(c zen.Ctx) error {
 //	    return c.Render(200, t, "index.html", map[string]any{"title": "Home"})
 //	})
-func LoadTemplates(fsys fs.FS, pattern string) (*Templates, error) {
-	tmpl, err := template.ParseFS(fsys, pattern)
+func LoadTemplates(fsys fs.FS, patterns ...string) (*Templates, error) {
+	tmpl, err := template.ParseFS(fsys, patterns...)
 	if err != nil {
 		return nil, err
 	}
-	return &Templates{tmpl: tmpl}, nil
+	return NewTemplates(tmpl), nil
 }
 
 // Render executes a named template and writes the result to the response.
@@ -36,6 +49,9 @@ func LoadTemplates(fsys fs.FS, pattern string) (*Templates, error) {
 //
 //	return c.Render(http.StatusOK, t, "index.html", map[string]any{"title": "Home"})
 func (c *Ctx) Render(status int, tmpl *Templates, name string, data any) error {
+	if tmpl == nil || tmpl.tmpl == nil {
+		return ErrNilTemplate
+	}
 	c.commitResponse(status, contentTypeHTML)
 	return tmpl.tmpl.ExecuteTemplate(c.Response, filepath.Base(name), data)
 }
