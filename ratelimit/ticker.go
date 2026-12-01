@@ -36,10 +36,8 @@ func NewTicker(config TickerConfig) *Ticker {
 	if config.Interval <= 0 {
 		panic("ratelimit: ticker Interval must be positive")
 	}
-	burst := config.Burst
-	if burst < 1 {
-		burst = 1
-	}
+
+	burst := max(config.Burst, 1)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &Ticker{
