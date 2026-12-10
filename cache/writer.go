@@ -12,9 +12,11 @@ type cacheWriter struct {
 	header      http.Header
 	status      int
 	body        bytes.Buffer
+	maxBody     int64
 	wroteHeader bool
 	streamed    bool
 	hijacked    bool
+	tooLarge    bool
 }
 
 var (
@@ -42,6 +44,17 @@ func (w *cacheWriter) Write(p []byte) (int, error) {
 	if !w.wroteHeader {
 		w.WriteHeader(http.StatusOK)
 	}
+	if w.tooLarge {
+		return w.ResponseWriter.Write(p)
+	}
+	if w.maxBody > 0 && int64(w.body.Len()+len(p)) > w.maxBody {
+		// Body exceeds cache limit: flush buffered bytes and switch to pass-through.
+		w.tooLarge = true
+		if err := w.flushToClient(); err != nil {
+			return 0, err
+		}
+		return w.ResponseWriter.Write(p)
+	}
 	return w.body.Write(p)
 }
 
@@ -58,16 +71,24 @@ func (w *cacheWriter) Flush() {
 			w.status = http.StatusOK
 			w.wroteHeader = true
 		}
-		copyHeader(w.ResponseWriter.Header(), w.header)
-		w.ResponseWriter.WriteHeader(w.status)
-		if w.body.Len() > 0 {
-			_, _ = w.ResponseWriter.Write(w.body.Bytes())
-			w.body.Reset()
+		if err := w.flushToClient(); err != nil {
+			// nothing else to do
 		}
 	}
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
+}
+
+func (w *cacheWriter) flushToClient() error {
+	copyHeader(w.ResponseWriter.Header(), w.header)
+	w.ResponseWriter.WriteHeader(w.statusCode())
+	if w.body.Len() > 0 {
+		_, err := w.ResponseWriter.Write(w.body.Bytes())
+		w.body.Reset()
+		return err
+	}
+	return nil
 }
 
 func (w *cacheWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {

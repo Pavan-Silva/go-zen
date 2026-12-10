@@ -30,6 +30,16 @@ func (c *Cache) Middleware() zen.HandlerFunc {
 			return ctx.Next()
 		}
 
+		// Avoid caching authenticated or variant requests by default.
+		if ctx.Request != nil {
+			if !c.cacheAuthorized && ctx.Request.Header.Get("Authorization") != "" {
+				return ctx.Next()
+			}
+			if hasVaryStar(ctx.Request.Header) {
+				return ctx.Next()
+			}
+		}
+
 		key := c.key(ctx)
 		if key == "" {
 			return ctx.Next()
@@ -47,14 +57,14 @@ func (c *Cache) Middleware() zen.HandlerFunc {
 		}
 
 		orig := ctx.Response
-		rw := &cacheWriter{ResponseWriter: orig, header: cloneHeader(orig.Header())}
+		rw := &cacheWriter{ResponseWriter: orig, header: cloneHeader(orig.Header()), maxBody: c.maxBodyBytes}
 		ctx.Response = rw
 		defer func() { ctx.Response = orig }()
 
 		nextErr := ctx.Next()
 
-		// Hijacked/streamed responses were already forwarded.
-		if rw.hijacked || rw.streamed {
+		// Hijacked/streamed/oversized responses were already forwarded.
+		if rw.hijacked || rw.streamed || rw.tooLarge {
 			return nextErr
 		}
 
@@ -69,7 +79,10 @@ func (c *Cache) Middleware() zen.HandlerFunc {
 				cacheable = false
 			}
 		}
-		if cacheable && hasNoStore(rw.header) {
+		if cacheable && (hasNoStore(rw.header) || hasVaryStar(rw.header)) {
+			cacheable = false
+		}
+		if cacheable && c.maxBodyBytes > 0 && int64(rw.body.Len()) > c.maxBodyBytes {
 			cacheable = false
 		}
 
@@ -126,6 +139,17 @@ func cloneHeader(h http.Header) http.Header {
 		out[k] = slices.Clone(vv)
 	}
 	return out
+}
+
+func hasVaryStar(h http.Header) bool {
+	for _, v := range h.Values("Vary") {
+		for _, part := range strings.Split(v, ",") {
+			if strings.TrimSpace(part) == "*" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func hasNoStore(h http.Header) bool {

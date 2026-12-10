@@ -37,16 +37,26 @@ type Config struct {
 	Key KeyFunc
 	// Skipper skips caching for matching requests.
 	Skipper zen.SkipFunc
+	// MaxBodyBytes limits the response body size that will be cached.
+	// Responses larger than this limit are served but not stored. Zero means no
+	// limit.
+	MaxBodyBytes int64
+	// CacheAuthorized allows caching requests that carry an Authorization
+	// header. Default false to avoid storing user-specific responses under a
+	// shared key.
+	CacheAuthorized bool
 }
 
 // Cache caches HTTP responses using a pluggable Store.
 type Cache struct {
-	store       Store
-	ttl         time.Duration
-	methods     map[string]struct{}
-	statusCodes map[int]struct{}
-	key         KeyFunc
-	skipper     zen.SkipFunc
+	store           Store
+	ttl             time.Duration
+	methods         map[string]struct{}
+	statusCodes     map[int]struct{}
+	key             KeyFunc
+	skipper         zen.SkipFunc
+	maxBodyBytes    int64
+	cacheAuthorized bool
 }
 
 // New creates a Cache. At most one Config may be passed; more than one is a
@@ -100,13 +110,20 @@ func New(config ...Config) *Cache {
 		keyFn = DefaultKey
 	}
 
+	maxBodyBytes := cfg.MaxBodyBytes
+	if maxBodyBytes < 0 {
+		maxBodyBytes = 0
+	}
+
 	return &Cache{
-		store:       store,
-		ttl:         ttl,
-		methods:     methodSet,
-		statusCodes: statusSet,
-		key:         keyFn,
-		skipper:     cfg.Skipper,
+		store:           store,
+		ttl:             ttl,
+		methods:         methodSet,
+		statusCodes:     statusSet,
+		key:             keyFn,
+		skipper:         cfg.Skipper,
+		maxBodyBytes:    maxBodyBytes,
+		cacheAuthorized: cfg.CacheAuthorized,
 	}
 }
 

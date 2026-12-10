@@ -252,3 +252,69 @@ func TestMemoryStoreNilSafe(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMiddlewareSkipsAuthorizationByDefault(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(New(Config{TTL: time.Minute}).Middleware())
+	var hits atomic.Int32
+	app.GET("/", func(c zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
+
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Authorization", "Bearer token")
+		app.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("hits=%d, want 2", hits.Load())
+	}
+}
+
+func TestMiddlewareCanCacheAuthorizationWhenEnabled(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(New(Config{TTL: time.Minute, CacheAuthorized: true}).Middleware())
+	var hits atomic.Int32
+	app.GET("/", func(c zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
+
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Authorization", "Bearer token")
+		app.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("hits=%d, want 1", hits.Load())
+	}
+}
+
+func TestMiddlewareSkipsVaryStarResponse(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(New(Config{TTL: time.Minute}).Middleware())
+	var hits atomic.Int32
+	app.GET("/", func(c zen.Ctx) error {
+		hits.Add(1)
+		c.Response.Header().Set("Vary", "*")
+		return c.String(200, "ok")
+	})
+	for i := 0; i < 2; i++ {
+		app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("hits=%d, want 2", hits.Load())
+	}
+}
+
+func TestMiddlewareMaxBodyBytes(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(New(Config{TTL: time.Minute, MaxBodyBytes: 4}).Middleware())
+	var hits atomic.Int32
+	app.GET("/", func(c zen.Ctx) error { hits.Add(1); return c.String(200, "hello") })
+	for i := 0; i < 2; i++ {
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+		if w.Body.String() != "hello" {
+			t.Fatalf("body=%q", w.Body.String())
+		}
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("hits=%d, want 2 (oversized body should not be cached)", hits.Load())
+	}
+}
