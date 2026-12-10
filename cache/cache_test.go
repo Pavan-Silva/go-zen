@@ -318,3 +318,86 @@ func TestMiddlewareMaxBodyBytes(t *testing.T) {
 		t.Fatalf("hits=%d, want 2 (oversized body should not be cached)", hits.Load())
 	}
 }
+
+func TestMiddlewareSingleflightCoalescesMisses(t *testing.T) {
+	app := zen.New(":0")
+	responseCache := New(Config{TTL: time.Minute})
+	app.Use(responseCache.Middleware())
+
+	var hits atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	app.GET("/", func(c zen.Ctx) error {
+		hits.Add(1)
+		select {
+		case <-started:
+		default:
+			close(started)
+		}
+		<-release
+		return c.String(200, "ok")
+	})
+
+	const n = 10
+	type result struct {
+		code int
+		body string
+		hit  string
+	}
+	results := make(chan result, n)
+
+	for i := 0; i < n; i++ {
+		go func() {
+			w := httptest.NewRecorder()
+			app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+			results <- result{code: w.Code, body: w.Body.String(), hit: w.Header().Get("X-Cache")}
+		}()
+	}
+
+	<-started
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+
+	for i := 0; i < n; i++ {
+		r := <-results
+		if r.code != 200 || r.body != "ok" {
+			t.Fatalf("result=%+v", r)
+		}
+	}
+
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("handler hits=%d, want 1", got)
+	}
+}
+
+func TestMiddlewareETagAndNotModified(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(New(Config{TTL: time.Minute}).Middleware())
+	var hits atomic.Int32
+	app.GET("/", func(c zen.Ctx) error { hits.Add(1); return c.String(200, "hello") })
+
+	w1 := httptest.NewRecorder()
+	app.ServeHTTP(w1, httptest.NewRequest(http.MethodGet, "/", nil))
+	etag := w1.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("expected etag")
+	}
+
+	req2 := httptest.NewRequest(http.MethodGet, "/", nil)
+	req2.Header.Set("If-None-Match", etag)
+	w2 := httptest.NewRecorder()
+	app.ServeHTTP(w2, req2)
+	if w2.Code != http.StatusNotModified {
+		t.Fatalf("status=%d, want 304", w2.Code)
+	}
+	if w2.Body.Len() != 0 {
+		t.Fatalf("body=%q", w2.Body.String())
+	}
+	if got := w2.Header().Get("X-Cache"); got != "HIT" {
+		t.Fatalf("x-cache=%q", got)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("hits=%d, want 1", hits.Load())
+	}
+}

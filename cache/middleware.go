@@ -8,7 +8,19 @@ import (
 	"strings"
 
 	"github.com/Pavan-Silva/go-zen/v2"
+	"golang.org/x/sync/singleflight"
 )
+
+type cacheFill struct {
+	entry     Entry
+	cacheable bool
+	// captured indicates the leader executed the handler and produced a response
+	// payload in entry (which may or may not be cacheable).
+	captured bool
+	// hit indicates the leader found an existing cached entry during recheck.
+	hit bool
+	err error
+}
 
 // Middleware returns middleware that serves cached responses and stores
 // cacheable responses. A cache hit short-circuits the downstream chain.
@@ -16,6 +28,8 @@ func (c *Cache) Middleware() zen.HandlerFunc {
 	if c == nil {
 		panic("cache: Cache must not be nil")
 	}
+
+	var sf singleflight.Group
 
 	return func(ctx zen.Ctx) error {
 		if c.ttl <= 0 || (c.skipper != nil && ctx.Request != nil && c.skipper(ctx.Request)) {
@@ -30,12 +44,12 @@ func (c *Cache) Middleware() zen.HandlerFunc {
 			return ctx.Next()
 		}
 
-		// Avoid caching authenticated or variant requests by default.
+		// Avoid caching authenticated, variant, or upgrade requests by default.
 		if ctx.Request != nil {
 			if !c.cacheAuthorized && ctx.Request.Header.Get("Authorization") != "" {
 				return ctx.Next()
 			}
-			if hasVaryStar(ctx.Request.Header) {
+			if hasVaryStar(ctx.Request.Header) || isUpgradeRequest(ctx.Request) {
 				return ctx.Next()
 			}
 		}
@@ -52,63 +66,107 @@ func (c *Cache) Middleware() zen.HandlerFunc {
 
 		entry, found, err := c.store.Get(reqCtx, key)
 		if err == nil && found {
-			writeCached(ctx, entry)
+			serveCached(ctx, entry)
 			return nil
 		}
 
-		orig := ctx.Response
-		rw := &cacheWriter{ResponseWriter: orig, header: cloneHeader(orig.Header()), maxBody: c.maxBodyBytes}
-		ctx.Response = rw
-		defer func() { ctx.Response = orig }()
-
-		nextErr := ctx.Next()
-
-		// Hijacked/streamed/oversized responses were already forwarded.
-		if rw.hijacked || rw.streamed || rw.tooLarge {
-			return nextErr
-		}
-
-		// Nothing was written; let upstream error handling/rendering proceed.
-		if !rw.wroteHeader && rw.body.Len() == 0 {
-			return nextErr
-		}
-
-		cacheable := nextErr == nil
-		if cacheable {
-			if _, ok := c.statusCodes[rw.statusCode()]; !ok {
-				cacheable = false
+		// Coalesce misses for the same key to avoid cache stampedes.
+		leader := false
+		v, _, _ := sf.Do(key, func() (any, error) {
+			leader = true
+			if e, ok, err := c.store.Get(reqCtx, key); err == nil && ok {
+				return cacheFill{entry: e, cacheable: true, hit: true}, nil
 			}
-		}
-		if cacheable && (hasNoStore(rw.header) || hasVaryStar(rw.header)) {
-			cacheable = false
-		}
-		if cacheable && c.maxBodyBytes > 0 && int64(rw.body.Len()) > c.maxBodyBytes {
-			cacheable = false
+			return c.capture(ctx, reqCtx, key, method), nil
+		})
+
+		fill, _ := v.(cacheFill)
+
+		// Waiters reuse only cacheable results.
+		if !leader {
+			if fill.cacheable {
+				serveCached(ctx, fill.entry)
+				return nil
+			}
+			return ctx.Next()
 		}
 
-		if cacheable {
-			storeEntry := Entry{
-				Status: rw.statusCode(),
-				Header: cloneHeader(rw.header),
-				Body:   append([]byte(nil), rw.body.Bytes()...),
-			}
-			storeEntry.Header.Del(cacheHitHeader)
-			_ = c.store.Set(reqCtx, key, storeEntry, c.ttl)
-			if rw.header.Get(cacheHitHeader) == "" {
-				rw.header.Set(cacheHitHeader, cacheMissValue)
-			}
+		// Leader: recheck hit inside singleflight.
+		if fill.hit {
+			serveCached(ctx, fill.entry)
+			return nil
 		}
 
-		copyHeader(orig.Header(), rw.header)
-		orig.WriteHeader(rw.statusCode())
-		if rw.body.Len() > 0 && method != http.MethodHead {
-			_, _ = orig.Write(rw.body.Bytes())
+		// Hijacked/streamed/oversized/empty responses were already handled.
+		if !fill.captured {
+			return fill.err
 		}
-		return nextErr
+
+		serveCaptured(ctx, fill.entry, method)
+		return fill.err
 	}
 }
 
-func writeCached(ctx zen.Ctx, entry Entry) {
+// capture runs the downstream handler, captures the response, stores it when
+// cacheable, and returns the captured fill. It does NOT write to the client
+// response; the leader does.
+func (c *Cache) capture(ctx zen.Ctx, reqCtx context.Context, key, method string) cacheFill {
+	orig := ctx.Response
+	rw := &cacheWriter{ResponseWriter: orig, header: cloneHeader(orig.Header()), maxBody: c.maxBodyBytes}
+	ctx.Response = rw
+	defer func() { ctx.Response = orig }()
+
+	nextErr := ctx.Next()
+
+	// Hijacked/streamed/oversized responses were already forwarded to orig.
+	if rw.hijacked || rw.streamed || rw.tooLarge {
+		return cacheFill{err: nextErr}
+	}
+
+	// Nothing was written.
+	if !rw.wroteHeader && rw.body.Len() == 0 {
+		return cacheFill{err: nextErr}
+	}
+
+	cacheable := nextErr == nil
+	if cacheable {
+		if _, ok := c.statusCodes[rw.statusCode()]; !ok {
+			cacheable = false
+		}
+	}
+	if cacheable && (hasNoStore(rw.header) || hasVaryStar(rw.header)) {
+		cacheable = false
+	}
+	if cacheable && c.maxBodyBytes > 0 && int64(rw.body.Len()) > c.maxBodyBytes {
+		cacheable = false
+	}
+
+	if cacheable && rw.header.Get("ETag") == "" {
+		rw.header.Set("ETag", etagForBody(rw.body.Bytes()))
+	}
+
+	entry := Entry{
+		Status: rw.statusCode(),
+		Header: cloneHeader(rw.header),
+		Body:   append([]byte(nil), rw.body.Bytes()...),
+	}
+
+	if cacheable {
+		storeEntry := cloneEntry(entry)
+		storeEntry.Header.Del(cacheHitHeader)
+		_ = c.store.Set(reqCtx, key, storeEntry, c.ttl)
+		if entry.Header.Get(cacheHitHeader) == "" {
+			entry.Header.Set(cacheHitHeader, cacheMissValue)
+		}
+	}
+
+	return cacheFill{entry: entry, cacheable: cacheable, captured: true, err: nextErr}
+}
+
+func serveCached(ctx zen.Ctx, entry Entry) {
+	if writeNotModified(ctx, entry) {
+		return
+	}
 	h := ctx.Response.Header()
 	copyHeader(h, entry.Header)
 	h.Set(cacheHitHeader, cacheHitValue)
@@ -116,9 +174,93 @@ func writeCached(ctx zen.Ctx, entry Entry) {
 		h.Set("Content-Length", strconv.Itoa(len(entry.Body)))
 	}
 	ctx.Response.WriteHeader(entry.Status)
-	if len(entry.Body) > 0 && (ctx.Request == nil || ctx.Request.Method != http.MethodHead) {
+	if len(entry.Body) > 0 && (ctx.Request == nil || !isHead(ctx.Request.Method)) {
 		_, _ = ctx.Response.Write(entry.Body)
 	}
+}
+
+func serveCaptured(ctx zen.Ctx, entry Entry, method string) {
+	// Conditional GET/HEAD on a fresh (or freshly cached) response.
+	if notModified(ctx.Request, headerValue(entry.Header, "ETag")) {
+		h := ctx.Response.Header()
+		copyHeader(h, entry.Header)
+		h.Del("Content-Type")
+		h.Del("Content-Length")
+		ctx.Response.WriteHeader(http.StatusNotModified)
+		return
+	}
+
+	h := ctx.Response.Header()
+	copyHeader(h, entry.Header)
+	ctx.Response.WriteHeader(entry.Status)
+	if len(entry.Body) > 0 && !isHead(method) {
+		_, _ = ctx.Response.Write(entry.Body)
+	}
+}
+
+func writeNotModified(ctx zen.Ctx, entry Entry) bool {
+	etag := headerValue(entry.Header, "ETag")
+	if !notModified(ctx.Request, etag) {
+		return false
+	}
+	h := ctx.Response.Header()
+	copyHeader(h, entry.Header)
+	h.Set(cacheHitHeader, cacheHitValue)
+	h.Del("Content-Type")
+	h.Del("Content-Length")
+	ctx.Response.WriteHeader(http.StatusNotModified)
+	return true
+}
+
+func notModified(r *http.Request, etag string) bool {
+	if r == nil || etag == "" {
+		return false
+	}
+	inm := r.Header.Get("If-None-Match")
+	if inm == "" {
+		return false
+	}
+	if strings.TrimSpace(inm) == "*" {
+		return true
+	}
+	for _, part := range strings.Split(inm, ",") {
+		tag := strings.TrimSpace(part)
+		if tag == "" {
+			continue
+		}
+		// Weak comparison: accept W/"..." as match for strong etags.
+		tag = strings.TrimPrefix(tag, "W/")
+		if tag == etag {
+			return true
+		}
+	}
+	return false
+}
+
+func etagForBody(body []byte) string {
+	// FNV-1a 64-bit, compact and dependency-free.
+	const (
+		offset64 = 14695981039346656037
+		prime64  = 1099511628211
+	)
+	var h uint64 = offset64
+	for _, b := range body {
+		h ^= uint64(b)
+		h *= prime64
+	}
+	// Include length to reduce trivial collisions.
+	return `"z-` + strconv.FormatUint(h, 16) + `-` + strconv.Itoa(len(body)) + `"`
+}
+
+func headerValue(h http.Header, key string) string {
+	if h == nil {
+		return ""
+	}
+	return h.Get(key)
+}
+
+func isHead(method string) bool {
+	return strings.EqualFold(method, http.MethodHead)
 }
 
 func copyHeader(dst, src http.Header) {
@@ -147,6 +289,21 @@ func hasVaryStar(h http.Header) bool {
 			if strings.TrimSpace(part) == "*" {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func isUpgradeRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.Header.Get("Upgrade") != "" {
+		return true
+	}
+	for _, v := range r.Header.Values("Connection") {
+		if strings.Contains(strings.ToLower(v), "upgrade") {
+			return true
 		}
 	}
 	return false

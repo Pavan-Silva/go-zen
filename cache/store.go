@@ -15,7 +15,11 @@ type Entry struct {
 }
 
 // Store persists cached response entries. Implementations must be safe for
-// concurrent use. A missing key is reported as found=false with a nil error.
+// concurrent use. A missing or expired key is reported as found=false with a
+// nil error.
+//
+// Implementations should treat Entry.Body and Entry.Header as read-only and
+// must not retain them after returning; callers pass cloned values.
 type Store interface {
 	Get(ctx context.Context, key string) (Entry, bool, error)
 	Set(ctx context.Context, key string, entry Entry, ttl time.Duration) error
