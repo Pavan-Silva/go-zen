@@ -473,3 +473,91 @@ func TestRequestID_Skipper(t *testing.T) {
 		t.Fatal("expected no X-Request-ID for skipped request")
 	}
 }
+
+func TestRequestID_ContextValue(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(RequestIDWithConfig(RequestIDConfig{
+		Generator: func() string { return "generated-id" },
+	}))
+	app.GET("/", func(c zen.Ctx) error {
+		if got := RequestIDFromContext(c.Request.Context()); got != "generated-id" {
+			t.Errorf("context request ID = %q, want %q", got, "generated-id")
+		}
+		if got := GetRequestID(c); got != "generated-id" {
+			t.Errorf("GetRequestID = %q, want %q", got, "generated-id")
+		}
+		return c.String(http.StatusOK, "ok")
+	})
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	if got := w.Header().Get(HeaderXRequestID); got != "generated-id" {
+		t.Errorf("response header = %q, want %q", got, "generated-id")
+	}
+}
+
+func TestRequestID_ClientProvidedInContext(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(RequestID())
+	app.GET("/", func(c zen.Ctx) error {
+		if got := RequestIDFromContext(c.Request.Context()); got != "client-id-123" {
+			t.Errorf("context request ID = %q, want %q", got, "client-id-123")
+		}
+		return c.String(http.StatusOK, "ok")
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(HeaderXRequestID, "client-id-123")
+	app.ServeHTTP(httptest.NewRecorder(), req)
+}
+
+func TestRequestID_ContextTakesPrecedenceOverStore(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(RequestIDWithConfig(RequestIDConfig{
+		Generator: func() string { return "context-id" },
+	}))
+	app.GET("/", func(c zen.Ctx) error {
+		c.Set("request_id", "store-id")
+		if got := GetRequestID(c); got != "context-id" {
+			t.Errorf("GetRequestID = %q, want %q", got, "context-id")
+		}
+		return c.String(http.StatusOK, "ok")
+	})
+
+	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+}
+
+func TestRequestID_ManualStoreFallback(t *testing.T) {
+	app := zen.New(":0")
+	app.GET("/", func(c zen.Ctx) error {
+		c.Set("request_id", "manual-id")
+		if got := GetRequestID(c); got != "manual-id" {
+			t.Errorf("GetRequestID = %q, want %q", got, "manual-id")
+		}
+		return c.String(http.StatusOK, "ok")
+	})
+
+	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+}
+
+func TestRequestID_SkipperLeavesContextEmpty(t *testing.T) {
+	cfg := DefaultRequestIDConfig()
+	cfg.Skipper = func(r *http.Request) bool { return r.URL.Path == "/skip" }
+
+	app := zen.New(":0")
+	app.Use(RequestIDWithConfig(cfg))
+	app.GET("/skip", func(c zen.Ctx) error {
+		if got := RequestIDFromContext(c.Request.Context()); got != "" {
+			t.Errorf("context request ID = %q, want empty", got)
+		}
+		return c.String(http.StatusOK, "ok")
+	})
+
+	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/skip", nil))
+}
+
+func TestRequestIDFromContext_NilContext(t *testing.T) {
+	if got := RequestIDFromContext(nil); got != "" {
+		t.Errorf("RequestIDFromContext(nil) = %q, want empty", got)
+	}
+}
