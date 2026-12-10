@@ -26,10 +26,27 @@ type Store interface {
 	Delete(ctx context.Context, key string) error
 }
 
+// MemoryStoreConfig configures an in-memory cache store.
+// The zero value is safe: no max-entry limit and no background cleanup
+// goroutine (expired entries are still removed lazily on access).
+type MemoryStoreConfig struct {
+	// MaxEntries limits the number of entries stored. Zero means no limit.
+	// When the limit is reached, expired entries are removed first; if still
+	// over the limit, one arbitrary entry is evicted.
+	MaxEntries int
+	// CleanupInterval controls how often expired entries are swept.
+	// Zero disables background cleanup. Set a positive value (e.g. time.Minute)
+	// for long-lived stores that may accumulate never-read keys.
+	CleanupInterval time.Duration
+}
+
 // MemoryStore is an in-memory Store. Its zero value is ready to use.
 type MemoryStore struct {
 	mu      sync.RWMutex
 	entries map[string]memoryEntry
+	stop    chan struct{}
+	done    chan struct{}
+	max     int
 }
 
 type memoryEntry struct {
@@ -40,8 +57,72 @@ type memoryEntry struct {
 var _ Store = (*MemoryStore)(nil)
 
 // NewMemoryStore returns an empty in-memory cache store.
-func NewMemoryStore() *MemoryStore {
-	return &MemoryStore{}
+func NewMemoryStore(config ...MemoryStoreConfig) *MemoryStore {
+	if len(config) > 1 {
+		panic("cache: NewMemoryStore accepts at most one MemoryStoreConfig")
+	}
+	cfg := MemoryStoreConfig{}
+	if len(config) > 0 {
+		cfg = config[0]
+	}
+	s := &MemoryStore{max: cfg.MaxEntries}
+	if cfg.CleanupInterval > 0 {
+		s.stop = make(chan struct{})
+		s.done = make(chan struct{})
+		go s.janitor(cfg.CleanupInterval)
+	}
+	return s
+}
+
+// Close stops the background cleanup goroutine, if any.
+// It is safe to call on a nil or zero-value store and safe to call multiple times.
+func (s *MemoryStore) Close() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	stop := s.stop
+	done := s.done
+	if stop == nil {
+		s.mu.Unlock()
+		return
+	}
+	select {
+	case <-stop:
+		s.mu.Unlock()
+		return
+	default:
+		close(stop)
+		s.stop = nil
+	}
+	s.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+}
+
+func (s *MemoryStore) janitor(interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	defer close(s.done)
+	for {
+		select {
+		case <-ticker.C:
+			s.deleteExpired(time.Now())
+		case <-s.stop:
+			return
+		}
+	}
+}
+
+func (s *MemoryStore) deleteExpired(now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, e := range s.entries {
+		if isExpired(e, now) {
+			delete(s.entries, key)
+		}
+	}
 }
 
 // Get returns the cached entry for key. Expired entries are treated as missing.
@@ -57,10 +138,10 @@ func (s *MemoryStore) Get(ctx context.Context, key string) (Entry, bool, error) 
 	if !ok {
 		return Entry{}, false, nil
 	}
-	if !e.expires.IsZero() && !now.Before(e.expires) {
+	if isExpired(e, now) {
 		s.mu.Lock()
 		// Recheck under write lock before deleting.
-		if cur, ok := s.entries[key]; ok && !cur.expires.IsZero() && !now.Before(cur.expires) {
+		if cur, ok := s.entries[key]; ok && isExpired(cur, now) {
 			delete(s.entries, key)
 		}
 		s.mu.Unlock()
@@ -78,16 +159,36 @@ func (s *MemoryStore) Set(ctx context.Context, key string, entry Entry, ttl time
 		return s.Delete(ctx, key)
 	}
 
+	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.entries == nil {
 		s.entries = make(map[string]memoryEntry)
 	}
+	// Replace existing key without triggering eviction.
+	if _, exists := s.entries[key]; !exists && s.max > 0 && len(s.entries) >= s.max {
+		s.evictLocked(now)
+		if s.max > 0 && len(s.entries) >= s.max {
+			// Still full (no expired entries) - evict one arbitrary entry.
+			for k := range s.entries {
+				delete(s.entries, k)
+				break
+			}
+		}
+	}
 	s.entries[key] = memoryEntry{
 		entry:   cloneEntry(entry),
-		expires: time.Now().Add(ttl),
+		expires: now.Add(ttl),
 	}
 	return nil
+}
+
+func (s *MemoryStore) evictLocked(now time.Time) {
+	for key, e := range s.entries {
+		if isExpired(e, now) {
+			delete(s.entries, key)
+		}
+	}
 }
 
 // Delete removes key from the store. Deleting a missing key is not an error.
@@ -100,6 +201,10 @@ func (s *MemoryStore) Delete(ctx context.Context, key string) error {
 	defer s.mu.Unlock()
 	delete(s.entries, key)
 	return nil
+}
+
+func isExpired(e memoryEntry, now time.Time) bool {
+	return !e.expires.IsZero() && !now.Before(e.expires)
 }
 
 func cloneEntry(e Entry) Entry {

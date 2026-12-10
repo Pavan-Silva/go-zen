@@ -14,6 +14,7 @@ type cacheWriter struct {
 	body        bytes.Buffer
 	maxBody     int64
 	wroteHeader bool
+	headerSent  bool
 	streamed    bool
 	hijacked    bool
 	tooLarge    bool
@@ -50,6 +51,10 @@ func (w *cacheWriter) Write(p []byte) (int, error) {
 	if w.maxBody > 0 && int64(w.body.Len()+len(p)) > w.maxBody {
 		// Body exceeds cache limit: flush buffered bytes and switch to pass-through.
 		w.tooLarge = true
+		w.streamed = true
+		// If handler set an explicit Content-Length for the full body, it's no
+		// longer safe to promise once we switch modes mid-stream.
+		w.header.Del("Content-Length")
 		if err := w.flushToClient(); err != nil {
 			return 0, err
 		}
@@ -71,9 +76,7 @@ func (w *cacheWriter) Flush() {
 			w.status = http.StatusOK
 			w.wroteHeader = true
 		}
-		if err := w.flushToClient(); err != nil {
-			// nothing else to do
-		}
+		_ = w.flushToClient()
 	}
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
@@ -81,8 +84,17 @@ func (w *cacheWriter) Flush() {
 }
 
 func (w *cacheWriter) flushToClient() error {
+	if w.headerSent {
+		if w.body.Len() > 0 {
+			_, err := w.ResponseWriter.Write(w.body.Bytes())
+			w.body.Reset()
+			return err
+		}
+		return nil
+	}
 	copyHeader(w.ResponseWriter.Header(), w.header)
 	w.ResponseWriter.WriteHeader(w.statusCode())
+	w.headerSent = true
 	if w.body.Len() > 0 {
 		_, err := w.ResponseWriter.Write(w.body.Bytes())
 		w.body.Reset()

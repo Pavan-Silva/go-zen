@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"time"
 	"context"
 	"net/http"
 	"slices"
@@ -8,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/Pavan-Silva/go-zen/v2"
-	"golang.org/x/sync/singleflight"
 )
 
 type cacheFill struct {
@@ -29,8 +29,6 @@ func (c *Cache) Middleware() zen.HandlerFunc {
 		panic("cache: Cache must not be nil")
 	}
 
-	var sf singleflight.Group
-
 	return func(ctx zen.Ctx) error {
 		if c.ttl <= 0 || (c.skipper != nil && ctx.Request != nil && c.skipper(ctx.Request)) {
 			return ctx.Next()
@@ -44,12 +42,24 @@ func (c *Cache) Middleware() zen.HandlerFunc {
 			return ctx.Next()
 		}
 
-		// Avoid caching authenticated, variant, or upgrade requests by default.
 		if ctx.Request != nil {
+			// Avoid caching authenticated, cookie-bearing, range, or upgrade
+			// requests by default.
 			if !c.cacheAuthorized && ctx.Request.Header.Get("Authorization") != "" {
 				return ctx.Next()
 			}
-			if hasVaryStar(ctx.Request.Header) || isUpgradeRequest(ctx.Request) {
+			if !c.cacheCookies && requestHasCookie(ctx.Request) {
+				return ctx.Next()
+			}
+			if ctx.Request.Header.Get("Range") != "" {
+				return ctx.Next()
+			}
+			if isUpgradeRequest(ctx.Request) {
+				return ctx.Next()
+			}
+			reqCC := parseCacheControl(ctx.Request.Header.Values("Cache-Control"))
+			if c.respectCacheControl && (reqCC.noStore || reqCC.noCache) {
+				// Request explicitly asks not to use/store cache.
 				return ctx.Next()
 			}
 		}
@@ -65,17 +75,21 @@ func (c *Cache) Middleware() zen.HandlerFunc {
 		}
 
 		entry, found, err := c.store.Get(reqCtx, key)
-		if err == nil && found {
+		if err != nil {
+			c.reportErr(err)
+		} else if found {
 			serveCached(ctx, entry)
 			return nil
 		}
 
 		// Coalesce misses for the same key to avoid cache stampedes.
 		leader := false
-		v, _, _ := sf.Do(key, func() (any, error) {
+		v, _, _ := c.sf.Do(key, func() (any, error) {
 			leader = true
 			if e, ok, err := c.store.Get(reqCtx, key); err == nil && ok {
 				return cacheFill{entry: e, cacheable: true, hit: true}, nil
+			} else if err != nil {
+				c.reportErr(err)
 			}
 			return c.capture(ctx, reqCtx, key, method), nil
 		})
@@ -124,7 +138,7 @@ func (c *Cache) capture(ctx zen.Ctx, reqCtx context.Context, key, method string)
 	}
 
 	// Nothing was written.
-	if !rw.wroteHeader && rw.body.Len() == 0 {
+	if !rw.wroteHeader {
 		return cacheFill{err: nextErr}
 	}
 
@@ -134,11 +148,27 @@ func (c *Cache) capture(ctx zen.Ctx, reqCtx context.Context, key, method string)
 			cacheable = false
 		}
 	}
-	if cacheable && (hasNoStore(rw.header) || hasVaryStar(rw.header)) {
+
+	respCC := parseCacheControl(rw.header.Values("Cache-Control"))
+	if cacheable && respCC.disallowsStore(c.respectCacheControl) {
+		cacheable = false
+	}
+	if cacheable && len(rw.header.Values("Set-Cookie")) > 0 {
+		cacheable = false
+	}
+	if cacheable && hasVaryHeader(rw.header) {
 		cacheable = false
 	}
 	if cacheable && c.maxBodyBytes > 0 && int64(rw.body.Len()) > c.maxBodyBytes {
 		cacheable = false
+	}
+
+	ttl := c.ttl
+	if cacheable && c.respectCacheControl && respCC.hasMax {
+		ttl = minDuration(ttl, respCC.maxAge)
+		if ttl <= 0 {
+			cacheable = false
+		}
 	}
 
 	if cacheable && rw.header.Get("ETag") == "" {
@@ -154,8 +184,9 @@ func (c *Cache) capture(ctx zen.Ctx, reqCtx context.Context, key, method string)
 	if cacheable {
 		storeEntry := cloneEntry(entry)
 		storeEntry.Header.Del(cacheHitHeader)
-		_ = c.store.Set(reqCtx, key, storeEntry, c.ttl)
-		if entry.Header.Get(cacheHitHeader) == "" {
+		if err := c.store.Set(reqCtx, key, storeEntry, ttl); err != nil {
+			c.reportErr(err)
+		} else if entry.Header.Get(cacheHitHeader) == "" {
 			entry.Header.Set(cacheHitHeader, cacheMissValue)
 		}
 	}
@@ -263,6 +294,13 @@ func isHead(method string) bool {
 	return strings.EqualFold(method, http.MethodHead)
 }
 
+func requestHasCookie(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	return len(r.Cookies()) > 0
+}
+
 func copyHeader(dst, src http.Header) {
 	for k := range dst {
 		delete(dst, k)
@@ -283,10 +321,10 @@ func cloneHeader(h http.Header) http.Header {
 	return out
 }
 
-func hasVaryStar(h http.Header) bool {
+func hasVaryHeader(h http.Header) bool {
 	for _, v := range h.Values("Vary") {
 		for _, part := range strings.Split(v, ",") {
-			if strings.TrimSpace(part) == "*" {
+			if strings.TrimSpace(part) != "" {
 				return true
 			}
 		}
@@ -309,15 +347,9 @@ func isUpgradeRequest(r *http.Request) bool {
 	return false
 }
 
-func hasNoStore(h http.Header) bool {
-	if h == nil {
-		return false
+func minDuration(a, b time.Duration) time.Duration {
+	if b < a {
+		return b
 	}
-	for _, v := range h.Values("Cache-Control") {
-		lower := strings.ToLower(v)
-		if strings.Contains(lower, "no-store") || strings.Contains(lower, "private") || strings.Contains(lower, "no-cache") {
-			return true
-		}
-	}
-	return len(h.Values("Set-Cookie")) > 0
+	return a
 }

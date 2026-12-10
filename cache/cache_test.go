@@ -401,3 +401,131 @@ func TestMiddlewareETagAndNotModified(t *testing.T) {
 		t.Fatalf("hits=%d, want 1", hits.Load())
 	}
 }
+
+func TestMiddlewareSkipsCookieRequestsByDefault(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(New(Config{TTL: time.Minute}).Middleware())
+	var hits atomic.Int32
+	app.GET("/", func(c zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Cookie", "session=abc")
+		app.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("hits=%d, want 2", hits.Load())
+	}
+}
+
+func TestMiddlewareCanCacheCookieRequestsWhenEnabled(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(New(Config{TTL: time.Minute, CacheCookies: true}).Middleware())
+	var hits atomic.Int32
+	app.GET("/", func(c zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Cookie", "session=abc")
+		app.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("hits=%d, want 1", hits.Load())
+	}
+}
+
+func TestMiddlewareRespectsResponseMaxAge(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(New(Config{TTL: time.Minute}).Middleware())
+	var hits atomic.Int32
+	app.GET("/", func(c zen.Ctx) error {
+		hits.Add(1)
+		c.Response.Header().Set("Cache-Control", "max-age=0")
+		return c.String(200, "ok")
+	})
+	for i := 0; i < 2; i++ {
+		app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("hits=%d, want 2", hits.Load())
+	}
+}
+
+func TestMiddlewareRequestNoStoreBypassesCache(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(New(Config{TTL: time.Minute}).Middleware())
+	var hits atomic.Int32
+	app.GET("/", func(c zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
+
+	// Prime cache.
+	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	if hits.Load() != 1 {
+		t.Fatalf("hits=%d", hits.Load())
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Cache-Control", "no-store")
+	app.ServeHTTP(httptest.NewRecorder(), req)
+	if hits.Load() != 2 {
+		t.Fatalf("hits=%d, want 2 (request no-store should bypass)", hits.Load())
+	}
+}
+
+type errStore struct{ err error }
+
+func (s errStore) Get(context.Context, string) (Entry, bool, error) { return Entry{}, false, s.err }
+func (s errStore) Set(context.Context, string, Entry, time.Duration) error { return s.err }
+func (s errStore) Delete(context.Context, string) error { return s.err }
+
+func TestMiddlewareStoreErrorsFallbackToHandler(t *testing.T) {
+	var errs atomic.Int32
+	app := zen.New(":0")
+	app.Use(New(Config{TTL: time.Minute, Store: errStore{err: context.DeadlineExceeded}, OnError: func(error) { errs.Add(1) }}).Middleware())
+	var hits atomic.Int32
+	app.GET("/", func(c zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
+
+	for i := 0; i < 2; i++ {
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+		if w.Code != 200 || w.Body.String() != "ok" {
+			t.Fatalf("code=%d body=%q", w.Code, w.Body.String())
+		}
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("hits=%d, want 2", hits.Load())
+	}
+	if errs.Load() == 0 {
+		t.Fatal("expected store errors to be reported")
+	}
+}
+
+func TestMiddlewareDoesNotCacheRangeRequests(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(New(Config{TTL: time.Minute}).Middleware())
+	var hits atomic.Int32
+	app.GET("/", func(c zen.Ctx) error { hits.Add(1); return c.String(200, "hello") })
+
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Range", "bytes=0-1")
+		app.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("hits=%d, want 2", hits.Load())
+	}
+}
+
+func TestMiddlewareSkipsVaryResponse(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(New(Config{TTL: time.Minute}).Middleware())
+	var hits atomic.Int32
+	app.GET("/", func(c zen.Ctx) error {
+		hits.Add(1)
+		c.Response.Header().Set("Vary", "Accept-Encoding")
+		return c.String(200, "ok")
+	})
+	for i := 0; i < 2; i++ {
+		app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("hits=%d, want 2 (Vary responses should not be cached by default)", hits.Load())
+	}
+}
