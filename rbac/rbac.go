@@ -1,11 +1,10 @@
-// Package rbac provides role-based access control for zen applications. An
-// Authorizer maps roles — with transitive inheritance — to exact
-// resource:action permissions. Role definitions and checks (HasRole,
-// HasPermission, and friends) are independent of the zen core: callers supply
-// the roles directly. The RequireRole, RequireAnyRole, RequireAllRoles,
-// RequirePermission, RequireAnyPermission, and RequireAllPermissions methods
-// integrate with zen through auth.Middleware, which is the only reason this
-// package imports zen and auth.
+// Package rbac provides role-based access control for zen applications.
+//
+// An Authorizer maps roles — with transitive inheritance — to exact
+// resource:action permissions. Role-only checks (HasRole/RequireRole and
+// friends) need only role names. Permission checks need role definitions, so
+// they are provided by Authorizer (static definitions from code/file) and
+// Resolver (dynamic definitions from DB/other storage, with optional cache).
 //
 // Each Authorizer is independent: there is no package-global registry, and
 // middleware captures the Authorizer it was created from. Configure and mutate
