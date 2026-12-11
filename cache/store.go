@@ -27,16 +27,14 @@ type Store interface {
 }
 
 // MemoryStoreConfig configures an in-memory cache store.
-// The zero value is safe: no max-entry limit and no background cleanup
-// goroutine (expired entries are still removed lazily on access).
+// The zero value uses defaults (no max-entry limit, 1 minute cleanup interval).
 type MemoryStoreConfig struct {
 	// MaxEntries limits the number of entries stored. Zero means no limit.
 	// When the limit is reached, expired entries are removed first; if still
 	// over the limit, one arbitrary entry is evicted.
 	MaxEntries int
 	// CleanupInterval controls how often expired entries are swept.
-	// Zero disables background cleanup. Set a positive value (e.g. time.Minute)
-	// for long-lived stores that may accumulate never-read keys.
+	// Default: 1 minute. A negative value disables background cleanup.
 	CleanupInterval time.Duration
 }
 
@@ -65,11 +63,15 @@ func NewMemoryStore(config ...MemoryStoreConfig) *MemoryStore {
 	if len(config) > 0 {
 		cfg = config[0]
 	}
+	interval := cfg.CleanupInterval
+	if interval == 0 {
+		interval = time.Minute
+	}
 	s := &MemoryStore{max: cfg.MaxEntries}
-	if cfg.CleanupInterval > 0 {
+	if interval > 0 {
 		s.stop = make(chan struct{})
 		s.done = make(chan struct{})
-		go s.janitor(cfg.CleanupInterval)
+		go s.janitor(interval)
 	}
 	return s
 }

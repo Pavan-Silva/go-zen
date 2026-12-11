@@ -1,8 +1,9 @@
+// Package cache provides HTTP response caching and business-logic value caching
+// for zen applications.
 package cache
 
 import (
 	"context"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -23,7 +24,7 @@ const (
 type KeyFunc func(zen.Ctx) string
 
 // Config configures a Cache. A zero-value Config uses defaults: in-memory
-// store, 5 minute TTL, GET/HEAD methods, status 200 only, and a key of
+// store, 5 minute TTL, GET/HEAD only, status 200 only, and a key of
 // method + request URI.
 type Config struct {
 	// Store persists cached entries. Default: NewMemoryStore().
@@ -31,10 +32,6 @@ type Config struct {
 	// TTL is how long a cached entry remains valid. Default: 5 minutes.
 	// A non-positive TTL disables caching.
 	TTL time.Duration
-	// Methods are HTTP methods eligible for caching. Default: GET, HEAD.
-	Methods []string
-	// StatusCodes are response status codes eligible for caching. Default: 200.
-	StatusCodes []int
 	// Key builds the cache key. Default: method + space + request URI.
 	Key KeyFunc
 	// Skipper skips caching for matching requests.
@@ -47,14 +44,11 @@ type Config struct {
 	// header. Default false to avoid storing user-specific responses under a
 	// shared key.
 	CacheAuthorized bool
-	// CacheCookies allows caching requests that carry a Cookie header.
-	// Default false to avoid storing user-specific responses.
-	CacheCookies bool
 	// RespectCacheControl uses Cache-Control request/response directives.
-	// When true (default), request no-store/no-cache bypasses the cache, and
-	// response no-store/no-cache/private/max-age=0 prevent storage. max-age and
-	// s-maxage cap the storage TTL. When false, only explicit no-store/private
-	// and Set-Cookie response guards are applied.
+	// When true (default), request no-store/no-cache bypasses lookup/store and
+	// response no-store/private/no-cache/max-age=0 prevent storage; max-age and
+	// s-maxage cap the storage TTL. Responses with Vary are not cached.
+	// Set false for explicit per-route TTL-only caching.
 	RespectCacheControl *bool
 	// OnError is called when the cache store returns an error. Cache errors are
 	// treated as misses or skipped stores so requests still succeed.
@@ -65,13 +59,10 @@ type Config struct {
 type Cache struct {
 	store               Store
 	ttl                 time.Duration
-	methods             map[string]struct{}
-	statusCodes         map[int]struct{}
 	key                 KeyFunc
 	skipper             zen.SkipFunc
 	maxBodyBytes        int64
 	cacheAuthorized     bool
-	cacheCookies        bool
 	respectCacheControl bool
 	onError             func(error)
 	sf                  singleflight.Group
@@ -99,39 +90,12 @@ func New(config ...Config) *Cache {
 		ttl = defaultTTL
 	}
 
-	methods := cfg.Methods
-	if len(methods) == 0 {
-		methods = []string{http.MethodGet, http.MethodHead}
-	}
-	methodSet := make(map[string]struct{}, len(methods))
-	for _, m := range methods {
-		m = strings.ToUpper(strings.TrimSpace(m))
-		if m == "" {
-			continue
-		}
-		methodSet[m] = struct{}{}
-	}
-
-	statusCodes := cfg.StatusCodes
-	if len(statusCodes) == 0 {
-		statusCodes = []int{http.StatusOK}
-	}
-	statusSet := make(map[int]struct{}, len(statusCodes))
-	for _, code := range statusCodes {
-		if code > 0 {
-			statusSet[code] = struct{}{}
-		}
-	}
-
 	keyFn := cfg.Key
 	if keyFn == nil {
 		keyFn = DefaultKey
 	}
 
-	maxBodyBytes := cfg.MaxBodyBytes
-	if maxBodyBytes < 0 {
-		maxBodyBytes = 0
-	}
+	maxBodyBytes := max(cfg.MaxBodyBytes, 0)
 
 	respectCacheControl := true
 	if cfg.RespectCacheControl != nil {
@@ -141,13 +105,10 @@ func New(config ...Config) *Cache {
 	return &Cache{
 		store:               store,
 		ttl:                 ttl,
-		methods:             methodSet,
-		statusCodes:         statusSet,
 		key:                 keyFn,
 		skipper:             cfg.Skipper,
 		maxBodyBytes:        maxBodyBytes,
 		cacheAuthorized:     cfg.CacheAuthorized,
-		cacheCookies:        cfg.CacheCookies,
 		respectCacheControl: respectCacheControl,
 		onError:             cfg.OnError,
 	}
@@ -207,6 +168,52 @@ func (c *Cache) Close() error {
 	}
 }
 
+// Remember returns the cached bytes for key, or loads, stores, and returns them.
+// Concurrent misses for the same key are coalesced. Store errors are reported
+// via OnError and do not fail the returned value. When caching is disabled
+// (nil cache/store, empty key, or non-positive TTL), load is called directly.
+func (c *Cache) Remember(ctx context.Context, key string, load func(context.Context) ([]byte, error)) ([]byte, error) {
+	if c == nil || c.store == nil || c.ttl <= 0 || key == "" {
+		return load(ctx)
+	}
+
+	if b, ok, err := c.getBytes(ctx, key); err == nil && ok {
+		return b, nil
+	} else if err != nil {
+		c.reportErr(err)
+	}
+
+	v, err, _ := c.sf.Do(key, func() (any, error) {
+		if b, ok, err := c.getBytes(ctx, key); err == nil && ok {
+			return b, nil // already a defensive copy
+		} else if err != nil {
+			c.reportErr(err)
+		}
+
+		b, err := load(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if err := c.store.Set(ctx, key, Entry{Body: append([]byte(nil), b...)}, c.ttl); err != nil {
+			c.reportErr(err)
+		}
+		return append([]byte(nil), b...), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	b, _ := v.([]byte)
+	return append([]byte(nil), b...), nil
+}
+
+func (c *Cache) getBytes(ctx context.Context, key string) ([]byte, bool, error) {
+	entry, ok, err := c.store.Get(ctx, key)
+	if err != nil || !ok {
+		return nil, ok, err
+	}
+	return append([]byte(nil), entry.Body...), true, nil
+}
+
 func (c *Cache) reportErr(err error) {
 	if err == nil || c == nil || c.onError == nil {
 		return
@@ -225,15 +232,13 @@ type cacheControl struct {
 func parseCacheControl(values []string) cacheControl {
 	var cc cacheControl
 	for _, v := range values {
-		for _, part := range strings.Split(v, ",") {
+		for part := range strings.SplitSeq(v, ",") {
 			part = strings.TrimSpace(part)
 			if part == "" {
 				continue
 			}
 			name, val, hasVal := strings.Cut(part, "=")
-			name = strings.ToLower(strings.TrimSpace(name))
-			val = strings.TrimSpace(strings.Trim(val, `"`))
-			switch name {
+			switch strings.ToLower(strings.TrimSpace(name)) {
 			case "no-store":
 				cc.noStore = true
 			case "no-cache":
@@ -244,7 +249,7 @@ func parseCacheControl(values []string) cacheControl {
 				if !hasVal {
 					continue
 				}
-				secs, err := strconv.ParseInt(strings.TrimSpace(val), 10, 64)
+				secs, err := strconv.ParseInt(strings.TrimSpace(strings.Trim(val, `"`)), 10, 64)
 				if err != nil {
 					continue
 				}
@@ -254,7 +259,6 @@ func parseCacheControl(values []string) cacheControl {
 					continue
 				}
 				d := time.Duration(secs) * time.Second
-				// Use the most restrictive max-age/s-maxage value for safety.
 				if !cc.hasMax || d < cc.maxAge {
 					cc.maxAge = d
 					cc.hasMax = true
@@ -265,12 +269,6 @@ func parseCacheControl(values []string) cacheControl {
 	return cc
 }
 
-func (cc cacheControl) disallowsStore(respect bool) bool {
-	if cc.noStore || cc.private {
-		return true
-	}
-	if !respect {
-		return false
-	}
-	return cc.noCache || (cc.hasMax && cc.maxAge <= 0)
+func (cc cacheControl) disallowsStore() bool {
+	return cc.noStore || cc.private || cc.noCache || (cc.hasMax && cc.maxAge <= 0)
 }
