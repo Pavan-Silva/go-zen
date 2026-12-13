@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 // ContentTypeProblem is the media type for RFC 9457 problem details.
@@ -50,29 +51,65 @@ func (c *Ctx) problemContentType() string {
 	return ContentTypeProblem
 }
 
-// writeProblem writes status and p as problem details. The pooled fast path
-// handles the common case without extensions and a default serializer.
-func (c *Ctx) writeProblem(status int, p ProblemDetails) error {
+// sanitizeProblem replaces invalid UTF-8 in the text members. Request paths and
+// caller-supplied messages can contain raw bytes the strict default serializer
+// rejects; replacing them keeps the error response visible instead of failing.
+func sanitizeProblem(p ProblemDetails) ProblemDetails {
+	p.Type = strings.ToValidUTF8(p.Type, "\uFFFD")
+	p.Title = strings.ToValidUTF8(p.Title, "\uFFFD")
+	p.Detail = strings.ToValidUTF8(p.Detail, "\uFFFD")
+	p.Instance = strings.ToValidUTF8(p.Instance, "\uFFFD")
+	for i := range p.Errors {
+		p.Errors[i].Field = strings.ToValidUTF8(p.Errors[i].Field, "\uFFFD")
+		p.Errors[i].Tag = strings.ToValidUTF8(p.Errors[i].Tag, "\uFFFD")
+		p.Errors[i].Param = strings.ToValidUTF8(p.Errors[i].Param, "\uFFFD")
+		p.Errors[i].Message = strings.ToValidUTF8(p.Errors[i].Message, "\uFFFD")
+	}
+	return p
+}
+
+// writeProblem writes p as problem details, using p.Status for the wire status
+// and body so the two can never diverge. The pooled fast path handles the common
+// case without extensions and a default serializer.
+func (c *Ctx) writeProblem(p ProblemDetails) error {
+	p = sanitizeProblem(p)
 	if p.Data == nil && len(p.Errors) == 0 {
 		if _, custom := c.jsonSerializer(); !custom {
-			return c.writeProblemFast(status, p)
+			return c.writeProblemFast(p)
 		}
 	}
-	return c.writeJSONWithContentType(status, p, "", c.problemContentType())
+	return c.writeJSONWithContentType(p.Status, p, "", c.problemContentType())
+}
+
+// writeProblemFallback writes a minimal problem body that bypasses the configured
+// serializer. It is the last resort when both the fast path and the serializer
+// fail, so a client never receives an empty response.
+func (c *Ctx) writeProblemFallback(p ProblemDetails) {
+	buf := responseBufferPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	defer putResponseBuffer(buf)
+
+	p.Data, p.Errors = nil, nil
+	p = sanitizeProblem(p)
+	if !appendProblem(buf, p) {
+		p.Status = http.StatusInternalServerError
+		buf.Reset()
+		buf.WriteString(`{"type":"about:blank","title":"Internal Server Error","status":500}`)
+	}
+	_ = c.writeBytes(p.Status, c.problemContentType(), buf.Bytes())
 }
 
 // writeProblemFast writes the fixed problem members through the pooled buffer.
-// It falls back to the serializer if quoting fails, for example on invalid
-// UTF-8 that the default encoder would otherwise replace.
-func (c *Ctx) writeProblemFast(status int, p ProblemDetails) error {
+// It falls back to the serializer if quoting fails.
+func (c *Ctx) writeProblemFast(p ProblemDetails) error {
 	buf := responseBufferPool.Get().(*bytes.Buffer)
 	buf.Reset()
 	defer putResponseBuffer(buf)
 
 	if !appendProblem(buf, p) {
-		return c.writeJSONWithContentType(status, p, "", c.problemContentType())
+		return c.writeJSONWithContentType(p.Status, p, "", c.problemContentType())
 	}
-	return c.writeBytes(status, c.problemContentType(), buf.Bytes())
+	return c.writeBytes(p.Status, c.problemContentType(), buf.Bytes())
 }
 
 // appendProblem appends p to buf in ProblemDetails field order. It reports

@@ -197,8 +197,11 @@ func (e *Engine) renderError(c *Ctx, err error) {
 		problem.Errors = httpErr.Errors
 	}
 
-	if renderErr := c.writeProblem(status, problem); renderErr != nil {
+	if renderErr := c.writeProblem(problem); renderErr != nil {
 		log.Error("HTTP error response failed: method=%s path=%s error=%v", method, path, renderErr)
+		if c.state == nil || !c.state.committed {
+			c.writeProblemFallback(problem)
+		}
 	}
 }
 

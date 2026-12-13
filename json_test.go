@@ -12,7 +12,7 @@ import (
 
 // FuzzProblemDetailsMatchesSerializer checks that the fast problem-details path
 // produces the same response as the default JSON serializer for every string
-// member, including invalid UTF-8 and control characters.
+// member after invalid UTF-8 is replaced, including control characters.
 func FuzzProblemDetailsMatchesSerializer(f *testing.F) {
 	for _, seed := range []string{
 		"bad input",
@@ -35,20 +35,14 @@ func FuzzProblemDetailsMatchesSerializer(f *testing.F) {
 			Instance: instance,
 		}
 
-		wantBody, wantErr := jsonv2.Marshal(p)
+		wantBody, wantErr := jsonv2.Marshal(sanitizeProblem(p))
 
 		got := httptest.NewRecorder()
 		gotCtx := Ctx{Response: got, state: &ctxState{}}
-		gotErr := gotCtx.writeProblem(http.StatusBadRequest, p)
+		gotErr := gotCtx.writeProblem(p)
 
-		if (wantErr == nil) != (gotErr == nil) {
-			t.Fatalf("error mismatch for %+v: want %v, got %v", p, wantErr, gotErr)
-		}
-		if wantErr != nil {
-			if got.Body.Len() != 0 {
-				t.Fatalf("body = %q, want empty on error", got.Body.String())
-			}
-			return
+		if wantErr != nil || gotErr != nil {
+			t.Fatalf("unexpected error for %+v: serializer %v, writeProblem %v", p, wantErr, gotErr)
 		}
 		if got.Code != http.StatusBadRequest {
 			t.Fatalf("status = %d, want %d", got.Code, http.StatusBadRequest)

@@ -146,6 +146,60 @@ func TestProblemDetails_CustomProblemContentType(t *testing.T) {
 	}
 }
 
+func TestProblemDetails_InvalidUTF8Path(t *testing.T) {
+	app := New(":0")
+	app.GET("/users/{id}", func(Ctx) error { return NewHTTPError(http.StatusUnauthorized, "Unauthorized") })
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/users/%FF", nil))
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401; body=%q", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); ct != ContentTypeProblem {
+		t.Fatalf("Content-Type = %q, want %q", ct, ContentTypeProblem)
+	}
+	var got ProblemDetails
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("invalid problem JSON: %v; body=%q", err, w.Body.String())
+	}
+	if got.Status != 401 || got.Detail != "Unauthorized" || got.Title != "Unauthorized" {
+		t.Fatalf("problem=%+v", got)
+	}
+	if !strings.Contains(got.Detail, "Unauthorized") {
+		t.Fatalf("detail = %q", got.Detail)
+	}
+}
+
+type failingJSONSerializer struct{}
+
+func (failingJSONSerializer) Serialize(any, string) ([]byte, error) {
+	return nil, errors.New("serialize failed")
+}
+
+func (failingJSONSerializer) Deserialize(io.Reader, any) error { return nil }
+
+func TestProblemDetails_SerializerFailureStillWritesBody(t *testing.T) {
+	app := New(":0")
+	app.JSONSerializer = failingJSONSerializer{}
+	app.GET("/bad", func(Ctx) error { return NewHTTPError(http.StatusBadRequest, "bad input") })
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/bad", nil))
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body=%q", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); ct != ContentTypeProblem {
+		t.Fatalf("Content-Type = %q, want %q", ct, ContentTypeProblem)
+	}
+	var got ProblemDetails
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("invalid problem JSON: %v; body=%q", err, w.Body.String())
+	}
+	if got.Status != 400 || got.Title != "Bad Request" || got.Detail != "bad input" {
+		t.Fatalf("problem=%+v", got)
+	}
+}
+
 func TestProblemDetails_CustomSerializerUsed(t *testing.T) {
 	app := New(":0")
 	app.JSONSerializer = markerSerializer{}
