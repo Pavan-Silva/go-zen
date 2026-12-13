@@ -59,11 +59,17 @@ func sanitizeProblem(p ProblemDetails) ProblemDetails {
 	p.Title = strings.ToValidUTF8(p.Title, "\uFFFD")
 	p.Detail = strings.ToValidUTF8(p.Detail, "\uFFFD")
 	p.Instance = strings.ToValidUTF8(p.Instance, "\uFFFD")
-	for i := range p.Errors {
-		p.Errors[i].Field = strings.ToValidUTF8(p.Errors[i].Field, "\uFFFD")
-		p.Errors[i].Tag = strings.ToValidUTF8(p.Errors[i].Tag, "\uFFFD")
-		p.Errors[i].Param = strings.ToValidUTF8(p.Errors[i].Param, "\uFFFD")
-		p.Errors[i].Message = strings.ToValidUTF8(p.Errors[i].Message, "\uFFFD")
+	if len(p.Errors) > 0 {
+		// Copy before editing so a reusable *HTTPError is never mutated.
+		errors := make([]FieldError, len(p.Errors))
+		for i, fe := range p.Errors {
+			fe.Field = strings.ToValidUTF8(fe.Field, "\uFFFD")
+			fe.Tag = strings.ToValidUTF8(fe.Tag, "\uFFFD")
+			fe.Param = strings.ToValidUTF8(fe.Param, "\uFFFD")
+			fe.Message = strings.ToValidUTF8(fe.Message, "\uFFFD")
+			errors[i] = fe
+		}
+		p.Errors = errors
 	}
 	return p
 }

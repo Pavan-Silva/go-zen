@@ -170,6 +170,32 @@ func TestProblemDetails_InvalidUTF8Path(t *testing.T) {
 	}
 }
 
+func TestProblemDetails_DoesNotMutateHTTPError(t *testing.T) {
+	httpErr := &HTTPError{
+		Status:  http.StatusBadRequest,
+		Message: "bad input",
+		Errors:  []FieldError{{Field: "na\xffme", Tag: "required", Message: "is required"}},
+	}
+	app := New(":0")
+	app.GET("/bad", func(Ctx) error { return httpErr })
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/bad", nil))
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body=%q", w.Code, w.Body.String())
+	}
+	if got := httpErr.Errors[0].Field; got != "na\xffme" {
+		t.Fatalf("source error mutated: field = %q", got)
+	}
+	var got ProblemDetails
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("invalid problem JSON: %v; body=%q", err, w.Body.String())
+	}
+	if len(got.Errors) != 1 || got.Errors[0].Field != "na\uFFFDme" {
+		t.Fatalf("errors = %+v", got.Errors)
+	}
+}
+
 type failingJSONSerializer struct{}
 
 func (failingJSONSerializer) Serialize(any, string) ([]byte, error) {
