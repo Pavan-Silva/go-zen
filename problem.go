@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // ContentTypeProblem is the media type for RFC 9457 problem details.
@@ -51,22 +52,31 @@ func (c *Ctx) problemContentType() string {
 	return ContentTypeProblem
 }
 
+// sanitizeUTF8 returns value unchanged when it is already valid UTF-8, which is
+// the common case, and otherwise replaces the invalid bytes.
+func sanitizeUTF8(value string) string {
+	if utf8.ValidString(value) {
+		return value
+	}
+	return strings.ToValidUTF8(value, "\uFFFD")
+}
+
 // sanitizeProblem replaces invalid UTF-8 in the text members. Request paths and
 // caller-supplied messages can contain raw bytes the strict default serializer
 // rejects; replacing them keeps the error response visible instead of failing.
 func sanitizeProblem(p ProblemDetails) ProblemDetails {
-	p.Type = strings.ToValidUTF8(p.Type, "\uFFFD")
-	p.Title = strings.ToValidUTF8(p.Title, "\uFFFD")
-	p.Detail = strings.ToValidUTF8(p.Detail, "\uFFFD")
-	p.Instance = strings.ToValidUTF8(p.Instance, "\uFFFD")
+	p.Type = sanitizeUTF8(p.Type)
+	p.Title = sanitizeUTF8(p.Title)
+	p.Detail = sanitizeUTF8(p.Detail)
+	p.Instance = sanitizeUTF8(p.Instance)
 	if len(p.Errors) > 0 {
 		// Copy before editing so a reusable *HTTPError is never mutated.
 		errors := make([]FieldError, len(p.Errors))
 		for i, fe := range p.Errors {
-			fe.Field = strings.ToValidUTF8(fe.Field, "\uFFFD")
-			fe.Tag = strings.ToValidUTF8(fe.Tag, "\uFFFD")
-			fe.Param = strings.ToValidUTF8(fe.Param, "\uFFFD")
-			fe.Message = strings.ToValidUTF8(fe.Message, "\uFFFD")
+			fe.Field = sanitizeUTF8(fe.Field)
+			fe.Tag = sanitizeUTF8(fe.Tag)
+			fe.Param = sanitizeUTF8(fe.Param)
+			fe.Message = sanitizeUTF8(fe.Message)
 			errors[i] = fe
 		}
 		p.Errors = errors
@@ -76,14 +86,19 @@ func sanitizeProblem(p ProblemDetails) ProblemDetails {
 
 // writeProblem writes p as problem details, using p.Status for the wire status
 // and body so the two can never diverge. The pooled fast path handles the common
-// case without extensions and a default serializer.
+// case without extensions and a default serializer. Invalid UTF-8 is only
+// sanitized when encoding fails, so valid errors pay nothing extra.
 func (c *Ctx) writeProblem(p ProblemDetails) error {
-	p = sanitizeProblem(p)
 	if p.Data == nil && len(p.Errors) == 0 {
 		if _, custom := c.jsonSerializer(); !custom {
 			return c.writeProblemFast(p)
 		}
 	}
+	err := c.writeJSONWithContentType(p.Status, p, "", c.problemContentType())
+	if err == nil {
+		return nil
+	}
+	p = sanitizeProblem(p)
 	return c.writeJSONWithContentType(p.Status, p, "", c.problemContentType())
 }
 
@@ -106,14 +121,19 @@ func (c *Ctx) writeProblemFallback(p ProblemDetails) {
 }
 
 // writeProblemFast writes the fixed problem members through the pooled buffer.
-// It falls back to the serializer if quoting fails.
+// If quoting fails, it retries with invalid UTF-8 sanitized and finally falls
+// back to the serializer.
 func (c *Ctx) writeProblemFast(p ProblemDetails) error {
 	buf := responseBufferPool.Get().(*bytes.Buffer)
 	buf.Reset()
 	defer putResponseBuffer(buf)
 
 	if !appendProblem(buf, p) {
-		return c.writeJSONWithContentType(p.Status, p, "", c.problemContentType())
+		buf.Reset()
+		p = sanitizeProblem(p)
+		if !appendProblem(buf, p) {
+			return c.writeJSONWithContentType(p.Status, p, "", c.problemContentType())
+		}
 	}
 	return c.writeBytes(p.Status, c.problemContentType(), buf.Bytes())
 }
