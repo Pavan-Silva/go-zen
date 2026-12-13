@@ -27,3 +27,16 @@ func TestClassifyBindError_TooLarge(t *testing.T) {
 		t.Fatalf("classifyBindError = %+v, want a 413 with the standard message", got)
 	}
 }
+
+func TestClassifyBindError_Validation(t *testing.T) {
+	err := New(":0").Validate(&struct {
+		Name string `validate:"required"`
+	}{})
+	got, ok := classifyBindError(err).(*HTTPError)
+	if !ok {
+		t.Fatal("classifyBindError did not return an *HTTPError")
+	}
+	if got.Status != http.StatusBadRequest || len(got.Errors) != 1 {
+		t.Fatalf("classifyBindError = %+v, want a 400 with one field error", got)
+	}
+}

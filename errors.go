@@ -3,6 +3,8 @@ package zen
 import (
 	"errors"
 	"net/http"
+
+	"github.com/go-playground/validator/v10"
 )
 
 // HTTPError is the framework's status-bearing error type. Handlers may return
@@ -52,6 +54,24 @@ func classifyBindError(err error) error {
 
 	if isBodyTooLarge(err) {
 		return entityTooLargeError()
+	}
+
+	if validationErrs, ok := errors.AsType[validator.ValidationErrors](err); ok {
+		fields := make([]FieldError, len(validationErrs))
+		for i, fe := range validationErrs {
+			fields[i] = FieldError{
+				Field:   fe.Field(),
+				Tag:     fe.Tag(),
+				Param:   fe.Param(),
+				Message: validationMessage(fe),
+			}
+		}
+		return &HTTPError{
+			Status:  http.StatusBadRequest,
+			Title:   "Validation Failed",
+			Message: "Request validation failed",
+			Errors:  fields,
+		}
 	}
 
 	return NewHTTPError(http.StatusBadRequest, err.Error())
