@@ -2,6 +2,7 @@ package zen
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,10 +10,10 @@ import (
 	"testing"
 )
 
-// FuzzErrorJSONMatchesSerializer checks that the fast error path produces the
-// same response as the default JSON serializer for every message, including
-// invalid UTF-8 and control characters.
-func FuzzErrorJSONMatchesSerializer(f *testing.F) {
+// FuzzProblemDetailsMatchesSerializer checks that the fast problem-details path
+// produces the same response as the default JSON serializer for every string
+// member, including invalid UTF-8 and control characters.
+func FuzzProblemDetailsMatchesSerializer(f *testing.F) {
 	for _, seed := range []string{
 		"bad input",
 		`quote " backslash \`,
@@ -22,20 +23,26 @@ func FuzzErrorJSONMatchesSerializer(f *testing.F) {
 		"unicode ✓\u2028",
 		"bad\xff",
 	} {
-		f.Add(seed)
+		f.Add(seed, seed, seed, seed)
 	}
 
-	f.Fuzz(func(t *testing.T, message string) {
-		want := httptest.NewRecorder()
-		wantCtx := Ctx{Response: want, state: &ctxState{}}
-		wantErr := wantCtx.JSON(http.StatusBadRequest, &HTTPError{Status: http.StatusBadRequest, Message: message})
+	f.Fuzz(func(t *testing.T, typ, title, detail, instance string) {
+		p := ProblemDetails{
+			Type:     typ,
+			Title:    title,
+			Status:   400,
+			Detail:   detail,
+			Instance: instance,
+		}
+
+		wantBody, wantErr := jsonv2.Marshal(p)
 
 		got := httptest.NewRecorder()
 		gotCtx := Ctx{Response: got, state: &ctxState{}}
-		gotErr := gotCtx.writeErrorJSON(http.StatusBadRequest, message)
+		gotErr := gotCtx.writeProblem(http.StatusBadRequest, p)
 
 		if (wantErr == nil) != (gotErr == nil) {
-			t.Fatalf("error mismatch for %q: want %v, got %v", message, wantErr, gotErr)
+			t.Fatalf("error mismatch for %+v: want %v, got %v", p, wantErr, gotErr)
 		}
 		if wantErr != nil {
 			if got.Body.Len() != 0 {
@@ -43,14 +50,17 @@ func FuzzErrorJSONMatchesSerializer(f *testing.F) {
 			}
 			return
 		}
-		if got.Code != want.Code {
-			t.Fatalf("status = %d, want %d", got.Code, want.Code)
+		if got.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want %d", got.Code, http.StatusBadRequest)
 		}
-		if got.Header().Get("Content-Type") != want.Header().Get("Content-Type") {
-			t.Fatalf("Content-Type = %q, want %q", got.Header().Get("Content-Type"), want.Header().Get("Content-Type"))
+		if got.Header().Get("Content-Type") != ContentTypeProblem {
+			t.Fatalf("Content-Type = %q, want %q", got.Header().Get("Content-Type"), ContentTypeProblem)
 		}
-		if got.Body.String() != want.Body.String() {
-			t.Fatalf("body = %q, want %q", got.Body.String(), want.Body.String())
+		if got.Body.String() != string(wantBody) {
+			t.Fatalf("body = %q, want %q", got.Body.String(), wantBody)
+		}
+		if !strings.Contains(got.Body.String(), `"status":400`) {
+			t.Fatalf("body = %q, want a status member", got.Body.String())
 		}
 	})
 }

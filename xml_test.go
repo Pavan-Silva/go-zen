@@ -168,8 +168,8 @@ func TestCustomXMLSerializerError(t *testing.T) {
 	if got := w.Header().Get("X-Should-Not-Leak"); got != "" {
 		t.Fatalf("unexpected header: %q", got)
 	}
-	if got := w.Header().Get("Content-Type"); got != "application/json" {
-		t.Fatalf("Content-Type = %q, want %q", got, "application/json")
+	if got := w.Header().Get("Content-Type"); got != ContentTypeProblem {
+		t.Fatalf("Content-Type = %q, want %q", got, ContentTypeProblem)
 	}
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want %d", w.Code, http.StatusInternalServerError)

@@ -88,7 +88,7 @@ func TestCompress_PanicAfterCommit_StreamClosedAndPanicPropagates(t *testing.T) 
 	// Recover observed the propagated panic and rendered its error after the
 	// already-committed gzip bytes (the stream above remains intact).
 	tail := w.Body.String()[max(0, w.Body.Len()-200):]
-	if !strings.Contains(tail, `"message":"Internal Server Error"`) {
+	if !strings.Contains(tail, `"title":"Internal Server Error"`) {
 		t.Errorf("panic did not reach Recover; body tail = %q", tail)
 	}
 }

@@ -6,12 +6,18 @@ import (
 )
 
 // HTTPError is the framework's status-bearing error type. Handlers may return
-// it directly; Engine renders it through the configured JSON serializer and
-// content type unless ErrorHandler is set.
+// it directly; Engine renders it as RFC 9457 problem details unless
+// ErrorHandler is set.
 type HTTPError struct {
 	Status  int    `json:"-"`
 	Message string `json:"message"`
 	Data    any    `json:"data,omitzero"`
+
+	// Type and Title override the corresponding problem-details members.
+	Type  string `json:"-"`
+	Title string `json:"-"`
+	// Errors carries structured field errors for validation failures.
+	Errors []FieldError `json:"-"`
 }
 
 // Error returns the error message.
@@ -31,17 +37,6 @@ func entityTooLargeError() *HTTPError {
 func isBodyTooLarge(err error) bool {
 	var tooLarge *http.MaxBytesError
 	return errors.As(err, &tooLarge)
-}
-
-// writeError writes an error response through the JSON fast path when no Data
-// or custom serializer is involved.
-func (c *Ctx) writeError(status int, message string, data any) error {
-	if data == nil {
-		if _, custom := c.jsonSerializer(); !custom {
-			return c.writeErrorJSON(status, message)
-		}
-	}
-	return c.JSON(status, &HTTPError{Status: status, Message: message, Data: data})
 }
 
 // classifyBindError preserves status-bearing errors, maps body-limit failures

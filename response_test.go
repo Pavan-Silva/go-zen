@@ -243,7 +243,31 @@ func TestConfiguredJSONAndXMLContentTypes(t *testing.T) {
 	}{
 		{"/json", "application/vnd.test+json"},
 		{"/xml", "application/vnd.test+xml"},
-		{"/error", "application/vnd.test+json"},
+		{"/error", ContentTypeProblem},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			app.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
+			if got := w.Header().Get("Content-Type"); got != tc.want {
+				t.Fatalf("Content-Type = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestConfiguredProblemContentType(t *testing.T) {
+	app := New(":0")
+	app.JSONContentType = "application/vnd.test+json"
+	app.ProblemContentType = "application/vnd.test+problem+json"
+	app.GET("/json", func(c Ctx) error { return c.JSON(http.StatusOK, map[string]string{"ok": "yes"}) })
+	app.GET("/error", func(Ctx) error { return NewHTTPError(http.StatusBadRequest, "bad") })
+
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{"/json", "application/vnd.test+json"},
+		{"/error", "application/vnd.test+problem+json"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			w := httptest.NewRecorder()

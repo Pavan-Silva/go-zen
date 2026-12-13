@@ -68,10 +68,10 @@ func TestMiddleware_FailureUsesJSONError(t *testing.T) {
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401", w.Code)
 	}
-	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
-		t.Fatalf("Content-Type = %q, want application/json", ct)
+	if ct := w.Header().Get("Content-Type"); ct != zen.ContentTypeProblem {
+		t.Fatalf("Content-Type = %q, want %q", ct, zen.ContentTypeProblem)
 	}
-	if !strings.Contains(w.Body.String(), `"message"`) {
+	if !strings.Contains(w.Body.String(), `"detail"`) {
 		t.Fatalf("body = %q, want structured error", w.Body.String())
 	}
 }

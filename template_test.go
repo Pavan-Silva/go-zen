@@ -87,8 +87,8 @@ func TestRender_TemplateNotFound(t *testing.T) {
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want %d", w.Code, http.StatusInternalServerError)
 	}
-	if got := w.Header().Get("Content-Type"); got != "application/json" {
-		t.Fatalf("Content-Type = %q, want %q", got, "application/json")
+	if got := w.Header().Get("Content-Type"); got != ContentTypeProblem {
+		t.Fatalf("Content-Type = %q, want %q", got, ContentTypeProblem)
 	}
 	if strings.Contains(w.Body.String(), "nonexistent.html") {
 		t.Fatalf("body leaked template error: %q", w.Body.String())

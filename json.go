@@ -17,24 +17,6 @@ type JSONSerializer interface {
 	Deserialize(r io.Reader, v any) error
 }
 
-// writeErrorJSON writes a simple error through the pooled JSON buffer. It
-// skips the serializer interface for the common case where no Data is present.
-func (c *Ctx) writeErrorJSON(status int, message string) error {
-	buf := responseBufferPool.Get().(*bytes.Buffer)
-	buf.Reset()
-	defer putResponseBuffer(buf)
-
-	buf.WriteString(`{"message":`)
-	encoded, err := jsontext.AppendQuote(buf.AvailableBuffer(), message)
-	if err != nil {
-		return c.JSON(status, &HTTPError{Status: status, Message: message})
-	}
-	buf.Write(encoded)
-	buf.WriteString("}")
-
-	return c.writeBytes(status, c.jsonContentType(), buf.Bytes())
-}
-
 type jsonSerializer struct{}
 
 func (jsonSerializer) Serialize(v any, indent string) ([]byte, error) {
@@ -87,8 +69,13 @@ func (c *Ctx) jsonContentType() string {
 // writeJSON serializes before committing the status so encode errors can be
 // returned to the caller instead of producing a partial 200 response.
 func (c *Ctx) writeJSON(status int, data any, indent string) error {
+	return c.writeJSONWithContentType(status, data, indent, c.jsonContentType())
+}
+
+// writeJSONWithContentType is writeJSON with an explicit content type. It is
+// shared by success responses and problem details.
+func (c *Ctx) writeJSONWithContentType(status int, data any, indent, contentType string) error {
 	serializer, custom := c.jsonSerializer()
-	contentType := c.jsonContentType()
 	if !custom {
 		buf := responseBufferPool.Get().(*bytes.Buffer)
 		buf.Reset()

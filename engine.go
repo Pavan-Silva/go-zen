@@ -50,6 +50,7 @@ type Engine struct {
 	XMLSerializer      XMLSerializer
 	JSONContentType    string // Default Content-Type for JSON responses.
 	XMLContentType     string // Default Content-Type for XML responses.
+	ProblemContentType string // Default Content-Type for problem details responses.
 	MaxMultipartMemory int64
 
 	// ErrorHandler, when set, handles errors returned by handlers and
@@ -85,6 +86,7 @@ func New(addr string, config ...Config) *Engine {
 		XMLSerializer:      xmlSerializer{},
 		JSONContentType:    contentTypeJSON,
 		XMLContentType:     contentTypeXML,
+		ProblemContentType: ContentTypeProblem,
 		MaxMultipartMemory: defaultMultipartMemory,
 	}
 
@@ -164,9 +166,6 @@ func (e *Engine) renderError(c *Ctx, err error) {
 		httpErr = entityTooLargeError()
 	}
 
-	// Work on fields instead of copying HTTPError. The fast path avoids an
-	// HTTPError allocation by writing {"message":...} through the pooled buffer;
-	// Data and custom serializers fall back to JSON.
 	status, message, data := httpErr.Status, httpErr.Message, httpErr.Data
 	invalidStatus := status < 400
 	if invalidStatus {
@@ -180,7 +179,25 @@ func (e *Engine) renderError(c *Ctx, err error) {
 		}
 	}
 
-	if renderErr := c.writeError(status, message, data); renderErr != nil {
+	problem := ProblemDetails{
+		Type:     problemTypeDefault,
+		Title:    titleForStatus(status),
+		Status:   status,
+		Detail:   message,
+		Instance: path,
+	}
+	if explicitError && !invalidStatus {
+		if httpErr.Type != "" {
+			problem.Type = httpErr.Type
+		}
+		if httpErr.Title != "" {
+			problem.Title = httpErr.Title
+		}
+		problem.Data = data
+		problem.Errors = httpErr.Errors
+	}
+
+	if renderErr := c.writeProblem(status, problem); renderErr != nil {
 		log.Error("HTTP error response failed: method=%s path=%s error=%v", method, path, renderErr)
 	}
 }
