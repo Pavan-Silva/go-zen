@@ -2,14 +2,31 @@
 
 All notable changes to this project are documented in this file.
 
-> **Note:** Only the v2.0.0 section below describes the current API. Earlier sections are historical records of previous releases and may describe packages, constructors, or options that have since been removed or renamed.
+> **Note:** The v2.1.0 section below describes the current API. The v2.0.0 section is the previous v2 release; where the two overlap, v2.1.0 supersedes it. Earlier sections are historical records of previous releases and may describe packages, constructors, or options that have since been removed or renamed.
+
+## v2.1.0
+
+### Added
+
+- **errors**: `zen.ProblemDetails` and `zen.FieldError` describe the RFC 9457 error body, and `Engine.ProblemContentType` overrides the error media type (default `application/problem+json`)
+- **rbac**: dynamic role resolver for tenant-specific or database-backed role definitions. `rbac.NewResolver(rbac.ResolverConfig{...})` loads `rbac.Role` values per request through `Resolve`, caches the resolved `Authorizer` with `CacheTTL`/`CacheKey`/`MaxEntries`, coalesces concurrent loads with singleflight, expires entries lazily, and reports failures through `OnError` with a configurable `ErrorStatus`. It exposes `RequirePermission`/`RequireAnyPermission`/`RequireAllPermissions`; the resolver must return every role definition needed to evaluate the requested names, including inherited parents, and `CacheKey` should include tenant scope
+- **cache**: response cache add-on (`github.com/Pavan-Silva/go-zen/v2/cache`) with a pluggable `Store` contract, an in-memory default (`NewMemoryStore`), and `Cache.Middleware`/`Cache.Remember` helpers. Defaults are conservative: only `GET`/`HEAD` responses with status `200` are cached, and responses with `Set-Cookie`, `Vary`, `Range`, an upgrade or streamed body, an oversized body, or `Cache-Control: no-store` are not stored; `Authorization` requests are opt-in with `CacheAuthorized`. Misses are coalesced with singleflight, `ETag`/`If-None-Match` returns `304`, the memory store sweeps expired entries with a janitor, and store errors are reported through `OnError` and treated as misses. External stores (Redis, database) implement `Store`; the add-on depends only on `zen`
+- **tracing**: OpenTelemetry add-on (`tracing`) with `tracing.Server` middleware and `tracing.Transport`/`tracing.NewClient` client instrumentation. Server spans extract inbound trace context and record HTTP semantic conventions; client spans inject trace context and record `error.type`. Both honor skippers, custom span names, tracer providers, and propagators. The package creates spans only; the application owns the SDK, exporter, sampler, and provider. Also adds `middleware.ContextWithRequestID` and `middleware.RequestIDFromContext` so request IDs survive standard `context.Context` propagation
+
+### Changed
+
+- **errors**: engine-handled errors now render RFC 9457 problem details as `application/problem+json`; `HTTPError` gains `Type`, `Title`, and `Errors`, validation failures from `BindJSON`/`BindXML` include field-level `errors` entries, and `JSONContentType` no longer governs error responses
+- **rbac**: role checks are package-level (`rbac.RequireRole`, `rbac.RequireAnyRole`, `rbac.RequireAllRoles` and `rbac.HasRole`, `rbac.HasAnyRole`, `rbac.HasAllRoles`); permission checks remain on the definition-bearing `*Authorizer` (static) and `*Resolver` (dynamic), so the two sources stay explicit
+
+### Removed
+
+- **rbac**: `(*Authorizer).RequireRole`, `(*Authorizer).RequireAnyRole`, and `(*Authorizer).RequireAllRoles`; use the package-level `rbac.Require*` functions instead
 
 ## v2.0.0
 
 ### Added
 
 - **ratelimit**: new add-on with a wiki-style ticker limiter and a store-backed token bucket, an atomic compare-and-swap store contract with an in-memory default for external DB/Redis adapters, and `ratelimit.Middleware` for per-request limits with configurable keys, skipping, headers, and denial handling. Dependencies flow one way: `zen` ← `ratelimit`; the core imports none of its types
-- **errors**: `zen.ProblemDetails` and `zen.FieldError` describe the RFC 9457 error body, and `Engine.ProblemContentType` overrides the error media type (default `application/problem+json`)
 
 ### Changed
 
@@ -22,7 +39,6 @@ All notable changes to this project are documented in this file.
 - **templates**: `LoadTemplates` accepts multiple `ParseFS` patterns, and `NewTemplates(*template.Template)` wraps preconfigured templates with custom `FuncMap`, delimiters, and options. `Render` returns `ErrNilTemplate` instead of panicking on a nil template, and executes into the pooled response buffer before committing so execution errors produce a clean 500 instead of a partial 200; a 20-round interleaved A/B measured `651→669 ns` (+2.7%) with unchanged allocations
 - **request body limits**: removed the `BodyLimit` middleware; configure limits per engine with `Config.MaxRequestBodyBytes` (0 leaves bodies unlimited)
 - **middleware**: removed the `RateLimiter`, `Timeout`, and `BodyLimit` middlewares
-- **errors**: engine-handled errors now render RFC 9457 problem details as `application/problem+json`; `HTTPError` gains `Type`, `Title`, and `Errors`, validation failures from `BindJSON`/`BindXML` include field-level `errors` entries, and `JSONContentType` no longer governs error responses
 - **configuration**: engine/group configuration (routes, middleware, validator, serializers, limits) is startup-only and no longer guarded by an internal mutex; configure before `Run` or concurrent `ServeHTTP`. `Config.DisableBanner` suppresses the startup banner (handy for embedded services and non-interactive deployments) without changing signal handling or shutdown hooks
 - **performance**: request-scoped values live directly in the pooled per-request `ctxState` (four inline entries plus map overflow), removing the separate store allocation and atomic pointer; the common `Set`/`Get` path is one allocation, matching Echo and beating std/Gin. `Ctx` remains a by-value handle because pooling it would add `Get`/`Put` work without removing an allocation. `QueryParam` reads the requested key directly from `RawQuery`; default JSON and XML responses encode into pooled buffers (buffers above 64 KiB are dropped instead of retained), while custom serializers now return bytes and write through the same commit path. Default error responses skip the serializer interface, the `HTTPError` copy, and the redundant body-limit scan, and use `jsontext.AppendQuote` instead of a hand-rolled escaper. Redundant JSON indentation options and the single-use full-error wrapper were removed, and `xml.go` now mirrors the JSON direct-buffer path. Response writes share one commit helper; `String`/`HTML` write a read-only byte view through `Blob` instead of probing `io.StringWriter`. An 8-round interleaved A/B measured custom JSON responses `289→235 ns` (-19%) and custom XML `825→762 ns` (-8%) with unchanged allocations; focused runs measured `String`/`HTML` 1.35–1.87% faster on text-heavy paths. Benchmarks now show std-level allocations on dispatch, middleware, JSON, XML, query, context-store, and error paths. Serializer selection and error rendering now share helpers; a 12-round interleaved A/B measured error responses `107.8→98.6 ns` (-8.5%) and unvalidated JSON binding `321.4→308.9 ns` (-3.9%) with flat std controls
 - **lifecycle**: `Run` and `RunTLS(certFile, keyFile)` return startup listen errors (a graceful shutdown returns nil), handle SIGINT/SIGTERM, use the same shutdown path as `Shutdown(ctx)`, and are single-use after shutdown. `OnShutdown` hooks run at most once after in-flight requests drain, and are skipped when the shutdown deadline expires
