@@ -537,9 +537,9 @@ func BenchmarkErrorResponse(b *testing.B) {
 	b.Run("std", func(b *testing.B) {
 		mux := http.NewServeMux()
 		mux.HandleFunc("GET /error", func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Type", zen.ContentTypeProblem)
 			w.WriteHeader(http.StatusBadRequest)
-			_, sinkError = w.Write([]byte(`{"message":"bad input"}`))
+			_, sinkError = w.Write([]byte(`{"type":"about:blank","title":"Bad Request","status":400,"detail":"bad input","instance":"/error"}`))
 		})
 		runHTTP(b, mux, httptest.NewRequest(http.MethodGet, target, nil), nil)
 	})
