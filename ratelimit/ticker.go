@@ -80,6 +80,7 @@ func (t *Ticker) Allow(_ context.Context, _ string, _ time.Time) (Decision, erro
 	default:
 	}
 	decision.Remaining = int64(len(t.throttle))
+	decision.ResetAfter = resetDuration(int64(t.burst)-decision.Remaining, t.interval)
 	return decision, nil
 }
 

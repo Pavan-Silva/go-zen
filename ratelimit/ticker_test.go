@@ -47,6 +47,29 @@ func TestTicker_BurstAccumulates(t *testing.T) {
 	})
 }
 
+func TestTicker_ResetAfter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ticker := NewTicker(TickerConfig{Interval: 10 * time.Millisecond, Burst: 2})
+		defer ticker.Close()
+
+		time.Sleep(20 * time.Millisecond)
+		synctest.Wait()
+
+		got, err := ticker.Allow(context.Background(), "k", time.Now())
+		if err != nil || !got.Allowed || got.Remaining != 1 || got.ResetAfter != 10*time.Millisecond {
+			t.Fatalf("first = %+v, %v; want allowed, remaining 1, reset 10ms", got, err)
+		}
+		got, err = ticker.Allow(context.Background(), "k", time.Now())
+		if err != nil || !got.Allowed || got.Remaining != 0 || got.ResetAfter != 20*time.Millisecond {
+			t.Fatalf("second = %+v, %v; want allowed, remaining 0, reset 20ms", got, err)
+		}
+		got, err = ticker.Allow(context.Background(), "k", time.Now())
+		if err != nil || got.Allowed || got.RetryAfter != 10*time.Millisecond || got.ResetAfter != 20*time.Millisecond {
+			t.Fatalf("third = %+v, %v; want denied, retry 10ms, reset 20ms", got, err)
+		}
+	})
+}
+
 func TestTicker_WaitContextCancellation(t *testing.T) {
 	ticker := NewTicker(TickerConfig{Interval: time.Hour, Burst: 1})
 	defer ticker.Close()

@@ -73,6 +73,29 @@ func TestTokenBucket_InitialBucketIsFullAndSpendsOne(t *testing.T) {
 	}
 }
 
+func TestTokenBucket_ResetAfter(t *testing.T) {
+	bucket := NewTokenBucket(TokenBucketConfig{Capacity: 3, Refill: time.Second, Store: NewMemoryStore()})
+	now := time.Unix(100, 0)
+	ctx := context.Background()
+
+	first, err := bucket.Allow(ctx, "k", now)
+	if err != nil || !first.Allowed || first.Remaining != 2 || first.ResetAfter != time.Second {
+		t.Fatalf("first = %+v, %v; want allowed, remaining 2, reset 1s", first, err)
+	}
+	second, err := bucket.Allow(ctx, "k", now)
+	if err != nil || !second.Allowed || second.Remaining != 1 || second.ResetAfter != 2*time.Second {
+		t.Fatalf("second = %+v, %v; want allowed, remaining 1, reset 2s", second, err)
+	}
+	third, err := bucket.Allow(ctx, "k", now)
+	if err != nil || !third.Allowed || third.Remaining != 0 || third.ResetAfter != 3*time.Second {
+		t.Fatalf("third = %+v, %v; want allowed, remaining 0, reset 3s", third, err)
+	}
+	fourth, err := bucket.Allow(ctx, "k", now)
+	if err != nil || fourth.Allowed || fourth.RetryAfter != time.Second || fourth.ResetAfter != 3*time.Second {
+		t.Fatalf("fourth = %+v, %v; want denied, retry 1s, reset 3s", fourth, err)
+	}
+}
+
 func TestTokenBucket_RefillIsWholeIntervalsAndCapped(t *testing.T) {
 	bucket := NewTokenBucket(TokenBucketConfig{Capacity: 2, Refill: time.Second})
 	start := time.Unix(100, 0)
