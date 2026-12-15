@@ -65,10 +65,13 @@ func Middleware(strategy Strategy, config ...Config) zen.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		if !decision.Allowed {
-			if cfg.IncludeHeaders {
-				setDecisionHeaders(c, decision)
+		if cfg.IncludeHeaders {
+			setRateLimitHeaders(c, decision)
+			if !decision.Allowed {
+				setRetryAfterHeader(c, decision)
 			}
+		}
+		if !decision.Allowed {
 			if cfg.OnDenied != nil {
 				return cfg.OnDenied(c, decision)
 			}
@@ -78,16 +81,32 @@ func Middleware(strategy Strategy, config ...Config) zen.HandlerFunc {
 	}
 }
 
-func setDecisionHeaders(c zen.Ctx, decision Decision) {
+func setRateLimitHeaders(c zen.Ctx, decision Decision) {
 	if c.Response == nil {
 		return
 	}
 	header := c.Response.Header()
 	header.Set("RateLimit-Limit", strconv.FormatInt(decision.Limit, 10))
 	header.Set("RateLimit-Remaining", strconv.FormatInt(decision.Remaining, 10))
-	seconds := strconv.FormatInt(retrySeconds(decision.RetryAfter), 10)
-	header.Set("RateLimit-Reset", seconds)
-	header.Set("Retry-After", seconds)
+	header.Set("RateLimit-Reset", strconv.FormatInt(resetSeconds(decision.ResetAfter), 10))
+}
+
+func setRetryAfterHeader(c zen.Ctx, decision Decision) {
+	if c.Response == nil {
+		return
+	}
+	c.Response.Header().Set("Retry-After", strconv.FormatInt(retrySeconds(decision.RetryAfter), 10))
+}
+
+func resetSeconds(d time.Duration) int64 {
+	if d <= 0 {
+		return 0
+	}
+	seconds := int64(d / time.Second)
+	if d%time.Second > 0 {
+		seconds++
+	}
+	return seconds
 }
 
 func retrySeconds(d time.Duration) int64 {

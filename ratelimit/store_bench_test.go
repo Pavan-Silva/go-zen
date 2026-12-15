@@ -97,3 +97,23 @@ func BenchmarkMiddlewareTokenBucketParallel(b *testing.B) {
 		}
 	})
 }
+
+func BenchmarkMiddlewareTokenBucketWithHeadersParallel(b *testing.B) {
+	app := zen.New(":0")
+	tb := NewTokenBucket(TokenBucketConfig{
+		Capacity: 1 << 62,
+		Refill:   time.Nanosecond,
+		Store:    NewMemoryStore(),
+	})
+	app.Use(Middleware(tb, Config{Key: func(zen.Ctx) string { return "ip" }, IncludeHeaders: true}))
+	app.GET("/api", func(c zen.Ctx) error { return c.String(200, "ok") })
+
+	req := httptest.NewRequest(http.MethodGet, "/api", nil)
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			w := httptest.NewRecorder()
+			app.ServeHTTP(w, req)
+		}
+	})
+}

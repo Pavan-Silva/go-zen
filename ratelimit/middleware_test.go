@@ -31,10 +31,54 @@ func (s keyCaptureStrategy) Allow(_ context.Context, key string, _ time.Time) (D
 	return Decision{Allowed: true, Limit: 1}, nil
 }
 
+func TestMiddleware_AllowedHeaders(t *testing.T) {
+	t.Run("explicit reset", func(t *testing.T) {
+		app := zen.New(":0")
+		app.Use(Middleware(stubStrategy{decision: Decision{
+			Allowed: true, Limit: 2, Remaining: 1, ResetAfter: 1500 * time.Millisecond,
+		}}))
+		app.GET("/api", func(c zen.Ctx) error {
+			c.Response.Header().Set("X-Observed-Reset", c.Response.Header().Get("RateLimit-Reset"))
+			return c.String(200, "ok")
+		})
+
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api", nil))
+
+		if w.Code != http.StatusOK || w.Body.String() != "ok" {
+			t.Fatalf("status = %d, body = %q; want 200, ok", w.Code, w.Body.String())
+		}
+		wantHeaders := map[string]string{
+			"RateLimit-Limit":     "2",
+			"RateLimit-Remaining": "1",
+			"RateLimit-Reset":     "2",
+			"Retry-After":         "",
+			"X-Observed-Reset":    "2",
+		}
+		for name, want := range wantHeaders {
+			if got := w.Header().Get(name); got != want {
+				t.Errorf("%s = %q, want %q", name, got, want)
+			}
+		}
+	})
+
+	t.Run("zero reset", func(t *testing.T) {
+		app := zen.New(":0")
+		app.Use(Middleware(stubStrategy{decision: Decision{Allowed: true, Limit: 1}}))
+		app.GET("/api", func(c zen.Ctx) error { return c.String(200, "ok") })
+
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api", nil))
+		if got := w.Header().Get("RateLimit-Reset"); got != "0" {
+			t.Errorf("RateLimit-Reset = %q, want 0", got)
+		}
+	})
+}
+
 func TestMiddleware_DeniedHeaders(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Middleware(stubStrategy{decision: Decision{
-		Allowed: false, Limit: 2, Remaining: 0, RetryAfter: 1500 * time.Millisecond,
+		Allowed: false, Limit: 2, Remaining: 0, RetryAfter: 1500 * time.Millisecond, ResetAfter: 1500 * time.Millisecond,
 	}}))
 	app.GET("/api", func(c zen.Ctx) error { return c.String(200, "ok") })
 
@@ -110,21 +154,32 @@ func TestMiddleware_OnDenied(t *testing.T) {
 }
 
 func TestMiddleware_IncludeHeadersFalse(t *testing.T) {
-	app := zen.New(":0")
-	app.Use(Middleware(stubStrategy{decision: Decision{Allowed: false, Limit: 1, RetryAfter: time.Second}}, Config{
-		IncludeHeaders: false,
-	}))
-	app.GET("/api", func(c zen.Ctx) error { return c.String(200, "ok") })
+	for _, tc := range []struct {
+		name     string
+		decision Decision
+		status   int
+	}{
+		{name: "allowed", decision: Decision{Allowed: true, Limit: 1, ResetAfter: time.Second}, status: http.StatusOK},
+		{name: "denied", decision: Decision{Allowed: false, Limit: 1, RetryAfter: time.Second}, status: http.StatusTooManyRequests},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := zen.New(":0")
+			app.Use(Middleware(stubStrategy{decision: tc.decision}, Config{
+				IncludeHeaders: false,
+			}))
+			app.GET("/api", func(c zen.Ctx) error { return c.String(200, "ok") })
 
-	w := httptest.NewRecorder()
-	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api", nil))
-	if w.Code != http.StatusTooManyRequests {
-		t.Fatalf("status = %d, want 429", w.Code)
-	}
-	for _, name := range []string{"RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset", "Retry-After"} {
-		if got := w.Header().Get(name); got != "" {
-			t.Errorf("%s = %q, want empty", name, got)
-		}
+			w := httptest.NewRecorder()
+			app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api", nil))
+			if w.Code != tc.status {
+				t.Fatalf("status = %d, want %d", w.Code, tc.status)
+			}
+			for _, name := range []string{"RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset", "Retry-After"} {
+				if got := w.Header().Get(name); got != "" {
+					t.Errorf("%s = %q, want empty", name, got)
+				}
+			}
+		})
 	}
 }
 
