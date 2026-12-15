@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -98,6 +99,38 @@ func TestMiddleware_DeniedHeaders(t *testing.T) {
 		if got := w.Header().Get(name); got != want {
 			t.Errorf("%s = %q, want %q", name, got, want)
 		}
+	}
+}
+
+func TestMiddleware_DeniedHeaderSemantics(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		reset time.Duration
+		retry string
+	}{
+		{name: "distinct reset", reset: 5 * time.Second, retry: "2"},
+		{name: "zero reset", reset: 0, retry: "2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := zen.New(":0")
+			app.Use(Middleware(stubStrategy{decision: Decision{
+				Allowed: false, Limit: 2, Remaining: 0, ResetAfter: tc.reset, RetryAfter: 1500 * time.Millisecond,
+			}}))
+			app.GET("/api", func(c zen.Ctx) error { return c.String(200, "ok") })
+
+			w := httptest.NewRecorder()
+			app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api", nil))
+			if w.Code != http.StatusTooManyRequests {
+				t.Fatalf("status = %d, want 429", w.Code)
+			}
+			wantReset := strconv.FormatInt(int64(tc.reset/time.Second), 10)
+			if got := w.Header().Get("RateLimit-Reset"); got != wantReset {
+				t.Errorf("RateLimit-Reset = %q, want %q", got, wantReset)
+			}
+			if got := w.Header().Get("Retry-After"); got != tc.retry {
+				t.Errorf("Retry-After = %q, want %q", got, tc.retry)
+			}
+		})
 	}
 }
 

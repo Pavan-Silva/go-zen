@@ -70,14 +70,18 @@ func (b *TokenBucket) Allow(ctx context.Context, key string, now time.Time) (Dec
 		if allowed {
 			next.Tokens--
 		}
+		since := max(nowNs-next.LastRefill, 0)
+		resetAfter := resetDuration(b.capacity-next.Tokens, b.refill)
+		if since > 0 && resetAfter > 0 {
+			resetAfter -= time.Duration(since)
+		}
 		decision := Decision{
 			Allowed:    allowed,
 			Limit:      b.capacity,
 			Remaining:  next.Tokens,
-			ResetAfter: resetDuration(b.capacity-next.Tokens, b.refill),
+			ResetAfter: max(resetAfter, 0),
 		}
 		if !allowed {
-			since := max(nowNs-next.LastRefill, 0)
 			waitNs := max(refillNs-since, 1)
 			decision.RetryAfter = time.Duration(waitNs)
 		}
