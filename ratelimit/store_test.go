@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestMemoryStore_ZeroValueIsUsable(t *testing.T) {
@@ -95,4 +96,81 @@ func TestMemoryStore_ContextCancellation(t *testing.T) {
 	if _, err := store.CompareAndSwap(ctx, "k", State{}, State{Tokens: 1}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("CompareAndSwap error = %v, want context.Canceled", err)
 	}
+}
+
+func TestMemoryStore_MaxEntriesEvictsOldKey(t *testing.T) {
+	store := NewMemoryStore(MemoryStoreConfig{MaxEntries: 1})
+	ctx := context.Background()
+
+	ok, err := store.CompareAndSwap(ctx, "a", State{}, State{Tokens: 1, LastRefill: 1})
+	if err != nil || !ok {
+		t.Fatalf("first CAS = %v, %v; want true, nil", ok, err)
+	}
+	ok, err = store.CompareAndSwap(ctx, "b", State{}, State{Tokens: 2, LastRefill: 2})
+	if err != nil || !ok {
+		t.Fatalf("second CAS = %v, %v; want true, nil", ok, err)
+	}
+
+	gotA, err := store.Load(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotB, err := store.Load(ctx, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotA != (State{}) {
+		t.Fatalf("evicted key a state = %+v, want zero", gotA)
+	}
+	if gotB != (State{Tokens: 2, LastRefill: 2}) {
+		t.Fatalf("key b state = %+v, want stored value", gotB)
+	}
+}
+
+func TestNewMemoryStore_PanicsOnMultipleConfigs(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic")
+		}
+	}()
+	NewMemoryStore(MemoryStoreConfig{}, MemoryStoreConfig{})
+}
+
+func TestMemoryStore_TTLExpiresOnLoad(t *testing.T) {
+	store := NewMemoryStore(MemoryStoreConfig{TTL: 20 * time.Millisecond, CleanupInterval: -1})
+	ctx := context.Background()
+
+	ok, err := store.CompareAndSwap(ctx, "k", State{}, State{Tokens: 1, LastRefill: 1})
+	if err != nil || !ok {
+		t.Fatalf("CAS = %v, %v; want true, nil", ok, err)
+	}
+	time.Sleep(30 * time.Millisecond)
+	got, err := store.Load(ctx, "k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != (State{}) {
+		t.Fatalf("state = %+v, want zero after TTL expiry", got)
+	}
+}
+
+func TestMemoryStore_CloseIdempotent(t *testing.T) {
+	store := NewMemoryStore(MemoryStoreConfig{TTL: time.Minute, CleanupInterval: time.Millisecond})
+	store.Close()
+	store.Close()
+	var zero *MemoryStore
+	zero.Close()
+}
+
+func TestMemoryStore_CloseConcurrent(t *testing.T) {
+	store := NewMemoryStore(MemoryStoreConfig{TTL: time.Minute, CleanupInterval: time.Millisecond})
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			store.Close()
+		}()
+	}
+	wg.Wait()
 }
