@@ -1,4 +1,4 @@
-// Package cache provides HTTP response caching and business-logic value caching
+// Package cache provides HTTP response caching and service-level value caching
 // for zen applications.
 package cache
 
@@ -30,7 +30,7 @@ type Config struct {
 	// Store persists cached entries. Default: NewMemoryStore().
 	Store Store
 	// TTL is how long a cached entry remains valid. Default: 5 minutes.
-	// A non-positive TTL disables caching.
+	// Zero uses the default; a negative TTL disables caching.
 	TTL time.Duration
 	// Key builds the cache key. Default: method + space + request URI.
 	Key KeyFunc

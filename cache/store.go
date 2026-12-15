@@ -7,14 +7,15 @@ import (
 	"time"
 )
 
-// Entry is a cached HTTP response.
+// Entry is a cached value. HTTP response middleware fills Status, Header, and
+// Body; service-level callers commonly use Body only.
 type Entry struct {
 	Status int
 	Header http.Header
 	Body   []byte
 }
 
-// Store persists cached response entries. Implementations must be safe for
+// Store persists cached entries. Implementations must be safe for
 // concurrent use. A missing or expired key is reported as found=false with a
 // nil error.
 //
