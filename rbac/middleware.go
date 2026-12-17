@@ -35,28 +35,18 @@ func RequireAllRoles(roles ...string) zen.HandlerFunc {
 	return authorize(func(user *auth.User) bool { return HasAllRoles(user.Roles, roles...) })
 }
 
-func (a *Authorizer) authorize(check func(*auth.User) bool) zen.HandlerFunc {
-	return func(c zen.Ctx) error {
-		user := auth.GetUser(c)
-		if user == nil || !check(user) {
-			return zen.NewHTTPError(http.StatusForbidden, http.StatusText(http.StatusForbidden))
-		}
-		return c.Next()
-	}
-}
-
 // RequirePermission requires the user to be granted the permission through one
 // of their roles in this Authorizer. It must be used after auth.Middleware.
 func (a *Authorizer) RequirePermission(permission string) zen.HandlerFunc {
-	return a.authorize(func(user *auth.User) bool { return a.HasPermission(user.Roles, permission) })
+	return authorize(func(user *auth.User) bool { return a.HasPermission(user.Roles, permission) })
 }
 
 // RequireAnyPermission requires at least one of the supplied permissions.
 func (a *Authorizer) RequireAnyPermission(permissions ...string) zen.HandlerFunc {
-	return a.authorize(func(user *auth.User) bool { return a.HasAnyPermission(user.Roles, permissions...) })
+	return authorize(func(user *auth.User) bool { return a.HasAnyPermission(user.Roles, permissions...) })
 }
 
 // RequireAllPermissions requires every supplied permission.
 func (a *Authorizer) RequireAllPermissions(permissions ...string) zen.HandlerFunc {
-	return a.authorize(func(user *auth.User) bool { return a.HasAllPermissions(user.Roles, permissions...) })
+	return authorize(func(user *auth.User) bool { return a.HasAllPermissions(user.Roles, permissions...) })
 }

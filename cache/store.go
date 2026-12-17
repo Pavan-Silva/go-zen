@@ -72,7 +72,7 @@ func NewMemoryStore(config ...MemoryStoreConfig) *MemoryStore {
 	if interval > 0 {
 		s.stop = make(chan struct{})
 		s.done = make(chan struct{})
-		go s.janitor(interval)
+		go s.janitor(interval, s.stop)
 	}
 	return s
 }
@@ -104,7 +104,7 @@ func (s *MemoryStore) Close() {
 	}
 }
 
-func (s *MemoryStore) janitor(interval time.Duration) {
+func (s *MemoryStore) janitor(interval time.Duration, stop <-chan struct{}) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	defer close(s.done)
@@ -112,7 +112,7 @@ func (s *MemoryStore) janitor(interval time.Duration) {
 		select {
 		case <-ticker.C:
 			s.deleteExpired(time.Now())
-		case <-s.stop:
+		case <-stop:
 			return
 		}
 	}

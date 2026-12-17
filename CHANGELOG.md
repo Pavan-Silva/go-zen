@@ -21,6 +21,7 @@ All notable changes to this project are documented in this file.
 - **rbac**: role checks are package-level (`rbac.RequireRole`, `rbac.RequireAnyRole`, `rbac.RequireAllRoles` and `rbac.HasRole`, `rbac.HasAnyRole`, `rbac.HasAllRoles`); permission checks remain on the definition-bearing `*Authorizer` (static) and `*Resolver` (dynamic), so the two sources stay explicit
 - **context**: documented the `Ctx` concurrency contract: `Set`/`Get`/`Keys` synchronize the shared value store, while response helpers, `Fail`, `Next`, and middleware field changes must stay on one goroutine per request
 - **ratelimit**: standard `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` headers are now emitted on allowed responses; `Retry-After` remains denial-only, and `Decision.ResetAfter` lets strategies report a reset duration explicitly. The token bucket's reset duration subtracts elapsed partial refill time, so it stays consistent with `Retry-After`
+- **middleware**: root `app.Use` middleware wraps request dispatch, including unmatched paths, method mismatches, and request-body-limit errors. App-level middleware is separate from group/route middleware, so it runs once and also applies to routes registered before it.
 
 ### Removed
 

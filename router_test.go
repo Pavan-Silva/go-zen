@@ -82,14 +82,19 @@ func TestRouter_ServeHTTP_NoMiddleware(t *testing.T) {
 
 func TestRouter_ServeHTTP_WithMiddleware(t *testing.T) {
 	app := New(":0")
-	var mwCalled, handlerCalled bool
+	var mwCalls int
+	var handlerCalled bool
 	app.Use(func(c Ctx) error {
-		mwCalled = true
+		mwCalls++
+		c.Set("from-middleware", "available")
 		c.Next()
 		return nil
 	})
 	app.GET("/test", func(c Ctx) error {
 		handlerCalled = true
+		if value, ok := c.Get("from-middleware"); !ok || value != "available" {
+			t.Errorf("middleware context value = %v, %t; want available, true", value, ok)
+		}
 		c.String(200, "ok")
 		return nil
 	})
@@ -98,8 +103,8 @@ func TestRouter_ServeHTTP_WithMiddleware(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, req)
 
-	if !mwCalled {
-		t.Fatal("middleware not called")
+	if mwCalls != 1 {
+		t.Fatalf("middleware calls = %d, want 1", mwCalls)
 	}
 	if !handlerCalled {
 		t.Fatal("handler not called")
@@ -203,7 +208,7 @@ func TestRouter_Static(t *testing.T) {
 	}
 }
 
-// ServeMux owns unmatched-route responses; root middleware does not run for 404s.
+// ServeMux owns unmatched-route responses, but root middleware wraps them.
 func TestRouter_NotFoundNative(t *testing.T) {
 	app := New(":0")
 	app.Use(func(c Ctx) error {
@@ -225,12 +230,12 @@ func TestRouter_NotFoundNative(t *testing.T) {
 	if w.Body.String() != "404 page not found\n" {
 		t.Fatalf("body = %q, want ServeMux's default 404", w.Body.String())
 	}
-	if w.Header().Get("X-Middleware") != "" {
-		t.Fatalf("X-Middleware = %q, want root middleware to be skipped", w.Header().Get("X-Middleware"))
+	if w.Header().Get("X-Middleware") != "ran" {
+		t.Fatalf("X-Middleware = %q, want root middleware to run", w.Header().Get("X-Middleware"))
 	}
 }
 
-// ServeMux owns method mismatches, including Allow; root middleware is skipped.
+// ServeMux owns method mismatches, including Allow; root middleware wraps them.
 func TestRouter_MethodNotAllowedNative(t *testing.T) {
 	app := New(":0")
 	app.Use(func(c Ctx) error {
@@ -252,8 +257,8 @@ func TestRouter_MethodNotAllowedNative(t *testing.T) {
 	if !strings.Contains(w.Header().Get("Allow"), "GET") {
 		t.Fatalf("Allow = %q, want it to contain GET", w.Header().Get("Allow"))
 	}
-	if w.Header().Get("X-Middleware") != "" {
-		t.Fatalf("X-Middleware = %q, want root middleware to be skipped", w.Header().Get("X-Middleware"))
+	if w.Header().Get("X-Middleware") != "ran" {
+		t.Fatalf("X-Middleware = %q, want root middleware to run", w.Header().Get("X-Middleware"))
 	}
 }
 
@@ -323,8 +328,8 @@ func TestRouter_UseAfterRoutes(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
-	if ran {
-		t.Fatal("middleware registered after routes must not run on earlier routes")
+	if !ran {
+		t.Fatal("global middleware must wrap routes registered earlier")
 	}
 }
 
@@ -437,7 +442,15 @@ func TestRouter_StaticFS_RootPrefix(t *testing.T) {
 
 func TestRouter_PathParamUnescaping(t *testing.T) {
 	app := New(":0")
+	var middlewareParamBefore, middlewareParamAfter, handlerParam string
+	app.Use(func(c Ctx) error {
+		middlewareParamBefore = c.Param("name")
+		err := c.Next()
+		middlewareParamAfter = c.Param("name")
+		return err
+	})
 	app.GET("/files/{name}", func(c Ctx) error {
+		handlerParam = c.Request.PathValue("name")
 		return c.String(http.StatusOK, c.Param("name"))
 	})
 
@@ -450,6 +463,13 @@ func TestRouter_PathParamUnescaping(t *testing.T) {
 	}
 	if w.Body.String() != "a/b" {
 		t.Fatalf("body = %q, want %q", w.Body.String(), "a/b")
+	}
+	if handlerParam != "a/b" {
+		t.Fatalf("handler request path param = %q, want %q", handlerParam, "a/b")
+	}
+	if middlewareParamBefore != "a/b" || middlewareParamAfter != "a/b" {
+		t.Fatalf("middleware path params = %q before / %q after, want %q both times",
+			middlewareParamBefore, middlewareParamAfter, "a/b")
 	}
 }
 

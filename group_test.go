@@ -99,6 +99,44 @@ func TestGroup_Middleware(t *testing.T) {
 	}
 }
 
+func TestGroup_GlobalMiddlewareOrder(t *testing.T) {
+	app := New(":0")
+	var order []string
+	app.Use(func(c Ctx) error {
+		order = append(order, "app-before")
+		if err := c.Next(); err != nil {
+			return err
+		}
+		order = append(order, "app-after")
+		return nil
+	})
+	api := app.Group("/api", func(c Ctx) error {
+		order = append(order, "group-before")
+		if err := c.Next(); err != nil {
+			return err
+		}
+		order = append(order, "group-after")
+		return nil
+	})
+	api.GET("/test", func(c Ctx) error {
+		order = append(order, "handler")
+		return c.String(http.StatusOK, "ok")
+	})
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/test", nil))
+
+	want := []string{"app-before", "group-before", "handler", "group-after", "app-after"}
+	if len(order) != len(want) {
+		t.Fatalf("order = %v, want %v", order, want)
+	}
+	for i := range want {
+		if order[i] != want[i] {
+			t.Fatalf("order[%d] = %q, want %q", i, order[i], want[i])
+		}
+	}
+}
+
 func TestGroup_Middleware_ShortCircuit(t *testing.T) {
 	app := New(":0")
 	api := app.Group("/api", func(c Ctx) error {

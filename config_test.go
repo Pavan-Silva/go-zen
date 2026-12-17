@@ -13,6 +13,11 @@ func TestMaxRequestBodyBytes_EarlyReject(t *testing.T) {
 	cfg.MaxRequestBodyBytes = 4
 	app := New(":0", cfg)
 	called := false
+	middlewareCalled := false
+	app.Use(func(c Ctx) error {
+		middlewareCalled = true
+		return c.Next()
+	})
 	app.POST("/upload", func(c Ctx) error {
 		called = true
 		return c.String(http.StatusOK, "ok")
@@ -27,6 +32,9 @@ func TestMaxRequestBodyBytes_EarlyReject(t *testing.T) {
 	}
 	if called {
 		t.Fatal("handler should not run for oversized declared bodies")
+	}
+	if !middlewareCalled {
+		t.Fatal("global middleware should run for oversized requests")
 	}
 }
 

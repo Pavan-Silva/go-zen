@@ -146,6 +146,7 @@ type Ctx struct {
 	next     HandlerFunc
 	engine   *Engine
 	state    *ctxState
+	fallback http.Handler
 }
 
 // Fail renders err through the response writer currently installed on c.
