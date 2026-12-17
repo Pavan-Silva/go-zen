@@ -3,6 +3,7 @@ package middleware
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/Pavan-Silva/go-zen/v2"
@@ -90,5 +91,165 @@ func TestCORS_DisallowedOriginSetsVaryOrigin(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("Vary = %v, want an Origin entry", w.Header().Values("Vary"))
+	}
+}
+
+func TestCORS_Default(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(CORS(DefaultCORSConfig()))
+	app.GET("/api", func(c zen.Ctx) error {
+		c.String(200, "ok")
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/api", nil)
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if w.Code != 200 {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	// No Origin header → pass through, no CORS headers
+	if w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("ACAO should not be set")
+	}
+}
+
+func TestCORS_SpecificOrigin(t *testing.T) {
+	cfg := DefaultCORSConfig()
+	cfg.AllowedOrigins = []string{"https://app.example.com"}
+	cfg.AllowCredentials = true
+
+	app := zen.New(":0")
+	app.Use(CORS(cfg))
+	app.GET("/api", func(c zen.Ctx) error {
+		c.String(200, "ok")
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/api", nil)
+	req.Header.Set("Origin", "https://app.example.com")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if w.Header().Get("Access-Control-Allow-Origin") != "https://app.example.com" {
+		t.Fatalf("ACAO = %q", w.Header().Get("Access-Control-Allow-Origin"))
+	}
+}
+
+func TestCORS_OriginNotAllowed(t *testing.T) {
+	cfg := DefaultCORSConfig()
+	cfg.AllowedOrigins = []string{"https://allowed.com"}
+
+	app := zen.New(":0")
+	app.Use(CORS(cfg))
+	app.GET("/api", func(c zen.Ctx) error {
+		c.String(200, "ok")
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/api", nil)
+	req.Header.Set("Origin", "https://not-allowed.com")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatal("ACAO should not be set for disallowed origin")
+	}
+}
+
+func TestCORS_Preflight(t *testing.T) {
+	cfg := DefaultCORSConfig()
+	cfg.AllowedOrigins = []string{"https://example.com"}
+
+	app := zen.New(":0")
+	app.Use(CORS(cfg))
+	app.GET("/api", func(c zen.Ctx) error {
+		c.String(200, "ok")
+		return nil
+	})
+	app.OPTIONS("/api", func(c zen.Ctx) error {
+		c.Status(http.StatusNoContent)
+		return nil
+	})
+
+	req := httptest.NewRequest("OPTIONS", "/api", nil)
+	req.Header.Set("Origin", "https://example.com")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if w.Code != 204 {
+		t.Fatalf("status = %d, want 204", w.Code)
+	}
+}
+
+func TestCORS_AllowCredentials(t *testing.T) {
+	cfg := DefaultCORSConfig()
+	cfg.AllowedOrigins = []string{"https://app.example.com"}
+	cfg.AllowCredentials = true
+
+	app := zen.New(":0")
+	app.Use(CORS(cfg))
+	app.GET("/api", func(c zen.Ctx) error {
+		c.String(200, "ok")
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/api", nil)
+	req.Header.Set("Origin", "https://app.example.com")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if w.Header().Get("Access-Control-Allow-Origin") != "https://app.example.com" {
+		t.Fatalf("ACAO = %q, want origin", w.Header().Get("Access-Control-Allow-Origin"))
+	}
+	if w.Header().Get("Access-Control-Allow-Credentials") != "true" {
+		t.Fatal("ACAC should be true")
+	}
+}
+
+func TestCORS_NoCredentials_UsesWildcard(t *testing.T) {
+	cfg := DefaultCORSConfig()
+	cfg.AllowedOrigins = []string{"*"}
+	cfg.AllowCredentials = false
+
+	app := zen.New(":0")
+	app.Use(CORS(cfg))
+	app.GET("/api", func(c zen.Ctx) error {
+		c.String(200, "ok")
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/api", nil)
+	req.Header.Set("Origin", "https://example.com")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if w.Header().Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("ACAO = %q, want *", w.Header().Get("Access-Control-Allow-Origin"))
+	}
+}
+
+// CORS must append to an existing Vary header, not overwrite it.
+func TestCORS_VaryPreserved(t *testing.T) {
+	cfg := DefaultCORSConfig()
+	cfg.AllowedOrigins = []string{"https://example.com"}
+
+	app := zen.New(":0")
+	app.Use(CORS(cfg))
+	app.GET("/api", func(c zen.Ctx) error {
+		c.Response.Header().Add("Vary", "X-Custom")
+		c.String(200, "ok")
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/api", nil)
+	req.Header.Set("Origin", "https://example.com")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	vals := w.Header().Values("Vary")
+	if !slices.Contains(vals, "Origin") || !slices.Contains(vals, "X-Custom") {
+		t.Fatalf("Vary = %v, want both Origin and X-Custom", vals)
 	}
 }

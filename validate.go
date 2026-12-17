@@ -109,3 +109,35 @@ func (c *Ctx) Validate(dest any) error {
 	}
 	return c.engine.Validate(dest)
 }
+
+// SetValidator sets a custom validator for request validation on this engine.
+// Pass nil to disable validation entirely. Call before serving requests.
+func (e *Engine) SetValidator(v Validator) {
+	e.validator = v
+}
+
+// Validate runs struct validation on dest using the engine's configured validator.
+// Returns nil if no validator is set.
+func (e *Engine) Validate(dest any) error {
+	if e.validator == nil {
+		return nil
+	}
+
+	return e.validator.Validate(dest)
+}
+
+// DefaultValidator returns the underlying go-playground/validator/v10 instance
+// when using the default built-in validator, or nil if the validator is custom
+// or disabled.
+// Use this to register custom validation tags:
+//
+//	e.DefaultValidator().RegisterValidation("is-even", func(fl validator.FieldLevel) bool {
+//	    return fl.Field().Int()%2 == 0
+//	})
+func (e *Engine) DefaultValidator() *validator.Validate {
+	if dv, ok := e.validator.(*defaultValidate); ok {
+		return dv.inst
+	}
+
+	return nil
+}

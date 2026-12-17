@@ -343,3 +343,29 @@ func TestBindJSONUsesCustomDeserializer(t *testing.T) {
 		t.Fatalf("body = %q, want %q", got, "custom")
 	}
 }
+
+func TestJSONPretty(t *testing.T) {
+	app := New(":0")
+	app.GET("/pretty", func(c Ctx) error {
+		payload := struct {
+			Name    string `json:"name"`
+			Version int    `json:"version"`
+		}{Name: "zen", Version: 1}
+		return c.JSONPretty(200, payload)
+	})
+
+	req := httptest.NewRequest("GET", "/pretty", nil)
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if w.Code != 200 {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q", ct)
+	}
+	expected := "{\n  \"name\": \"zen\",\n  \"version\": 1\n}"
+	if w.Body.String() != expected {
+		t.Fatalf("body = %q, want %q", w.Body.String(), expected)
+	}
+}

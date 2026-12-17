@@ -1,6 +1,7 @@
 package zen
 
 import (
+	"bytes"
 	"net/http/httptest"
 	"net/url"
 	"testing"
@@ -230,5 +231,193 @@ func TestNilRequest_RequestAccessors(t *testing.T) {
 	}
 	if err := c.BindXML(&struct{}{}); err != nil {
 		t.Fatalf("BindXML = %v", err)
+	}
+}
+
+func TestIsAjax(t *testing.T) {
+	app := New(":0")
+	var isAjax bool
+	app.GET("/check", func(c Ctx) error {
+		isAjax = c.IsAjax()
+		c.String(200, "ok")
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/check", nil)
+	req.Header.Set("X-Requested-With", "XMLHttpRequest")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if !isAjax {
+		t.Fatal("expected IsAjax to be true")
+	}
+}
+
+func TestIsAjax_False(t *testing.T) {
+	app := New(":0")
+	var isAjax bool
+	app.GET("/check", func(c Ctx) error {
+		isAjax = c.IsAjax()
+		c.String(200, "ok")
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/check", nil)
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if isAjax {
+		t.Fatal("expected IsAjax to be false")
+	}
+}
+
+func TestContentType(t *testing.T) {
+	app := New(":0")
+	var ct string
+	app.POST("/check", func(c Ctx) error {
+		ct = c.ContentType()
+		c.String(200, "ok")
+		return nil
+	})
+
+	req := httptest.NewRequest("POST", "/check", nil)
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if ct != "application/json" {
+		t.Fatalf("ContentType = %q, want %q", ct, "application/json")
+	}
+}
+
+func TestContentType_Empty(t *testing.T) {
+	app := New(":0")
+	var ct string
+	app.GET("/check", func(c Ctx) error {
+		ct = c.ContentType()
+		c.String(200, "ok")
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/check", nil)
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if ct != "" {
+		t.Fatalf("ContentType = %q, want empty", ct)
+	}
+}
+
+func TestContext_Body(t *testing.T) {
+	app := New(":0")
+	app.POST("/body", func(c Ctx) error {
+		data, err := c.Body()
+		if err != nil {
+			c.Error(500, err.Error())
+			return nil
+		}
+		c.String(200, string(data))
+		return nil
+	})
+
+	req := httptest.NewRequest("POST", "/body", bytes.NewReader([]byte("raw body")))
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if w.Code != 200 {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	if w.Body.String() != "raw body" {
+		t.Fatalf("body = %q, want %q", w.Body.String(), "raw body")
+	}
+}
+
+func TestQueryParam(t *testing.T) {
+	app := New(":0")
+	var captured string
+	app.GET("/search", func(c Ctx) error {
+		captured = c.QueryParam("q")
+		c.String(200, captured)
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/search?q=golang&limit=10", nil)
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if captured != "golang" {
+		t.Fatalf("q = %q, want %q", captured, "golang")
+	}
+}
+
+func TestQueryParam_Missing(t *testing.T) {
+	app := New(":0")
+	var captured string
+	app.GET("/search", func(c Ctx) error {
+		captured = c.QueryParam("missing")
+		c.String(200, captured)
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/search", nil)
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if captured != "" {
+		t.Fatalf("missing = %q, want empty", captured)
+	}
+}
+
+func TestQueryParam_FirstValue(t *testing.T) {
+	app := New(":0")
+	var captured string
+	app.GET("/multi", func(c Ctx) error {
+		captured = c.QueryParam("item")
+		c.String(200, captured)
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/multi?item=first&item=second", nil)
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if captured != "first" {
+		t.Fatalf("item = %q, want %q", captured, "first")
+	}
+}
+
+func TestParam(t *testing.T) {
+	app := New(":0")
+	var captured string
+	app.GET("/users/{id}", func(c Ctx) error {
+		captured = c.Param("id")
+		c.String(200, captured)
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/users/42", nil)
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if captured != "42" {
+		t.Fatalf("id = %q, want %q", captured, "42")
+	}
+}
+
+func TestParam_Missing(t *testing.T) {
+	app := New(":0")
+	var captured string
+	app.GET("/test", func(c Ctx) error {
+		captured = c.Param("id")
+		c.String(200, captured)
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/test", nil)
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if captured != "" {
+		t.Fatalf("id = %q, want empty", captured)
 	}
 }

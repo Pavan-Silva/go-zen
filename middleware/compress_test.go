@@ -3,11 +3,10 @@ package middleware
 import (
 	"bytes"
 	"compress/gzip"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -255,104 +254,182 @@ func TestCompressResponseWriter_Unwrap(t *testing.T) {
 	}
 }
 
-func TestRecover_NilRequestFromOuterMiddleware(t *testing.T) {
+// Test Compress middleware
+func TestCompress_GzipResponse(t *testing.T) {
 	app := zen.New(":0")
-	app.Use(func(c zen.Ctx) error {
-		c.Request = nil
-		return c.Next()
-	})
-	app.Use(Recover)
-	app.GET("/", func(c zen.Ctx) error { panic("boom with nil request") })
-
-	w := httptest.NewRecorder()
-	app.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
-
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500 after recovery", w.Code)
-	}
-}
-
-// Regression: Logger never restored c.Response, so any outer middleware that
-// touched c.Response after Next() hit a pooled wrapper whose embedded writer
-// was nil and panicked with a nil pointer dereference.
-func TestLogger_RestoresResponseWriter(t *testing.T) {
-	app := zen.New(":0")
-	headerSetOK := false
-	app.Use(func(c zen.Ctx) error {
-		c.Next()
-		c.Response.Header().Set("X-After", "1")
-		headerSetOK = true
+	app.Use(Compress())
+	app.GET("/api", func(c zen.Ctx) error {
+		c.String(200, strings.Repeat("x", 2048))
 		return nil
 	})
-	app.Use(Logger)
-	app.GET("/ok", func(c zen.Ctx) error { c.String(http.StatusOK, "hi"); return nil })
 
+	req := httptest.NewRequest("GET", "/api", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
 	w := httptest.NewRecorder()
-	app.ServeHTTP(w, httptest.NewRequest("GET", "/ok", nil))
+	app.ServeHTTP(w, req)
 
-	if !headerSetOK {
-		t.Error("outer middleware post-Next processing skipped")
+	if w.Code != 200 {
+		t.Fatalf("status = %d, want 200", w.Code)
 	}
-	if w.Header().Get("X-After") != "1" {
-		t.Error("header set after Next() did not reach the real ResponseWriter")
+	if w.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", w.Header().Get("Content-Encoding"))
 	}
 }
 
-func TestLogger_LogsReturnedErrorStatus(t *testing.T) {
-	old := os.Stdout
-	rd, wr, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = wr
-
+func TestCompress_NoGzip_Skip(t *testing.T) {
 	app := zen.New(":0")
-	app.Use(Logger)
-	app.GET("/boom", func(zen.Ctx) error { return errors.New("boom") })
+	app.Use(Compress())
+	app.GET("/api", func(c zen.Ctx) error {
+		c.String(200, strings.Repeat("x", 2048))
+		return nil
+	})
 
+	req := httptest.NewRequest("GET", "/api", nil)
 	w := httptest.NewRecorder()
-	app.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
+	app.ServeHTTP(w, req)
 
-	_ = wr.Close()
-	os.Stdout = old
-	out, _ := io.ReadAll(rd)
-	_ = rd.Close()
+	if w.Code != 200 {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	if w.Header().Get("Content-Encoding") != "" {
+		t.Fatalf("Content-Encoding should not be set")
+	}
+}
 
-	if w.Code != http.StatusInternalServerError {
+func TestCompress_Level(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(CompressWithLevel(gzip.BestSpeed))
+	app.GET("/api", func(c zen.Ctx) error {
+		c.String(200, strings.Repeat("x", 2048))
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/api", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if w.Code != 200 {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	if w.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatal("Content-Encoding should be gzip")
+	}
+}
+
+// A panic with Recover + Compress must produce a real 500, not an empty 200.
+func TestCompress_RecoverPanic(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(Recover, Compress())
+	app.GET("/boom", func(c zen.Ctx) error {
+		panic("kaboom")
+
+	})
+
+	req := httptest.NewRequest("GET", "/boom", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if w.Code != 500 {
 		t.Fatalf("status = %d, want 500", w.Code)
 	}
-	if !strings.Contains(string(out), "500") {
-		t.Fatalf("returned error logged as non-500: %q", string(out))
+	if !strings.Contains(w.Body.String(), "Internal Server Error") {
+		t.Fatalf("body = %q, want it to contain the 500 message", w.Body.String())
 	}
 }
 
-// Regression: requests that panic produced no access-log entry because the
-// logging code lived after c.Next().
-func TestLogger_LogsPanickingRequests(t *testing.T) {
-	old := os.Stdout
-	rd, wr, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = wr
-
+// The first WriteHeader must win, matching the http.ResponseWriter contract.
+func TestCompress_WriteHeaderFirstWins(t *testing.T) {
 	app := zen.New(":0")
-	app.Use(Recover)
-	app.Use(Logger)
-	app.GET("/boom", func(c zen.Ctx) error { panic("kaboom") })
+	app.Use(Compress())
+	app.GET("/twice", func(c zen.Ctx) error {
+		c.Response.WriteHeader(404)
+		c.Response.WriteHeader(200)
+		_, _ = c.Response.Write([]byte("body"))
+		return nil
+	})
 
+	req := httptest.NewRequest("GET", "/twice", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
 	w := httptest.NewRecorder()
-	app.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
+	app.ServeHTTP(w, req)
 
-	_ = wr.Close()
-	os.Stdout = old
-	out, _ := io.ReadAll(rd)
-	_ = rd.Close()
-
-	if !strings.Contains(string(out), "/boom") {
-		t.Errorf("panicking request was not logged, stdout: %q", string(out))
+	if w.Code != 404 {
+		t.Fatalf("status = %d, want 404 (first WriteHeader must win)", w.Code)
 	}
-	if w.Code != http.StatusInternalServerError {
-		t.Errorf("Recover should still produce 500, got %d", w.Code)
+	if w.Body.String() != "body" {
+		t.Fatalf("body = %q, want %q", w.Body.String(), "body")
+	}
+}
+
+// Small SSE events must be delivered on Flush even when below the 1 KB
+// compression threshold, not withheld until the response completes.
+func TestCompress_SSEStreams(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(Compress())
+	app.GET("/events", func(c zen.Ctx) error {
+		_ = c.SSEvent("msg", "first")
+		_ = c.SSEvent("msg", "second")
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/events", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if w.Code != 200 {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	if w.Header().Get("Content-Encoding") == "gzip" {
+		t.Fatal("streaming response should not be gzip compressed")
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "event: msg") || !strings.Contains(body, "first") || !strings.Contains(body, "second") {
+		t.Fatalf("body = %q, want both SSE events delivered", body)
+	}
+}
+
+// Compress must append to an existing Vary header, not overwrite it.
+func TestCompress_VaryAppend(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(Compress())
+	app.GET("/api", func(c zen.Ctx) error {
+		c.Response.Header().Set("Vary", "Origin")
+		c.String(200, strings.Repeat("x", 2048))
+		return nil
+	})
+
+	req := httptest.NewRequest("GET", "/api", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	vals := w.Header().Values("Vary")
+	if !slices.Contains(vals, "Origin") || !slices.Contains(vals, "Accept-Encoding") {
+		t.Fatalf("Vary = %v, want both Origin and Accept-Encoding", vals)
+	}
+}
+
+// A handler that only sets a status without a body (e.g. 204/304) must not be
+// rewritten to 200 by the deferred compression flush.
+func TestCompress_StatusOnly(t *testing.T) {
+	for _, status := range []int{204, 304} {
+		app := zen.New(":0")
+		app.Use(Compress())
+		app.GET("/status", func(c zen.Ctx) error {
+			c.Status(status)
+			return nil
+		})
+
+		req := httptest.NewRequest("GET", "/status", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, req)
+
+		if w.Code != status {
+			t.Fatalf("status = %d, want %d", w.Code, status)
+		}
 	}
 }

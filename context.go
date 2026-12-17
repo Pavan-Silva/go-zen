@@ -6,6 +6,8 @@ import (
 	"sync"
 )
 
+// --- Request-scoped state ---
+
 // storeInlineEntries is the number of keys kept directly in ctxState before
 // falling back to a map. Handlers typically set one or two values (user,
 // request ID), so the common path needs no value-store allocation.
@@ -130,6 +132,8 @@ func releaseCtxState(state *ctxState) {
 	ctxStatePool.Put(state)
 }
 
+// --- Handler and context API ---
+
 // HandlerFunc handles a request or acts as middleware. A returned error is
 // passed to the engine or error handler unless a response is already committed
 // or an error response was rendered.
@@ -148,6 +152,8 @@ type Ctx struct {
 	state    *ctxState
 	fallback http.Handler
 }
+
+// --- Response and handler flow ---
 
 // Fail renders err through the response writer currently installed on c.
 // Middleware that replaces c.Response should call Fail before restoring it;
@@ -195,6 +201,8 @@ func (c *Ctx) Next() error {
 	c.next = next
 	return err
 }
+
+// --- Request-scoped values ---
 
 // Set stores a request-scoped value visible to every Ctx copy and to the
 // error handler.
