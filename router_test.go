@@ -561,6 +561,165 @@ func TestRouter_LiteralBracesInPattern(t *testing.T) {
 	}
 }
 
+func TestRouter_PatternAndParamsVisibleBeforeNext(t *testing.T) {
+	app := New(":0")
+
+	type observed struct {
+		pattern string
+		param   string
+	}
+	observe := func(c Ctx) observed {
+		return observed{pattern: c.Request.Pattern, param: c.Param("id")}
+	}
+	var globalBefore, globalAfter, groupBefore, groupAfter, routeBefore, routeAfter, handler observed
+
+	app.Use(func(c Ctx) error {
+		globalBefore = observe(c)
+		err := c.Next()
+		globalAfter = observe(c)
+		return err
+	})
+	group := app.Group("", func(c Ctx) error {
+		groupBefore = observe(c)
+		err := c.Next()
+		groupAfter = observe(c)
+		return err
+	})
+	group.GET("/users/{id}",
+		func(c Ctx) error {
+			routeBefore = observe(c)
+			err := c.Next()
+			routeAfter = observe(c)
+			return err
+		},
+		func(c Ctx) error {
+			handler = observe(c)
+			return c.String(http.StatusOK, "ok")
+		},
+	)
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/users/42", nil))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %q", w.Code, http.StatusOK, w.Body.String())
+	}
+	want := observed{pattern: "GET /users/{id}", param: "42"}
+	for _, check := range []struct {
+		name string
+		got  observed
+	}{
+		{"global-before", globalBefore},
+		{"global-after", globalAfter},
+		{"group-before", groupBefore},
+		{"group-after", groupAfter},
+		{"route-before", routeBefore},
+		{"route-after", routeAfter},
+		{"handler", handler},
+	} {
+		if check.got != want {
+			t.Errorf("%s = %+v, want %+v", check.name, check.got, want)
+		}
+	}
+}
+
+func TestRouter_OwnedDifferentialResponses(t *testing.T) {
+	patterns := []string{
+		"GET /users/{id}",
+		"GET /files/{path...}",
+		"GET /tree/",
+	}
+
+	mux := http.NewServeMux()
+	app := New(":0")
+	matched := func(c Ctx) error { return c.String(http.StatusOK, "matched") }
+
+	var wildcards []string
+	seenWildcard := map[string]bool{}
+	for _, pattern := range patterns {
+		p, err := parsePattern(pattern)
+		if err != nil {
+			t.Fatalf("parsePattern(%q): %v", pattern, err)
+		}
+		for _, name := range patternWildcards(p) {
+			if !seenWildcard[name] {
+				seenWildcard[name] = true
+				wildcards = append(wildcards, name)
+			}
+		}
+
+		mux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("matched"))
+		}))
+		app.router.addPattern(pattern, &routeEntry{chain: matched})
+	}
+
+	cases := []struct {
+		name   string
+		method string
+		target string
+		mutate func(*http.Request)
+	}{
+		{name: "matched", method: "GET", target: "/users/42"},
+		{name: "matched-multi-wildcard", method: "GET", target: "/files/a/b"},
+		{name: "not-found", method: "GET", target: "/missing"},
+		{name: "method-not-allowed", method: "POST", target: "/users/42"},
+		{name: "trailing-slash-redirect", method: "GET", target: "/tree?x=1"},
+		{name: "clean-path-redirect", method: "GET", target: "/users//42?x=1"},
+		{name: "clean-path-redirect-unmatched", method: "GET", target: "/missing//path"},
+		{name: "bad-request-http11", method: "GET", target: "/users/42", mutate: func(r *http.Request) {
+			r.RequestURI = "*"
+			r.Pattern = "preexisting"
+		}},
+		{name: "bad-request-http10", method: "GET", target: "/users/42", mutate: func(r *http.Request) {
+			r.RequestURI = "*"
+			r.Pattern = "preexisting"
+			r.Proto = "HTTP/1.0"
+			r.ProtoMajor, r.ProtoMinor = 1, 0
+		}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			muxReq := httptest.NewRequest(tc.method, tc.target, nil)
+			appReq := httptest.NewRequest(tc.method, tc.target, nil)
+			if tc.mutate != nil {
+				tc.mutate(muxReq)
+				tc.mutate(appReq)
+			}
+			muxW := httptest.NewRecorder()
+			appW := httptest.NewRecorder()
+			mux.ServeHTTP(muxW, muxReq)
+			app.ServeHTTP(appW, appReq)
+
+			if appW.Code != muxW.Code {
+				t.Fatalf("status = %d, ServeMux = %d", appW.Code, muxW.Code)
+			}
+			for _, name := range []string{
+				"Allow", "Location", "Content-Type", "Content-Length",
+				"X-Content-Type-Options", "Connection",
+			} {
+				if got, want := appW.Header().Get(name), muxW.Header().Get(name); got != want {
+					t.Errorf("%s header = %q, ServeMux = %q", name, got, want)
+				}
+			}
+			if appW.Body.String() != muxW.Body.String() {
+				t.Errorf("body = %q, ServeMux = %q", appW.Body.String(), muxW.Body.String())
+			}
+			if appReq.Pattern != muxReq.Pattern {
+				t.Errorf("request Pattern = %q, ServeMux = %q", appReq.Pattern, muxReq.Pattern)
+			}
+			for _, name := range wildcards {
+				if got, want := appReq.PathValue(name), muxReq.PathValue(name); got != want {
+					t.Errorf("path value %q = %q, ServeMux = %q", name, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestRouter_StaticFS_GETOverrideHandlesHEAD(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("static"), 0644); err != nil {

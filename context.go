@@ -23,6 +23,7 @@ type contextEntry struct {
 type ctxState struct {
 	committed     bool
 	errorRendered bool
+	match         routeMatch
 
 	mu      sync.RWMutex
 	n       int
@@ -97,7 +98,7 @@ func (s *ctxState) clone() *ctxState {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	cp := &ctxState{committed: s.committed, errorRendered: s.errorRendered}
+	cp := &ctxState{committed: s.committed, errorRendered: s.errorRendered, match: s.match}
 	if s.values != nil {
 		cp.values = make(map[string]any, len(s.values))
 		maps.Copy(cp.values, s.values)
@@ -124,6 +125,7 @@ func releaseCtxState(state *ctxState) {
 	}
 	state.committed = false
 	state.errorRendered = false
+	state.match = routeMatch{}
 	state.values = nil
 	// Only active inline entries can hold references. Clearing the whole array
 	// would add work to every request that never calls Set.
@@ -150,7 +152,6 @@ type Ctx struct {
 	next     HandlerFunc
 	engine   *Engine
 	state    *ctxState
-	fallback http.Handler
 }
 
 // --- Response and handler flow ---

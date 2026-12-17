@@ -258,6 +258,34 @@ func TestContext_Copy_NilStore(t *testing.T) {
 	}
 }
 
+func TestCtx_CopyPreservesRouting(t *testing.T) {
+	app := New(":0")
+	app.Use(func(c Ctx) error {
+		cp := c.Copy()
+		return cp.Next()
+	})
+
+	var gotPattern, gotParam string
+	app.GET("/users/{id}", func(c Ctx) error {
+		gotPattern = c.Request.Pattern
+		gotParam = c.Param("id")
+		return c.String(http.StatusOK, "ok")
+	})
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/users/42", nil))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %q", w.Code, http.StatusOK, w.Body.String())
+	}
+	if gotPattern != "GET /users/{id}" {
+		t.Fatalf("handler Pattern = %q, want %q", gotPattern, "GET /users/{id}")
+	}
+	if gotParam != "42" {
+		t.Fatalf("handler Param(id) = %q, want %q", gotParam, "42")
+	}
+}
+
 func TestNextRepeatsDownstreamChain(t *testing.T) {
 	app := New(":0")
 	var order []string

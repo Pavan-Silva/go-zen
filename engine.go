@@ -28,8 +28,7 @@ func DefaultConfig() Config {
 // validators, and limits before serving requests.
 type Engine struct {
 	RouterGroup
-	router             *http.ServeMux
-	routes             []routeRegistration
+	router             router
 	globalChain        HandlerFunc
 	server             *http.Server
 	shutdownTimeout    time.Duration
@@ -68,7 +67,6 @@ func New(addr string, config ...Config) *Engine {
 	}
 
 	e := &Engine{
-		router:             http.NewServeMux(),
 		shutdownTimeout:    cfg.ShutdownTimeout,
 		disableBanner:      cfg.DisableBanner,
 		maxRequestBody:     cfg.MaxRequestBodyBytes,
@@ -87,7 +85,6 @@ func New(addr string, config ...Config) *Engine {
 	}
 
 	e.RouterGroup = RouterGroup{prefix: "", engine: e, middleware: nil, root: true}
-	e.rebuildGlobalChain()
 
 	e.server = &http.Server{
 		Addr:              addr,

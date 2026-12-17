@@ -12,12 +12,6 @@ type Installer interface {
 	Install(*RouterGroup)
 }
 
-type routeRegistration struct {
-	pattern    string
-	middleware []HandlerFunc
-	handlers   []HandlerFunc
-}
-
 // RouterGroup groups routes under a common prefix with optional shared middleware.
 // An Engine embeds a root RouterGroup; Group creates child groups.
 type RouterGroup struct {
@@ -34,7 +28,6 @@ type RouterGroup struct {
 func (g *RouterGroup) Use(middleware ...HandlerFunc) {
 	g.middleware = append(g.middleware, middleware...)
 	if g.root {
-		g.engine.rebuildRouter()
 		g.engine.rebuildGlobalChain()
 	}
 }
@@ -140,14 +133,10 @@ func (g *RouterGroup) registerRoute(method, fullPath string, handlers []HandlerF
 		path = "/" + path
 	}
 	pattern := method + " " + path
-	e := g.engine
-	registration := routeRegistration{
-		pattern:    pattern,
-		middleware: slices.Clone(middleware),
-		handlers:   slices.Clone(handlers),
-	}
-	e.router.Handle(pattern, e.newRouteAdapter(registration))
-	e.routes = append(e.routes, registration)
+	chain := make([]HandlerFunc, 0, len(middleware)+len(handlers))
+	chain = append(chain, middleware...)
+	chain = append(chain, handlers...)
+	g.engine.router.addPattern(pattern, &routeEntry{chain: compileChain(chain)})
 }
 
 // ensureLeadingSlash adds a leading slash (if absent) and strips trailing

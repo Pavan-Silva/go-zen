@@ -9,38 +9,76 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(e.RouterGroup.middleware) == 0 {
-		if e.maxRequestBody > 0 {
-			if r.ContentLength > e.maxRequestBody {
-				e.handleError(w, r, entityTooLargeError())
-				return
-			}
-			if r.Body != nil {
-				r.Body = http.MaxBytesReader(w, r.Body, e.maxRequestBody)
-			}
-		}
-		e.router.ServeHTTP(w, r)
-		return
-	}
+	state := acquireCtxState()
+	defer releaseCtxState(state)
 
-	handler, _ := e.router.Handler(r)
-	c := Ctx{Response: w, Request: r, engine: e, state: acquireCtxState(), fallback: handler}
-	defer releaseCtxState(c.state)
-	if route, ok := handler.(*handlerAdapter); ok {
-		setPathParams(r, route.params)
-		if err := route.chain(c); err != nil {
-			_ = c.Fail(err)
-		}
-		return
+	m := e.router.match(r)
+	applyRouteMatchMetadata(r, m)
+	state.match = m
+
+	c := Ctx{Response: w, Request: r, engine: e, state: state}
+	chain := e.globalChain
+	if chain == nil {
+		chain = e.dispatch
 	}
-	if err := e.globalChain(c); err != nil {
+	if err := chain(c); err != nil {
 		_ = c.Fail(err)
 	}
 }
 
-func (e *Engine) checkRequestBody(c Ctx) error {
-	if c.Request == nil {
-		return c.Next()
+// applyRouteMatchMetadata copies the routing match onto r. Matched routes set
+// Request.Pattern and path values; redirects set or clear Request.Pattern;
+// unmatched and method-not-allowed outcomes clear it; asterisk-form bad
+// requests leave it untouched, matching ServeMux.
+func applyRouteMatchMetadata(r *http.Request, m routeMatch) {
+	if r == nil {
+		return
+	}
+	switch m.kind {
+	case matchRoute:
+		if m.route == nil {
+			r.Pattern = ""
+			return
+		}
+		r.Pattern = m.route.pattern
+		for i, name := range m.route.wildcards {
+			if i >= len(m.params) {
+				break
+			}
+			r.SetPathValue(name, m.params[i])
+		}
+	case matchRedirect:
+		r.Pattern = m.redirectPattern
+	case matchNotFound, matchMethodNotAllowed:
+		r.Pattern = ""
+	case matchBadRequest:
+		// ServeMux rejects asterisk-form requests before matching, so it
+		// leaves Request.Pattern untouched.
+	}
+}
+
+// dispatch enforces the request body limit, then runs the matched route chain
+// or writes the router outcome.
+func (e *Engine) dispatch(c Ctx) error {
+	if err := e.checkRequestBodyLimit(c); err != nil {
+		return err
+	}
+	var m routeMatch
+	if c.state != nil {
+		m = c.state.match
+	}
+	if m.kind == matchRoute && m.route != nil && m.route.chain != nil {
+		return m.route.chain(c)
+	}
+	return writeRouteOutcome(c, m)
+}
+
+// checkRequestBodyLimit rejects declared oversized bodies and wraps the body
+// with http.MaxBytesReader for streaming reads. A non-positive limit leaves
+// request bodies unlimited.
+func (e *Engine) checkRequestBodyLimit(c Ctx) error {
+	if e.maxRequestBody <= 0 || c.Request == nil {
+		return nil
 	}
 	if c.Request.ContentLength > e.maxRequestBody {
 		return entityTooLargeError()
@@ -48,28 +86,40 @@ func (e *Engine) checkRequestBody(c Ctx) error {
 	if c.Request.Body != nil {
 		c.Request.Body = http.MaxBytesReader(c.Response, c.Request.Body, e.maxRequestBody)
 	}
-	return c.Next()
-}
-
-func (e *Engine) serveFallback(c Ctx) error {
-	c.fallback.ServeHTTP(c.Response, c.Request)
 	return nil
 }
 
-func (e *Engine) rebuildGlobalChain() {
-	chain := make([]HandlerFunc, 0, len(e.RouterGroup.middleware)+2)
-	chain = append(chain, e.RouterGroup.middleware...)
-	if e.maxRequestBody > 0 {
-		chain = append(chain, e.checkRequestBody)
+// writeRouteOutcome writes ServeMux-compatible responses for requests that did
+// not select a route and marks the response committed so errors are not
+// rendered over the outcome.
+func writeRouteOutcome(c Ctx, m routeMatch) error {
+	switch m.kind {
+	case matchMethodNotAllowed:
+		c.Response.Header().Set("Allow", m.allow)
+		http.Error(c.Response, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+	case matchRedirect:
+		http.Redirect(c.Response, c.Request, m.redirectURL, http.StatusTemporaryRedirect)
+	case matchBadRequest:
+		if c.Request != nil && c.Request.ProtoAtLeast(1, 1) {
+			c.Response.Header().Set("Connection", "close")
+		}
+		c.Response.WriteHeader(http.StatusBadRequest)
+	default:
+		http.NotFound(c.Response, c.Request)
 	}
-	chain = append(chain, e.serveFallback)
-	e.globalChain = compileChain(chain)
+	c.markCommitted()
+	return nil
 }
 
-func (e *Engine) rebuildRouter() {
-	router := http.NewServeMux()
-	for _, route := range e.routes {
-		router.Handle(route.pattern, e.newRouteAdapter(route))
+// rebuildGlobalChain compiles root middleware around dispatch. It leaves the
+// chain nil when no root middleware is registered.
+func (e *Engine) rebuildGlobalChain() {
+	if len(e.RouterGroup.middleware) == 0 {
+		e.globalChain = nil
+		return
 	}
-	e.router = router
+	chain := make([]HandlerFunc, 0, len(e.RouterGroup.middleware)+1)
+	chain = append(chain, e.RouterGroup.middleware...)
+	chain = append(chain, e.dispatch)
+	e.globalChain = compileChain(chain)
 }
