@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path"
 	"strings"
 	"testing"
 )
@@ -510,6 +511,36 @@ func TestRouterMatchBadRequest(t *testing.T) {
 				t.Fatalf("kind = %d, want matchBadRequest", m.kind)
 			}
 		})
+	}
+}
+
+func TestCleanPathMatchesSlowPath(t *testing.T) {
+	reference := func(p string) string {
+		if p == "" {
+			return "/"
+		}
+		if p[0] != '/' {
+			p = "/" + p
+		}
+		np := path.Clean(p)
+		if p[len(p)-1] == '/' && np != "/" {
+			if len(p) == len(np)+1 && strings.HasPrefix(p, np) {
+				np = p
+			} else {
+				np += "/"
+			}
+		}
+		return np
+	}
+	paths := []string{
+		"", "a", "a/", "/", "/a", "/a/", "/a//", "//", "//a", "/a//b",
+		"/a/./b", "/a/../b", "/a/.", "/a/..", "/a/...", "/a/b", "/a/b/",
+		"/a/b//", "/./", "/../", "/a//b/", "/a%2Fb/..", "/a%2Fb/./c",
+	}
+	for _, p := range paths {
+		if got, want := cleanPath(p), reference(p); got != want {
+			t.Errorf("cleanPath(%q) = %q, want %q", p, got, want)
+		}
 	}
 }
 

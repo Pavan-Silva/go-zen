@@ -23,9 +23,17 @@ import (
 // match returns the result of matching r against rt's routing tree. It does
 // not write a response and does not modify r.
 func (rt *router) match(r *http.Request) routeMatch {
+	var m routeMatch
+	rt.matchInto(r, &m)
+	return m
+}
+
+// matchInto writes the result of matching r into m without modifying r.
+func (rt *router) matchInto(r *http.Request, m *routeMatch) {
 	if r.RequestURI == "*" {
 		// ServeMux rejects the asterisk-form request target before matching.
-		return routeMatch{kind: matchBadRequest}
+		*m = routeMatch{kind: matchBadRequest}
+		return
 	}
 
 	host := r.URL.Host
@@ -39,19 +47,22 @@ func (rt *router) match(r *http.Request) routeMatch {
 		// but the path canonicalization does not.
 		_, _, u := rt.matchOrRedirect(host, r.Method, path, r.URL)
 		if u != nil {
-			return routeMatch{
+			*m = routeMatch{
 				kind:            matchRedirect,
 				redirectURL:     u.String(),
 				redirectPattern: u.Path,
 			}
+			return
 		}
 		// Redo the match, this time with r.Host instead of r.URL.Host.
 		// Pass a nil URL to skip the trailing-slash redirect logic.
 		n, matches, _ := rt.matchOrRedirect(r.Host, r.Method, path, nil)
 		if n == nil {
-			return rt.notFoundOrMethodNotAllowed(host, path)
+			*m = rt.notFoundOrMethodNotAllowed(host, path)
+			return
 		}
-		return routeMatch{kind: matchRoute, route: n.route, params: matches}
+		*m = routeMatch{kind: matchRoute, route: n.route, params: matches}
+		return
 	}
 
 	// All other requests have any port stripped and path cleaned
@@ -63,11 +74,12 @@ func (rt *router) match(r *http.Request) routeMatch {
 	// redirect for /tree/.
 	n, matches, redirectTo := rt.matchOrRedirect(host, r.Method, path, r.URL)
 	if redirectTo != nil {
-		return routeMatch{
+		*m = routeMatch{
 			kind:            matchRedirect,
 			redirectURL:     redirectTo.String(),
 			redirectPattern: n.pattern.String(),
 		}
+		return
 	}
 	if path != escapedPath {
 		// Redirect to cleaned path.
@@ -76,16 +88,18 @@ func (rt *router) match(r *http.Request) routeMatch {
 			patStr = n.pattern.String()
 		}
 		u := urlFromEscaped(path, r.URL.RawQuery)
-		return routeMatch{
+		*m = routeMatch{
 			kind:            matchRedirect,
 			redirectURL:     u.String(),
 			redirectPattern: patStr,
 		}
+		return
 	}
 	if n == nil {
-		return rt.notFoundOrMethodNotAllowed(host, path)
+		*m = rt.notFoundOrMethodNotAllowed(host, path)
+		return
 	}
-	return routeMatch{kind: matchRoute, route: n.route, params: matches}
+	*m = routeMatch{kind: matchRoute, route: n.route, params: matches}
 }
 
 // notFoundOrMethodNotAllowed distinguishes a 404 from a 405 for a request that

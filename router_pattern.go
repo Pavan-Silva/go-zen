@@ -199,6 +199,9 @@ func isValidWildcardName(s string) bool {
 }
 
 func pathUnescape(path string) string {
+	if strings.IndexByte(path, '%') < 0 {
+		return path
+	}
 	u, err := url.PathUnescape(path)
 	if err != nil {
 		// Invalidly escaped path; use the original
@@ -258,6 +261,9 @@ func cleanPath(p string) string {
 	if p[0] != '/' {
 		p = "/" + p
 	}
+	if isCleanPath(p) {
+		return p
+	}
 	np := path.Clean(p)
 	// path.Clean removes trailing slash except for root;
 	// put the trailing slash back if necessary.
@@ -270,6 +276,31 @@ func cleanPath(p string) string {
 		}
 	}
 	return np
+}
+
+// isCleanPath reports whether cleanPath(p) would return p unchanged for an
+// absolute path p. It avoids path.Clean work for the common already-clean path.
+func isCleanPath(p string) bool {
+	if p == "/" {
+		return true
+	}
+	for i := 1; i < len(p); {
+		start := i
+		for i < len(p) && p[i] != '/' {
+			i++
+		}
+		seg := p[start:i]
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+		if i < len(p) {
+			i++
+			if i == len(p) {
+				return true
+			}
+		}
+	}
+	return true
 }
 
 // relationship is a relationship between two patterns, p1 and p2.

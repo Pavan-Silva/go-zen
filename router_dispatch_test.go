@@ -17,7 +17,7 @@ func TestRouter_ApplyRouteMatchMetadata(t *testing.T) {
 			route:  &routeEntry{pattern: "GET /users/{id}", wildcards: []string{"id"}},
 			params: []string{"42"},
 		}
-		applyRouteMatchMetadata(r, m)
+		applyRouteMatchMetadata(r, &m)
 		if r.Pattern != "GET /users/{id}" || r.PathValue("id") != "42" {
 			t.Fatalf("Pattern = %q, id = %q; want GET /users/{id}, 42", r.Pattern, r.PathValue("id"))
 		}
@@ -25,11 +25,11 @@ func TestRouter_ApplyRouteMatchMetadata(t *testing.T) {
 
 	t.Run("redirect sets and clears pattern", func(t *testing.T) {
 		r := httptest.NewRequest("GET", "/tree", nil)
-		applyRouteMatchMetadata(r, routeMatch{kind: matchRedirect, redirectPattern: "GET /tree/"})
+		applyRouteMatchMetadata(r, &routeMatch{kind: matchRedirect, redirectPattern: "GET /tree/"})
 		if r.Pattern != "GET /tree/" {
 			t.Fatalf("Pattern = %q, want GET /tree/", r.Pattern)
 		}
-		applyRouteMatchMetadata(r, routeMatch{kind: matchRedirect})
+		applyRouteMatchMetadata(r, &routeMatch{kind: matchRedirect})
 		if r.Pattern != "" {
 			t.Fatalf("Pattern = %q, want empty", r.Pattern)
 		}
@@ -39,7 +39,7 @@ func TestRouter_ApplyRouteMatchMetadata(t *testing.T) {
 		t.Run("clears pattern", func(t *testing.T) {
 			r := httptest.NewRequest("GET", "/x", nil)
 			r.Pattern = "GET /old"
-			applyRouteMatchMetadata(r, routeMatch{kind: kind})
+			applyRouteMatchMetadata(r, &routeMatch{kind: kind})
 			if r.Pattern != "" {
 				t.Fatalf("Pattern = %q, want empty", r.Pattern)
 			}
@@ -49,11 +49,11 @@ func TestRouter_ApplyRouteMatchMetadata(t *testing.T) {
 	t.Run("bad request leaves pattern untouched", func(t *testing.T) {
 		r := httptest.NewRequest("GET", "/x", nil)
 		r.Pattern = "GET /keep"
-		applyRouteMatchMetadata(r, routeMatch{kind: matchBadRequest})
+		applyRouteMatchMetadata(r, &routeMatch{kind: matchBadRequest})
 		if r.Pattern != "GET /keep" {
 			t.Fatalf("Pattern = %q, want GET /keep", r.Pattern)
 		}
-		applyRouteMatchMetadata(nil, routeMatch{kind: matchRoute})
+		applyRouteMatchMetadata(nil, &routeMatch{kind: matchRoute})
 	})
 }
 

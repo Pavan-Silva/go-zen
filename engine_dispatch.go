@@ -12,16 +12,23 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	state := acquireCtxState()
 	defer releaseCtxState(state)
 
-	m := e.router.match(r)
-	applyRouteMatchMetadata(r, m)
-	state.match = m
+	if e.globalChain == nil {
+		var m routeMatch
+		e.router.matchInto(r, &m)
+		applyRouteMatchMetadata(r, &m)
+
+		c := Ctx{Response: w, Request: r, engine: e, state: state}
+		if err := e.dispatchMatched(c, &m); err != nil {
+			_ = c.Fail(err)
+		}
+		return
+	}
+
+	e.router.matchInto(r, &state.match)
+	applyRouteMatchMetadata(r, &state.match)
 
 	c := Ctx{Response: w, Request: r, engine: e, state: state}
-	chain := e.globalChain
-	if chain == nil {
-		chain = e.dispatch
-	}
-	if err := chain(c); err != nil {
+	if err := e.globalChain(c); err != nil {
 		_ = c.Fail(err)
 	}
 }
@@ -30,7 +37,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // Request.Pattern and path values; redirects set or clear Request.Pattern;
 // unmatched and method-not-allowed outcomes clear it; asterisk-form bad
 // requests leave it untouched, matching ServeMux.
-func applyRouteMatchMetadata(r *http.Request, m routeMatch) {
+func applyRouteMatchMetadata(r *http.Request, m *routeMatch) {
 	if r == nil {
 		return
 	}
@@ -57,15 +64,22 @@ func applyRouteMatchMetadata(r *http.Request, m routeMatch) {
 	}
 }
 
-// dispatch enforces the request body limit, then runs the matched route chain
-// or writes the router outcome.
+// dispatch runs the request stored on the shared Ctx state after root
+// middleware has had a chance to wrap it.
 func (e *Engine) dispatch(c Ctx) error {
-	if err := e.checkRequestBodyLimit(c); err != nil {
-		return err
+	if c.state == nil {
+		return e.dispatchMatched(c, &routeMatch{})
 	}
-	var m routeMatch
-	if c.state != nil {
-		m = c.state.match
+	return e.dispatchMatched(c, &c.state.match)
+}
+
+// dispatchMatched enforces the request body limit, then runs the matched route
+// chain or writes the router outcome.
+func (e *Engine) dispatchMatched(c Ctx, m *routeMatch) error {
+	if e.maxRequestBody > 0 {
+		if err := e.checkRequestBodyLimit(c); err != nil {
+			return err
+		}
 	}
 	if m.kind == matchRoute && m.route != nil && m.route.chain != nil {
 		return m.route.chain(c)
@@ -92,7 +106,7 @@ func (e *Engine) checkRequestBodyLimit(c Ctx) error {
 // writeRouteOutcome writes ServeMux-compatible responses for requests that did
 // not select a route and marks the response committed so errors are not
 // rendered over the outcome.
-func writeRouteOutcome(c Ctx, m routeMatch) error {
+func writeRouteOutcome(c Ctx, m *routeMatch) error {
 	switch m.kind {
 	case matchMethodNotAllowed:
 		c.Response.Header().Set("Allow", m.allow)
