@@ -16,6 +16,29 @@ type routeEntry struct {
 	chain     HandlerFunc
 }
 
+// matchKind identifies the outcome of matching a request against the routing
+// tree. The zero value is matchNotFound.
+type matchKind uint8
+
+const (
+	matchNotFound matchKind = iota
+	matchRoute
+	matchMethodNotAllowed
+	matchRedirect
+	matchBadRequest
+)
+
+// routeMatch is the structured result of matching an HTTP request against a
+// router's tree.
+type routeMatch struct {
+	kind            matchKind
+	route           *routeEntry
+	params          []string
+	redirectURL     string
+	redirectPattern string
+	allow           string
+}
+
 // addPattern parses pattern, rejects nil entries and conflicting patterns by
 // panicking, records the parsed pattern and wildcard names on entry, and adds
 // the route to the tree and index.
