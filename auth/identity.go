@@ -43,7 +43,7 @@ func Middleware(authenticator Authenticator, skip ...zen.SkipFunc) zen.HandlerFu
 		skipper = skip[0]
 	}
 
-	return func(c zen.Ctx) error {
+	return func(c *zen.Ctx) error {
 		if skipper != nil && skipper(c.Request) {
 			return c.Next()
 		}
@@ -65,7 +65,7 @@ func Middleware(authenticator Authenticator, skip ...zen.SkipFunc) zen.HandlerFu
 
 // GetUser retrieves the authenticated user from the context. Returns nil if
 // no user was authenticated or the stored value has the wrong type.
-func GetUser(c zen.Ctx) *User {
+func GetUser(c *zen.Ctx) *User {
 	if userVal, ok := c.Get("user"); ok && userVal != nil {
 		if user, ok := userVal.(*User); ok {
 			return user
@@ -76,7 +76,7 @@ func GetUser(c zen.Ctx) *User {
 
 // GetClaim retrieves a claim value from the authenticated user. Returns
 // nil, false if no user is authenticated or the claim is missing.
-func GetClaim(c zen.Ctx, key string) (any, bool) {
+func GetClaim(c *zen.Ctx, key string) (any, bool) {
 	u := GetUser(c)
 	if u == nil {
 		return nil, false
@@ -88,12 +88,12 @@ func GetClaim(c zen.Ctx, key string) (any, bool) {
 // RequireClaim creates middleware that requires a specific user claim value.
 // It must be used after Middleware. At most one custom error handler may be
 // passed; more than one is a misconfiguration and panics.
-func RequireClaim(key string, expected any, onError ...func(zen.Ctx) error) zen.HandlerFunc {
+func RequireClaim(key string, expected any, onError ...func(*zen.Ctx) error) zen.HandlerFunc {
 	if len(onError) > 1 {
 		panic("auth: RequireClaim accepts at most one error handler")
 	}
 
-	return authorize(func(c zen.Ctx) bool {
+	return authorize(func(c *zen.Ctx) bool {
 		value, exists := GetClaim(c, key)
 		return exists && equalClaims(value, expected)
 	}, onError...)
@@ -101,15 +101,15 @@ func RequireClaim(key string, expected any, onError ...func(zen.Ctx) error) zen.
 
 // authorize returns middleware that denies the request with 403 via onError
 // when no authenticated *User is present or check reports unauthorized.
-func authorize(check func(zen.Ctx) bool, onError ...func(zen.Ctx) error) zen.HandlerFunc {
-	errFunc := func(c zen.Ctx) error {
+func authorize(check func(*zen.Ctx) bool, onError ...func(*zen.Ctx) error) zen.HandlerFunc {
+	errFunc := func(c *zen.Ctx) error {
 		return zen.NewHTTPError(http.StatusForbidden, http.StatusText(http.StatusForbidden))
 	}
 	if len(onError) > 0 && onError[0] != nil {
 		errFunc = onError[0]
 	}
 
-	return func(c zen.Ctx) error {
+	return func(c *zen.Ctx) error {
 		if GetUser(c) == nil || !check(c) {
 			return errFunc(c)
 		}

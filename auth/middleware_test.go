@@ -28,7 +28,7 @@ func TestMiddleware_Success(t *testing.T) {
 	}))
 
 	var captured *User
-	app.GET("/protected", func(c zen.Ctx) error {
+	app.GET("/protected", func(c *zen.Ctx) error {
 		captured = GetUser(c)
 		return c.String(200, "ok")
 	})
@@ -47,7 +47,7 @@ func TestMiddleware_Success(t *testing.T) {
 func TestMiddleware_Failure(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Middleware(&testAuthenticator{err: errUnauth}))
-	app.GET("/protected", func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/protected", func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
@@ -60,7 +60,7 @@ func TestMiddleware_Failure(t *testing.T) {
 func TestMiddleware_FailureUsesJSONError(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Middleware(&testAuthenticator{err: errUnauth}))
-	app.GET("/protected", func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/protected", func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
@@ -81,7 +81,7 @@ func TestMiddleware_BasicAuthChallenge(t *testing.T) {
 	app.Use(Middleware(&BasicAuth{Realm: "admin", Validate: func(string, string) (*User, error) {
 		return nil, errUnauth
 	}}))
-	app.GET("/protected", func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/protected", func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/protected", nil))
@@ -99,7 +99,7 @@ func TestMiddleware_Skip(t *testing.T) {
 	app.Use(Middleware(&testAuthenticator{err: errUnauth}, SkipPaths("/public")))
 
 	var captured bool
-	app.GET("/public", func(c zen.Ctx) error {
+	app.GET("/public", func(c *zen.Ctx) error {
 		captured = true
 		return c.String(200, "ok")
 	})
@@ -139,12 +139,12 @@ func TestRequireClaim_PanicsOnMultipleErrorHandlers(t *testing.T) {
 			t.Fatal("RequireClaim should panic on more than one error handler")
 		}
 	}()
-	RequireClaim("tenant", "acme", func(zen.Ctx) error { return nil }, func(zen.Ctx) error { return nil })
+	RequireClaim("tenant", "acme", func(*zen.Ctx) error { return nil }, func(*zen.Ctx) error { return nil })
 }
 
 func TestGetUser_Nil(t *testing.T) {
 	app := zen.New(":0")
-	app.GET("/no-auth", func(c zen.Ctx) error {
+	app.GET("/no-auth", func(c *zen.Ctx) error {
 		if u := GetUser(c); u != nil {
 			t.Fatal("GetUser should return nil when not authenticated")
 		}
@@ -158,7 +158,7 @@ func TestGetClaim(t *testing.T) {
 	app.Use(Middleware(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Claims: map[string]any{"tenant": "acme"}},
 	}))
-	app.GET("/claim", func(c zen.Ctx) error {
+	app.GET("/claim", func(c *zen.Ctx) error {
 		value, ok := GetClaim(c, "tenant")
 		if !ok || value != "acme" {
 			t.Fatalf("GetClaim = %v, %v; want acme, true", value, ok)
@@ -180,11 +180,11 @@ func TestGetUserInErrorHandler(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Middleware(&testAuthenticator{user: &User{ID: "1"}}))
 	var seen *User
-	app.ErrorHandler = func(c zen.Ctx, _ error) {
+	app.ErrorHandler = func(c *zen.Ctx, _ error) {
 		seen = GetUser(c)
 		_ = c.String(http.StatusInternalServerError, "handled")
 	}
-	app.GET("/boom", func(_ zen.Ctx) error { return errUnauth })
+	app.GET("/boom", func(_ *zen.Ctx) error { return errUnauth })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
@@ -195,7 +195,7 @@ func TestGetUserInErrorHandler(t *testing.T) {
 
 func TestGetClaim_NoUser(t *testing.T) {
 	app := zen.New(":0")
-	app.GET("/no-auth", func(c zen.Ctx) error {
+	app.GET("/no-auth", func(c *zen.Ctx) error {
 		if _, ok := GetClaim(c, "tenant"); ok {
 			t.Fatal("GetClaim should be empty without an authenticated user")
 		}
@@ -209,7 +209,7 @@ func TestRequireClaim_AllowsMatchingClaim(t *testing.T) {
 	app.Use(Middleware(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Claims: map[string]any{"tenant": "acme"}},
 	}))
-	app.GET("/documents", RequireClaim("tenant", "acme"), func(c zen.Ctx) error {
+	app.GET("/documents", RequireClaim("tenant", "acme"), func(c *zen.Ctx) error {
 		return c.String(200, "ok")
 	})
 
@@ -225,7 +225,7 @@ func TestRequireClaim_DeniesMismatchedClaim(t *testing.T) {
 	app.Use(Middleware(&testAuthenticator{
 		user: &User{ID: "1", Username: "john", Claims: map[string]any{"tenant": "other"}},
 	}))
-	app.GET("/documents", RequireClaim("tenant", "acme"), func(c zen.Ctx) error {
+	app.GET("/documents", RequireClaim("tenant", "acme"), func(c *zen.Ctx) error {
 		return c.String(200, "ok")
 	})
 
@@ -258,11 +258,11 @@ func TestRequireClaim_CustomErrorHandler(t *testing.T) {
 
 	called := false
 	app.GET("/admin",
-		RequireClaim("tenant", "acme", func(c zen.Ctx) error {
+		RequireClaim("tenant", "acme", func(c *zen.Ctx) error {
 			called = true
 			return c.String(http.StatusTeapot, "custom denial")
 		}),
-		func(c zen.Ctx) error {
+		func(c *zen.Ctx) error {
 			t.Error("downstream handler ran after a failed claim check")
 			return nil
 		},

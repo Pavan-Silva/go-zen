@@ -8,7 +8,7 @@ import (
 )
 
 func authorize(check func(*auth.User) bool) zen.HandlerFunc {
-	return func(c zen.Ctx) error {
+	return func(c *zen.Ctx) error {
 		user := auth.GetUser(c)
 		if user == nil || !check(user) {
 			return zen.NewHTTPError(http.StatusForbidden, http.StatusText(http.StatusForbidden))

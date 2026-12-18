@@ -18,7 +18,7 @@ import (
 // The returned roles must include every role definition needed to evaluate the
 // requested names, including inherited parent roles. Returning unknown names is
 // harmless; missing definitions grant no permissions.
-type RoleResolver func(c zen.Ctx, roles []string) ([]Role, error)
+type RoleResolver func(c *zen.Ctx, roles []string) ([]Role, error)
 
 // ResolverConfig configures a dynamic role resolver.
 type ResolverConfig struct {
@@ -33,7 +33,7 @@ type ResolverConfig struct {
 	// comma-joined role names. For tenant-specific roles, provide a key that
 	// includes tenant scope (for example tenantID + "|" + rolesKey).
 	// Returning an empty key disables caching for that request.
-	CacheKey func(zen.Ctx, []string) string
+	CacheKey func(*zen.Ctx, []string) string
 
 	// MaxEntries limits cached authorizers. Zero means no limit.
 	MaxEntries int
@@ -52,7 +52,7 @@ type ResolverConfig struct {
 type Resolver struct {
 	resolve     RoleResolver
 	ttl         time.Duration
-	cacheKey    func(zen.Ctx, []string) string
+	cacheKey    func(*zen.Ctx, []string) string
 	maxEntries  int
 	onError     func(error)
 	errorStatus int
@@ -97,7 +97,7 @@ func NewResolver(cfg ResolverConfig) *Resolver {
 	}
 }
 
-func defaultResolverCacheKey(_ zen.Ctx, roles []string) string {
+func defaultResolverCacheKey(_ *zen.Ctx, roles []string) string {
 	if len(roles) == 0 {
 		return ""
 	}
@@ -109,7 +109,7 @@ func defaultResolverCacheKey(_ zen.Ctx, roles []string) string {
 
 // AuthorizerFor resolves and returns an Authorizer for the request's roles.
 // When caching is enabled, cached results may be returned.
-func (r *Resolver) AuthorizerFor(c zen.Ctx, roles []string) (*Authorizer, error) {
+func (r *Resolver) AuthorizerFor(c *zen.Ctx, roles []string) (*Authorizer, error) {
 	if r == nil || r.resolve == nil {
 		return WithRoles(), nil
 	}
@@ -144,7 +144,7 @@ func (r *Resolver) AuthorizerFor(c zen.Ctx, roles []string) (*Authorizer, error)
 	return authz, nil
 }
 
-func (r *Resolver) resolveAuthorizer(c zen.Ctx, roles []string) (*Authorizer, error) {
+func (r *Resolver) resolveAuthorizer(c *zen.Ctx, roles []string) (*Authorizer, error) {
 	defs, err := r.resolve(c, roles)
 	if err != nil {
 		return nil, err
@@ -201,7 +201,7 @@ func (r *Resolver) reportErr(err error) {
 	r.onError(err)
 }
 
-func (r *Resolver) resolveUserAuthorizer(c zen.Ctx) (*auth.User, *Authorizer, error) {
+func (r *Resolver) resolveUserAuthorizer(c *zen.Ctx) (*auth.User, *Authorizer, error) {
 	user := auth.GetUser(c)
 	if user == nil {
 		return nil, nil, nil
@@ -215,7 +215,7 @@ func (r *Resolver) resolveUserAuthorizer(c zen.Ctx) (*auth.User, *Authorizer, er
 }
 
 func (r *Resolver) authorize(check func(*Authorizer, *auth.User) bool) zen.HandlerFunc {
-	return func(c zen.Ctx) error {
+	return func(c *zen.Ctx) error {
 		user, authz, err := r.resolveUserAuthorizer(c)
 		if err != nil {
 			return zen.NewHTTPError(r.errorStatus, http.StatusText(r.errorStatus))

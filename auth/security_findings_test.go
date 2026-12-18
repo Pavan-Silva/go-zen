@@ -23,7 +23,7 @@ func TestMiddleware_RejectsNilUser(t *testing.T) {
 	app.Use(Middleware(&testAuthenticator{}))
 
 	var nextCalled bool
-	app.GET("/protected", func(c zen.Ctx) error {
+	app.GET("/protected", func(c *zen.Ctx) error {
 		nextCalled = true
 		return c.String(http.StatusOK, "ok")
 	})

@@ -14,7 +14,7 @@ import (
 func TestResolverRequirePermission(t *testing.T) {
 	var calls atomic.Int32
 	resolver := NewResolver(ResolverConfig{
-		Resolve: func(c zen.Ctx, roles []string) ([]Role, error) {
+		Resolve: func(c *zen.Ctx, roles []string) ([]Role, error) {
 			calls.Add(1)
 			// tenant from metadata; only tenant-a has editor
 			user := auth.GetUser(c)
@@ -26,7 +26,7 @@ func TestResolverRequirePermission(t *testing.T) {
 	})
 
 	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"editor"}, Claims: map[string]any{"tenant": "a"}})
-	app.GET("/posts", resolver.RequirePermission("posts:write"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/posts", resolver.RequirePermission("posts:write"), func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/posts", nil))
@@ -40,12 +40,12 @@ func TestResolverRequirePermission(t *testing.T) {
 
 func TestResolverDeniesUnknownTenantRole(t *testing.T) {
 	resolver := NewResolver(ResolverConfig{
-		Resolve: func(c zen.Ctx, roles []string) ([]Role, error) {
+		Resolve: func(c *zen.Ctx, roles []string) ([]Role, error) {
 			return []Role{{Name: "viewer", Permissions: []string{"posts:read"}}}, nil
 		},
 	})
 	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"editor"}, Claims: map[string]any{"tenant": "b"}})
-	app.GET("/posts", resolver.RequirePermission("posts:write"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/posts", resolver.RequirePermission("posts:write"), func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/posts", nil))
@@ -58,21 +58,21 @@ func TestResolverCache(t *testing.T) {
 	var calls atomic.Int32
 	resolver := NewResolver(ResolverConfig{
 		CacheTTL: time.Minute,
-		CacheKey: func(c zen.Ctx, roles []string) string {
+		CacheKey: func(c *zen.Ctx, roles []string) string {
 			u := auth.GetUser(c)
 			if u == nil {
 				return ""
 			}
 			return u.Claims["tenant"].(string) + "|editor"
 		},
-		Resolve: func(c zen.Ctx, roles []string) ([]Role, error) {
+		Resolve: func(c *zen.Ctx, roles []string) ([]Role, error) {
 			calls.Add(1)
 			return []Role{{Name: "editor", Permissions: []string{"posts:write"}}}, nil
 		},
 	})
 
 	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"editor"}, Claims: map[string]any{"tenant": "a"}})
-	app.GET("/posts", resolver.RequirePermission("posts:write"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/posts", resolver.RequirePermission("posts:write"), func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 	for i := 0; i < 2; i++ {
 		w := httptest.NewRecorder()
@@ -89,14 +89,14 @@ func TestResolverCache(t *testing.T) {
 func TestResolverResolveError(t *testing.T) {
 	var gotErr atomic.Int32
 	resolver := NewResolver(ResolverConfig{
-		Resolve: func(c zen.Ctx, roles []string) ([]Role, error) {
+		Resolve: func(c *zen.Ctx, roles []string) ([]Role, error) {
 			return nil, http.ErrAbortHandler
 		},
 		OnError:     func(error) { gotErr.Add(1) },
 		ErrorStatus: http.StatusServiceUnavailable,
 	})
 	app := engineWithUser(&auth.User{ID: "1", Roles: []string{"editor"}})
-	app.GET("/posts", resolver.RequirePermission("posts:write"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/posts", resolver.RequirePermission("posts:write"), func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/posts", nil))
@@ -109,11 +109,11 @@ func TestResolverResolveError(t *testing.T) {
 }
 
 func TestResolverNoUserForbidden(t *testing.T) {
-	resolver := NewResolver(ResolverConfig{Resolve: func(c zen.Ctx, roles []string) ([]Role, error) {
+	resolver := NewResolver(ResolverConfig{Resolve: func(c *zen.Ctx, roles []string) ([]Role, error) {
 		return []Role{{Name: "editor", Permissions: []string{"posts:write"}}}, nil
 	}})
 	app := zen.New(":0")
-	app.GET("/posts", resolver.RequirePermission("posts:write"), func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/posts", resolver.RequirePermission("posts:write"), func(c *zen.Ctx) error { return c.String(200, "ok") })
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/posts", nil))
 	if w.Code != http.StatusForbidden {
