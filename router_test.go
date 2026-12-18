@@ -208,7 +208,8 @@ func TestRouter_Static(t *testing.T) {
 	}
 }
 
-// ServeMux owns unmatched-route responses, but root middleware wraps them.
+// The owned router writes unmatched-route responses, and root middleware wraps
+// them.
 func TestRouter_NotFoundNative(t *testing.T) {
 	app := New(":0")
 	app.Use(func(c Ctx) error {
@@ -235,7 +236,8 @@ func TestRouter_NotFoundNative(t *testing.T) {
 	}
 }
 
-// ServeMux owns method mismatches, including Allow; root middleware wraps them.
+// The owned router writes method-mismatch responses, including Allow; root
+// middleware wraps them.
 func TestRouter_MethodNotAllowedNative(t *testing.T) {
 	app := New(":0")
 	app.Use(func(c Ctx) error {
@@ -637,11 +639,7 @@ func TestRouter_OwnedDifferentialResponses(t *testing.T) {
 	var wildcards []string
 	seenWildcard := map[string]bool{}
 	for _, pattern := range patterns {
-		p, err := parsePattern(pattern)
-		if err != nil {
-			t.Fatalf("parsePattern(%q): %v", pattern, err)
-		}
-		for _, name := range patternWildcards(p) {
+		for _, name := range testWildcardNames(pattern) {
 			if !seenWildcard[name] {
 				seenWildcard[name] = true
 				wildcards = append(wildcards, name)

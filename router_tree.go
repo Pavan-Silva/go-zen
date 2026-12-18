@@ -3,7 +3,8 @@
 // license that can be found in the LICENSE-go file.
 
 // Adapted from Go 1.27 net/http (routing_tree.go): node, addPattern,
-// addSegments, set, addChild and findChild.
+// addSegments, set, addChild, findChild, match, matchMethodAndPath, matchPath,
+// firstSegment, matchingMethods and matchingMethodsPath.
 
 // This file implements a decision tree for fast matching of requests to
 // patterns.

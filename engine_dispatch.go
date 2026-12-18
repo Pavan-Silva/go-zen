@@ -13,6 +13,10 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer releaseCtxState(state)
 
 	if e.globalChain == nil {
+		// Bypass the global chain and dispatch with a local match result.
+		// state.match stays zero: dispatchMatched receives this explicit
+		// pointer, no later in-process reader depends on state.match, and the
+		// pooled state is reset on release.
 		var m routeMatch
 		e.router.matchInto(r, &m)
 		applyRouteMatchMetadata(r, &m)

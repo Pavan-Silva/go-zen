@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 )
 
@@ -132,9 +131,6 @@ func TestRouter_GlobalMiddlewareShortCircuitsFallback(t *testing.T) {
 	}
 	if got := w.Body.String(); got != "short-circuit" {
 		t.Fatalf("body = %q, want short-circuit", got)
-	}
-	if strings.Contains(w.Body.String(), "404 page not found") {
-		t.Fatalf("body = %q, want no fallback body", w.Body.String())
 	}
 	if got := w.Header().Get("X-Content-Type-Options"); got != "" {
 		t.Fatalf("X-Content-Type-Options = %q, want no fallback header", got)

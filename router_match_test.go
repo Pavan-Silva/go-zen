@@ -22,6 +22,28 @@ func (c *muxCapture) reset() {
 	*c = muxCapture{}
 }
 
+// testWildcardNames extracts named wildcard names from a pattern without using
+// the production parser, so differential expectations are independent of
+// patternWildcards. Test patterns are validated and literal braces are
+// percent-encoded.
+func testWildcardNames(pattern string) []string {
+	if i := strings.IndexByte(pattern, '/'); i >= 0 {
+		pattern = pattern[i:]
+	}
+	var names []string
+	for _, seg := range strings.Split(pattern, "/") {
+		if len(seg) < 2 || seg[0] != '{' || seg[len(seg)-1] != '}' {
+			continue
+		}
+		name := seg[1 : len(seg)-1]
+		if name == "$" {
+			continue
+		}
+		names = append(names, strings.TrimSuffix(name, "..."))
+	}
+	return names
+}
+
 // newDifferentialMux registers patterns on a fresh ServeMux. Each pattern's
 // handler records r.Pattern and the PathValue for each named wildcard in that
 // pattern.
@@ -30,11 +52,7 @@ func newDifferentialMux(t testing.TB, patterns []string) (*http.ServeMux, *muxCa
 	mux := http.NewServeMux()
 	cap := &muxCapture{}
 	for _, pat := range patterns {
-		p, err := parsePattern(pat)
-		if err != nil {
-			t.Fatalf("parsePattern(%q): %v", pat, err)
-		}
-		names := patternWildcards(p)
+		names := testWildcardNames(pat)
 		mux.Handle(pat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			cap.called = true
 			cap.pattern = r.Pattern
@@ -317,6 +335,19 @@ func TestRouterMatchParity(t *testing.T) {
 				{name: "clean-dotdot-query-preserved", method: "GET", target: "/clean/x/../path?q=1"},
 				{name: "clean-escaped-braces-preserved", method: "GET", target: "/a//%7Bbrace%7D"},
 				{name: "clean-non-ascii-query", method: "GET", target: "/.?\x8a"},
+			},
+		},
+		{
+			name: "combined-wildcards",
+			patterns: []string{
+				"GET /a/{id}/{$}",
+				"GET /a/{id}/{rest...}",
+			},
+			cases: []matchRequestCase{
+				{name: "id-and-dollar", method: "GET", target: "/a/42/"},
+				{name: "id-and-rest", method: "GET", target: "/a/42/x/y"},
+				{name: "id-and-rest-single", method: "GET", target: "/a/42/x"},
+				{name: "id-only-redirect", method: "GET", target: "/a/42"},
 			},
 		},
 		{

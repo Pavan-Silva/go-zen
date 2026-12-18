@@ -33,10 +33,10 @@ func (e *Engine) staticFS(prefix string, filesystem http.FileSystem) {
 	fsHandler := http.StripPrefix(prefix, http.FileServer(filesystem))
 
 	handler := FromHTTPHandler(fsHandler)
-	// ServeMux routes HEAD requests to GET patterns (Go 1.22+), so no separate
-	// HEAD registration is needed. Omitting them also keeps more specific GET
-	// routes registered by the user unambiguous.
-	// ServeMux's trailing "{any...}" also matches the bare prefix, so index
+	// The router routes HEAD requests to GET patterns (Go 1.27 ServeMux
+	// semantics), so no separate HEAD registration is needed. Omitting them
+	// also keeps more specific GET routes registered by the user unambiguous.
+	// The router's trailing "{any...}" also matches the bare prefix, so index
 	// files at the root are served without a separate "/" registration.
 	if prefix == "/" {
 		e.GET("/{any...}", handler)

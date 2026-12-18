@@ -2,6 +2,7 @@ package zen
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -36,7 +37,7 @@ func TestRouter_ApplyRouteMatchMetadata(t *testing.T) {
 	})
 
 	for _, kind := range []matchKind{matchNotFound, matchMethodNotAllowed} {
-		t.Run("clears pattern", func(t *testing.T) {
+		t.Run(fmt.Sprintf("clears pattern (kind %d)", kind), func(t *testing.T) {
 			r := httptest.NewRequest("GET", "/x", nil)
 			r.Pattern = "GET /old"
 			applyRouteMatchMetadata(r, &routeMatch{kind: kind})
