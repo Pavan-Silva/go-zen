@@ -17,6 +17,7 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- **router**: Zen now owns a compiled ServeMux-compatible router and one `Ctx`-native dispatch path. Patterns, precedence, escaping, path cleaning, 404/405 with `Allow`, redirects, `HEAD`, and `Request.Pattern`/path parameters match Go 1.27 `http.ServeMux`; public registration remains method+path through `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`, and `Handle`. Root `app.Use` middleware wraps every outcome, including matched routes, 404, 405, redirects, bad requests, and declared or streaming body-limit failures, while group and per-route middleware run only for matched routes
 - **errors**: engine-handled errors now render RFC 9457 problem details as `application/problem+json`; `HTTPError` gains `Type`, `Title`, and `Errors`, validation failures from `BindJSON`/`BindXML` include field-level `errors` entries, and `JSONContentType` no longer governs error responses
 - **rbac**: role checks are package-level (`rbac.RequireRole`, `rbac.RequireAnyRole`, `rbac.RequireAllRoles` and `rbac.HasRole`, `rbac.HasAnyRole`, `rbac.HasAllRoles`); permission checks remain on the definition-bearing `*Authorizer` (static) and `*Resolver` (dynamic), so the two sources stay explicit
 - **context**: documented the `Ctx` concurrency contract: `Set`/`Get`/`Keys` synchronize the shared value store, while response helpers, `Fail`, `Next`, and middleware field changes must stay on one goroutine per request
