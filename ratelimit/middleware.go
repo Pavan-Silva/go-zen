@@ -10,17 +10,17 @@ import (
 )
 
 // KeyFunc returns the rate-limit bucket key for a request.
-type KeyFunc func(zen.Ctx) string
+type KeyFunc func(*zen.Ctx) string
 
 // ClientIPKey keys by the request-derived client IP. Use it only when the
 // request headers are set by a proxy you trust; otherwise prefer a trusted
 // authenticated identity.
-func ClientIPKey(c zen.Ctx) string {
+func ClientIPKey(c *zen.Ctx) string {
 	return zen.ClientIP(c.Request)
 }
 
 // GlobalKey puts every request in the same bucket.
-func GlobalKey(zen.Ctx) string {
+func GlobalKey(*zen.Ctx) string {
 	return "global"
 }
 
@@ -31,7 +31,7 @@ type Config struct {
 	Key            KeyFunc
 	Skipper        zen.SkipFunc
 	IncludeHeaders bool
-	OnDenied       func(zen.Ctx, Decision) error
+	OnDenied       func(*zen.Ctx, Decision) error
 }
 
 // Middleware returns per-request rate-limit middleware for strategy. It panics
@@ -52,7 +52,7 @@ func Middleware(strategy Strategy, config ...Config) zen.HandlerFunc {
 		}
 	}
 
-	return func(c zen.Ctx) error {
+	return func(c *zen.Ctx) error {
 		if cfg.Skipper != nil && cfg.Skipper(c.Request) {
 			return c.Next()
 		}
@@ -81,7 +81,7 @@ func Middleware(strategy Strategy, config ...Config) zen.HandlerFunc {
 	}
 }
 
-func setRateLimitHeaders(c zen.Ctx, decision Decision) {
+func setRateLimitHeaders(c *zen.Ctx, decision Decision) {
 	if c.Response == nil {
 		return
 	}
@@ -91,7 +91,7 @@ func setRateLimitHeaders(c zen.Ctx, decision Decision) {
 	header.Set("RateLimit-Reset", strconv.FormatInt(resetSeconds(decision.ResetAfter), 10))
 }
 
-func setRetryAfterHeader(c zen.Ctx, decision Decision) {
+func setRetryAfterHeader(c *zen.Ctx, decision Decision) {
 	if c.Response == nil {
 		return
 	}

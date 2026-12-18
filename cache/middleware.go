@@ -29,7 +29,7 @@ func (c *Cache) Middleware() zen.HandlerFunc {
 		panic("cache: Cache must not be nil")
 	}
 
-	return func(ctx zen.Ctx) error {
+	return func(ctx *zen.Ctx) error {
 		if c.ttl <= 0 || (c.skipper != nil && ctx.Request != nil && c.skipper(ctx.Request)) {
 			return ctx.Next()
 		}
@@ -125,7 +125,7 @@ func (c *Cache) Middleware() zen.HandlerFunc {
 // capture runs the downstream handler, captures the response, stores it when
 // cacheable, and returns the captured fill. It does NOT write to the client
 // response; the leader does.
-func (c *Cache) capture(ctx zen.Ctx, reqCtx context.Context, key, method string) cacheFill {
+func (c *Cache) capture(ctx *zen.Ctx, reqCtx context.Context, key, method string) cacheFill {
 	orig := ctx.Response
 	rw := &cacheWriter{ResponseWriter: orig, header: cloneHeader(orig.Header()), maxBody: c.maxBodyBytes}
 	ctx.Response = rw
@@ -193,7 +193,7 @@ func (c *Cache) capture(ctx zen.Ctx, reqCtx context.Context, key, method string)
 	return cacheFill{entry: entry, cacheable: cacheable, captured: true, err: nextErr}
 }
 
-func serveCached(ctx zen.Ctx, entry Entry) {
+func serveCached(ctx *zen.Ctx, entry Entry) {
 	if writeNotModified(ctx, entry) {
 		return
 	}
@@ -209,7 +209,7 @@ func serveCached(ctx zen.Ctx, entry Entry) {
 	}
 }
 
-func serveCaptured(ctx zen.Ctx, entry Entry, method string) {
+func serveCaptured(ctx *zen.Ctx, entry Entry, method string) {
 	// Conditional GET/HEAD on a fresh (or freshly cached) response.
 	if notModified(ctx.Request, headerValue(entry.Header, "ETag")) {
 		h := ctx.Response.Header()
@@ -228,7 +228,7 @@ func serveCaptured(ctx zen.Ctx, entry Entry, method string) {
 	}
 }
 
-func writeNotModified(ctx zen.Ctx, entry Entry) bool {
+func writeNotModified(ctx *zen.Ctx, entry Entry) bool {
 	etag := headerValue(entry.Header, "ETag")
 	if !notModified(ctx.Request, etag) {
 		return false

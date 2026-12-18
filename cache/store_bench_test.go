@@ -37,7 +37,7 @@ func BenchmarkMemoryStoreGetHitParallel(b *testing.B) {
 func BenchmarkCacheMiddlewareHitParallel(b *testing.B) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: time.Minute}).Middleware())
-	app.GET("/", func(ctx zen.Ctx) error { return ctx.String(200, "ok") })
+	app.GET("/", func(ctx *zen.Ctx) error { return ctx.String(200, "ok") })
 	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)

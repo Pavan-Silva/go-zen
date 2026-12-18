@@ -31,7 +31,7 @@ func ExampleMiddleware_tokenBucket() {
 
 	app := zen.New(":0")
 	app.Use(Middleware(bucket))
-	app.GET("/api", func(c zen.Ctx) error { return c.String(http.StatusOK, "ok") })
+	app.GET("/api", func(c *zen.Ctx) error { return c.String(http.StatusOK, "ok") })
 
 	for range 2 {
 		w := httptest.NewRecorder()
@@ -50,7 +50,7 @@ func ExampleMiddleware_ticker() {
 
 	app := zen.New(":0")
 	app.Use(Middleware(ticker))
-	app.GET("/api", func(c zen.Ctx) error { return c.String(http.StatusOK, "ok") })
+	app.GET("/api", func(c *zen.Ctx) error { return c.String(http.StatusOK, "ok") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api", nil))

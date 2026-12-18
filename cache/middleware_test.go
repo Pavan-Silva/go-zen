@@ -17,7 +17,7 @@ func TestMiddlewareCachesGET(t *testing.T) {
 	app.Use(responseCache.Middleware())
 
 	var hits atomic.Int32
-	app.GET("/items", func(ctx zen.Ctx) error {
+	app.GET("/items", func(ctx *zen.Ctx) error {
 		hits.Add(1)
 		return ctx.String(http.StatusOK, "hello")
 	})
@@ -41,7 +41,7 @@ func TestMiddlewareCachesGET(t *testing.T) {
 func TestMiddlewareCacheHitHeader(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: time.Minute}).Middleware())
-	app.GET("/", func(ctx zen.Ctx) error { return ctx.String(http.StatusOK, "ok") })
+	app.GET("/", func(ctx *zen.Ctx) error { return ctx.String(http.StatusOK, "ok") })
 
 	w1 := httptest.NewRecorder()
 	app.ServeHTTP(w1, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -60,7 +60,7 @@ func TestMiddlewareDifferentQueryDifferentKey(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: time.Minute}).Middleware())
 	var hits atomic.Int32
-	app.GET("/items", func(ctx zen.Ctx) error {
+	app.GET("/items", func(ctx *zen.Ctx) error {
 		hits.Add(1)
 		return ctx.String(http.StatusOK, ctx.Request.URL.RawQuery)
 	})
@@ -81,7 +81,7 @@ func TestMiddlewareSkipsNonGETByDefault(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: time.Minute}).Middleware())
 	var hits atomic.Int32
-	app.POST("/items", func(ctx zen.Ctx) error {
+	app.POST("/items", func(ctx *zen.Ctx) error {
 		hits.Add(1)
 		return ctx.String(http.StatusOK, "ok")
 	})
@@ -99,7 +99,7 @@ func TestMiddlewareSkipsNon200ByDefault(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: time.Minute}).Middleware())
 	var hits atomic.Int32
-	app.GET("/bad", func(ctx zen.Ctx) error {
+	app.GET("/bad", func(ctx *zen.Ctx) error {
 		hits.Add(1)
 		return ctx.String(http.StatusTeapot, "no")
 	})
@@ -120,7 +120,7 @@ func TestMiddlewareTTLExpiry(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: 20 * time.Millisecond, Store: store}).Middleware())
 	var hits atomic.Int32
-	app.GET("/", func(ctx zen.Ctx) error { hits.Add(1); return ctx.String(200, "ok") })
+	app.GET("/", func(ctx *zen.Ctx) error { hits.Add(1); return ctx.String(200, "ok") })
 
 	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
 	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
@@ -139,7 +139,7 @@ func TestMiddlewareDelete(t *testing.T) {
 	responseCache := New(Config{TTL: time.Minute})
 	app.Use(responseCache.Middleware())
 	var hits atomic.Int32
-	app.GET("/items", func(ctx zen.Ctx) error { hits.Add(1); return ctx.String(200, "ok") })
+	app.GET("/items", func(ctx *zen.Ctx) error { hits.Add(1); return ctx.String(200, "ok") })
 
 	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/items", nil))
 	if err := responseCache.Delete(context.Background(), "GET /items"); err != nil {
@@ -156,7 +156,7 @@ func TestMiddlewareSkipper(t *testing.T) {
 	responseCache := New(Config{TTL: time.Minute, Skipper: func(r *http.Request) bool { return r.URL.Path == "/skip" }})
 	app.Use(responseCache.Middleware())
 	var hits atomic.Int32
-	app.GET("/skip", func(ctx zen.Ctx) error { hits.Add(1); return ctx.String(200, "ok") })
+	app.GET("/skip", func(ctx *zen.Ctx) error { hits.Add(1); return ctx.String(200, "ok") })
 	for i := 0; i < 2; i++ {
 		app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/skip", nil))
 	}
@@ -167,11 +167,11 @@ func TestMiddlewareSkipper(t *testing.T) {
 
 func TestMiddlewareCustomKey(t *testing.T) {
 	app := zen.New(":0")
-	responseCache := New(Config{TTL: time.Minute, Key: func(ctx zen.Ctx) string { return "static" }})
+	responseCache := New(Config{TTL: time.Minute, Key: func(ctx *zen.Ctx) string { return "static" }})
 	app.Use(responseCache.Middleware())
 	var hits atomic.Int32
-	app.GET("/a", func(ctx zen.Ctx) error { hits.Add(1); return ctx.String(200, "a") })
-	app.GET("/b", func(ctx zen.Ctx) error { hits.Add(1); return ctx.String(200, "b") })
+	app.GET("/a", func(ctx *zen.Ctx) error { hits.Add(1); return ctx.String(200, "a") })
+	app.GET("/b", func(ctx *zen.Ctx) error { hits.Add(1); return ctx.String(200, "b") })
 
 	w1 := httptest.NewRecorder()
 	app.ServeHTTP(w1, httptest.NewRequest(http.MethodGet, "/a", nil))
@@ -191,7 +191,7 @@ func TestMiddlewareDoesNotCacheSetCookie(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: time.Minute}).Middleware())
 	var hits atomic.Int32
-	app.GET("/", func(ctx zen.Ctx) error {
+	app.GET("/", func(ctx *zen.Ctx) error {
 		hits.Add(1)
 		ctx.Response.Header().Add("Set-Cookie", "a=b")
 		return ctx.String(200, "ok")
@@ -208,7 +208,7 @@ func TestMiddlewareSkipsAuthorizationByDefault(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: time.Minute}).Middleware())
 	var hits atomic.Int32
-	app.GET("/", func(c zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
+	app.GET("/", func(c *zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
 
 	for i := 0; i < 2; i++ {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -224,7 +224,7 @@ func TestMiddlewareCanCacheAuthorizationWhenEnabled(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: time.Minute, CacheAuthorized: true}).Middleware())
 	var hits atomic.Int32
-	app.GET("/", func(c zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
+	app.GET("/", func(c *zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
 
 	for i := 0; i < 2; i++ {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -240,7 +240,7 @@ func TestMiddlewareSkipsVaryStarResponse(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: time.Minute}).Middleware())
 	var hits atomic.Int32
-	app.GET("/", func(c zen.Ctx) error {
+	app.GET("/", func(c *zen.Ctx) error {
 		hits.Add(1)
 		c.Response.Header().Set("Vary", "*")
 		return c.String(200, "ok")
@@ -257,7 +257,7 @@ func TestMiddlewareMaxBodyBytes(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: time.Minute, MaxBodyBytes: 4}).Middleware())
 	var hits atomic.Int32
-	app.GET("/", func(c zen.Ctx) error { hits.Add(1); return c.String(200, "hello") })
+	app.GET("/", func(c *zen.Ctx) error { hits.Add(1); return c.String(200, "hello") })
 	for i := 0; i < 2; i++ {
 		w := httptest.NewRecorder()
 		app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -279,7 +279,7 @@ func TestMiddlewareSingleflightCoalescesMisses(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 
-	app.GET("/", func(c zen.Ctx) error {
+	app.GET("/", func(c *zen.Ctx) error {
 		hits.Add(1)
 		select {
 		case <-started:
@@ -326,7 +326,7 @@ func TestMiddlewareETagAndNotModified(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: time.Minute}).Middleware())
 	var hits atomic.Int32
-	app.GET("/", func(c zen.Ctx) error { hits.Add(1); return c.String(200, "hello") })
+	app.GET("/", func(c *zen.Ctx) error { hits.Add(1); return c.String(200, "hello") })
 
 	w1 := httptest.NewRecorder()
 	app.ServeHTTP(w1, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -357,7 +357,7 @@ func TestMiddlewareRespectsResponseMaxAge(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: time.Minute}).Middleware())
 	var hits atomic.Int32
-	app.GET("/", func(c zen.Ctx) error {
+	app.GET("/", func(c *zen.Ctx) error {
 		hits.Add(1)
 		c.Response.Header().Set("Cache-Control", "max-age=0")
 		return c.String(200, "ok")
@@ -374,7 +374,7 @@ func TestMiddlewareRequestNoStoreBypassesCache(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: time.Minute}).Middleware())
 	var hits atomic.Int32
-	app.GET("/", func(c zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
+	app.GET("/", func(c *zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
 
 	// Prime cache.
 	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
@@ -403,7 +403,7 @@ func TestMiddlewareStoreErrorsFallbackToHandler(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: time.Minute, Store: errStore{err: context.DeadlineExceeded}, OnError: func(error) { errs.Add(1) }}).Middleware())
 	var hits atomic.Int32
-	app.GET("/", func(c zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
+	app.GET("/", func(c *zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
 
 	for i := 0; i < 2; i++ {
 		w := httptest.NewRecorder()
@@ -424,7 +424,7 @@ func TestMiddlewareSkipsVaryResponse(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(New(Config{TTL: time.Minute}).Middleware())
 	var hits atomic.Int32
-	app.GET("/", func(c zen.Ctx) error {
+	app.GET("/", func(c *zen.Ctx) error {
 		hits.Add(1)
 		c.Response.Header().Set("Vary", "Accept-Encoding")
 		return c.String(200, "ok")
@@ -442,7 +442,7 @@ func TestMiddlewareDoesNotCacheRangeRequests(t *testing.T) {
 	app.Use(New(Config{TTL: time.Minute}).Middleware())
 
 	hits := 0
-	app.GET("/", func(c zen.Ctx) error {
+	app.GET("/", func(c *zen.Ctx) error {
 		hits++
 		return c.String(http.StatusOK, "ok")
 	})
@@ -468,7 +468,7 @@ func TestMiddlewareCanDisableCacheControlRespect(t *testing.T) {
 	app.Use(New(Config{TTL: time.Minute, RespectCacheControl: &respect}).Middleware())
 
 	hits := 0
-	app.GET("/", func(c zen.Ctx) error {
+	app.GET("/", func(c *zen.Ctx) error {
 		hits++
 		c.Response.Header().Set("Cache-Control", "no-store")
 		return c.String(http.StatusOK, "ok")

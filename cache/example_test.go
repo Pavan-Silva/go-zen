@@ -15,7 +15,7 @@ func ExampleNew() {
 	responseCache := cache.New(cache.Config{TTL: 5 * time.Minute})
 	app.Use(responseCache.Middleware())
 
-	app.GET("/hello", func(ctx zen.Ctx) error {
+	app.GET("/hello", func(ctx *zen.Ctx) error {
 		return ctx.String(http.StatusOK, "hello")
 	})
 

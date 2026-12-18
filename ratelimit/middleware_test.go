@@ -38,7 +38,7 @@ func TestMiddleware_AllowedHeaders(t *testing.T) {
 		app.Use(Middleware(stubStrategy{decision: Decision{
 			Allowed: true, Limit: 2, Remaining: 1, ResetAfter: 1500 * time.Millisecond,
 		}}))
-		app.GET("/api", func(c zen.Ctx) error {
+		app.GET("/api", func(c *zen.Ctx) error {
 			c.Response.Header().Set("X-Observed-Reset", c.Response.Header().Get("RateLimit-Reset"))
 			return c.String(200, "ok")
 		})
@@ -66,7 +66,7 @@ func TestMiddleware_AllowedHeaders(t *testing.T) {
 	t.Run("zero reset", func(t *testing.T) {
 		app := zen.New(":0")
 		app.Use(Middleware(stubStrategy{decision: Decision{Allowed: true, Limit: 1}}))
-		app.GET("/api", func(c zen.Ctx) error { return c.String(200, "ok") })
+		app.GET("/api", func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 		w := httptest.NewRecorder()
 		app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api", nil))
@@ -81,7 +81,7 @@ func TestMiddleware_DeniedHeaders(t *testing.T) {
 	app.Use(Middleware(stubStrategy{decision: Decision{
 		Allowed: false, Limit: 2, Remaining: 0, RetryAfter: 1500 * time.Millisecond, ResetAfter: 1500 * time.Millisecond,
 	}}))
-	app.GET("/api", func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/api", func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api", nil))
@@ -116,7 +116,7 @@ func TestMiddleware_DeniedHeaderSemantics(t *testing.T) {
 			app.Use(Middleware(stubStrategy{decision: Decision{
 				Allowed: false, Limit: 2, Remaining: 0, ResetAfter: tc.reset, RetryAfter: 1500 * time.Millisecond,
 			}}))
-			app.GET("/api", func(c zen.Ctx) error { return c.String(200, "ok") })
+			app.GET("/api", func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 			w := httptest.NewRecorder()
 			app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api", nil))
@@ -137,7 +137,7 @@ func TestMiddleware_DeniedHeaderSemantics(t *testing.T) {
 func TestMiddleware_AllowedContinues(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Middleware(stubStrategy{decision: Decision{Allowed: true, Limit: 1, Remaining: 0}}))
-	app.GET("/api", func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/api", func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api", nil))
@@ -151,10 +151,10 @@ func TestMiddleware_KeyFuncAndSkipper(t *testing.T) {
 	strategy := keyCaptureStrategy{fn: func(key string) { gotKey = key }}
 	app := zen.New(":0")
 	app.Use(Middleware(strategy, Config{
-		Key:     func(zen.Ctx) string { return "tenant-7" },
+		Key:     func(*zen.Ctx) string { return "tenant-7" },
 		Skipper: func(r *http.Request) bool { return r.URL.Path == "/health" },
 	}))
-	app.GET("/api", func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/api", func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/health", nil))
 	if gotKey != "" {
@@ -170,11 +170,11 @@ func TestMiddleware_OnDenied(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Middleware(stubStrategy{decision: Decision{Allowed: false, Limit: 1, RetryAfter: time.Second}}, Config{
 		IncludeHeaders: true,
-		OnDenied: func(c zen.Ctx, d Decision) error {
+		OnDenied: func(c *zen.Ctx, d Decision) error {
 			return c.String(http.StatusTooManyRequests, "custom")
 		},
 	}))
-	app.GET("/api", func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/api", func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api", nil))
@@ -200,7 +200,7 @@ func TestMiddleware_IncludeHeadersFalse(t *testing.T) {
 			app.Use(Middleware(stubStrategy{decision: tc.decision}, Config{
 				IncludeHeaders: false,
 			}))
-			app.GET("/api", func(c zen.Ctx) error { return c.String(200, "ok") })
+			app.GET("/api", func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 			w := httptest.NewRecorder()
 			app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api", nil))
@@ -220,7 +220,7 @@ func TestMiddleware_StrategyError(t *testing.T) {
 	wantErr := errors.New("store unavailable")
 	app := zen.New(":0")
 	app.Use(Middleware(stubStrategy{err: wantErr}))
-	app.GET("/api", func(c zen.Ctx) error { return c.String(200, "ok") })
+	app.GET("/api", func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api", nil))
@@ -233,10 +233,10 @@ func TestClientIPKeyAndGlobalKey(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.RemoteAddr = "198.51.100.7:1234"
 
-	if got := ClientIPKey(zen.Ctx{Request: req}); got != "198.51.100.7" {
+	if got := ClientIPKey(&zen.Ctx{Request: req}); got != "198.51.100.7" {
 		t.Fatalf("ClientIPKey = %q, want 198.51.100.7", got)
 	}
-	if got := GlobalKey(zen.Ctx{}); got != "global" {
+	if got := GlobalKey(&zen.Ctx{}); got != "global" {
 		t.Fatalf("GlobalKey = %q, want global", got)
 	}
 }

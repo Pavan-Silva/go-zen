@@ -21,7 +21,7 @@ const (
 
 // KeyFunc returns the cache key for a request. Returning an empty string skips
 // caching for that request.
-type KeyFunc func(zen.Ctx) string
+type KeyFunc func(*zen.Ctx) string
 
 // Config configures a Cache. A zero-value Config uses defaults: in-memory
 // store, 5 minute TTL, GET/HEAD only, status 200 only, and a key of
@@ -115,7 +115,7 @@ func New(config ...Config) *Cache {
 }
 
 // DefaultKey returns a cache key from the request method and URI.
-func DefaultKey(c zen.Ctx) string {
+func DefaultKey(c *zen.Ctx) string {
 	r := c.Request
 	if r == nil || r.URL == nil {
 		return ""
