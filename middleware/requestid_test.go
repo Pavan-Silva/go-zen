@@ -11,7 +11,7 @@ import (
 func TestRequestID_Default(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(RequestID())
-	app.GET("/", func(c zen.Ctx) error {
+	app.GET("/", func(c *zen.Ctx) error {
 		id := GetRequestID(c)
 		if id == "" {
 			t.Fatal("expected non-empty request ID")
@@ -38,7 +38,7 @@ func TestRequestID_Default(t *testing.T) {
 func TestRequestID_ClientProvided(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(RequestID())
-	app.GET("/", func(c zen.Ctx) error {
+	app.GET("/", func(c *zen.Ctx) error {
 		c.String(200, GetRequestID(c))
 		return nil
 	})
@@ -60,7 +60,7 @@ func TestRequestID_CustomHeader(t *testing.T) {
 
 	app := zen.New(":0")
 	app.Use(RequestIDWithConfig(cfg))
-	app.GET("/", func(c zen.Ctx) error {
+	app.GET("/", func(c *zen.Ctx) error {
 		c.String(200, GetRequestID(c))
 		return nil
 	})
@@ -82,7 +82,7 @@ func TestRequestID_Skipper(t *testing.T) {
 
 	app := zen.New(":0")
 	app.Use(RequestIDWithConfig(cfg))
-	app.GET("/skip", func(c zen.Ctx) error {
+	app.GET("/skip", func(c *zen.Ctx) error {
 		c.String(200, GetRequestID(c))
 		return nil
 	})
@@ -101,7 +101,7 @@ func TestRequestID_ContextValue(t *testing.T) {
 	app.Use(RequestIDWithConfig(RequestIDConfig{
 		Generator: func() string { return "generated-id" },
 	}))
-	app.GET("/", func(c zen.Ctx) error {
+	app.GET("/", func(c *zen.Ctx) error {
 		if got := RequestIDFromContext(c.Request.Context()); got != "generated-id" {
 			t.Errorf("context request ID = %q, want %q", got, "generated-id")
 		}
@@ -121,7 +121,7 @@ func TestRequestID_ContextValue(t *testing.T) {
 func TestRequestID_ClientProvidedInContext(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(RequestID())
-	app.GET("/", func(c zen.Ctx) error {
+	app.GET("/", func(c *zen.Ctx) error {
 		if got := RequestIDFromContext(c.Request.Context()); got != "client-id-123" {
 			t.Errorf("context request ID = %q, want %q", got, "client-id-123")
 		}
@@ -138,7 +138,7 @@ func TestRequestID_ContextTakesPrecedenceOverStore(t *testing.T) {
 	app.Use(RequestIDWithConfig(RequestIDConfig{
 		Generator: func() string { return "context-id" },
 	}))
-	app.GET("/", func(c zen.Ctx) error {
+	app.GET("/", func(c *zen.Ctx) error {
 		c.Set("request_id", "store-id")
 		if got := GetRequestID(c); got != "context-id" {
 			t.Errorf("GetRequestID = %q, want %q", got, "context-id")
@@ -151,7 +151,7 @@ func TestRequestID_ContextTakesPrecedenceOverStore(t *testing.T) {
 
 func TestRequestID_ManualStoreFallback(t *testing.T) {
 	app := zen.New(":0")
-	app.GET("/", func(c zen.Ctx) error {
+	app.GET("/", func(c *zen.Ctx) error {
 		c.Set("request_id", "manual-id")
 		if got := GetRequestID(c); got != "manual-id" {
 			t.Errorf("GetRequestID = %q, want %q", got, "manual-id")
@@ -168,7 +168,7 @@ func TestRequestID_SkipperLeavesContextEmpty(t *testing.T) {
 
 	app := zen.New(":0")
 	app.Use(RequestIDWithConfig(cfg))
-	app.GET("/skip", func(c zen.Ctx) error {
+	app.GET("/skip", func(c *zen.Ctx) error {
 		if got := RequestIDFromContext(c.Request.Context()); got != "" {
 			t.Errorf("context request ID = %q, want empty", got)
 		}

@@ -23,7 +23,7 @@ func SlogLogger(logger ...*slog.Logger) zen.HandlerFunc {
 		log = slog.Default()
 	}
 
-	return func(c zen.Ctx) error {
+	return func(c *zen.Ctx) error {
 		start := time.Now()
 
 		return withResponseWriter(c, func(rw *responseWriter, handlerErr error) {

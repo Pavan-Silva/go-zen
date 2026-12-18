@@ -68,7 +68,7 @@ func (w *plainResponseWriter) WriteHeader(status int) { w.status = status }
 
 func TestContext_String_PlainWriter(t *testing.T) {
 	w := newPlainResponseWriter()
-	c := Ctx{Response: w}
+	c := &Ctx{Response: w}
 	if err := c.String(http.StatusOK, "hello world"); err != nil {
 		t.Fatalf("String failed: %v", err)
 	}

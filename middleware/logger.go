@@ -40,7 +40,7 @@ var logBufPool = sync.Pool{
 // lets callers render handler errors through c.Fail (so the wrapper sees the
 // real status and body) and observe the final status/byte count. The original
 // writer is restored even when the chain panics.
-func withResponseWriter(c zen.Ctx, finish func(rw *responseWriter, handlerErr error)) error {
+func withResponseWriter(c *zen.Ctx, finish func(rw *responseWriter, handlerErr error)) error {
 	rw := rwPool.Get().(*responseWriter)
 	rw.ResponseWriter = c.Response
 	rw.status = http.StatusOK
@@ -71,7 +71,7 @@ func withResponseWriter(c zen.Ctx, finish func(rw *responseWriter, handlerErr er
 }
 
 // Logger logs HTTP requests with method, path, status code, and response time.
-func Logger(c zen.Ctx) error {
+func Logger(c *zen.Ctx) error {
 	start := time.Now()
 
 	return withResponseWriter(c, func(rw *responseWriter, _ error) {

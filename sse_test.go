@@ -87,7 +87,7 @@ func TestSSEvent_Headers(t *testing.T) {
 
 func TestSSEvent_EventNameNewlinesStripped(t *testing.T) {
 	w := httptest.NewRecorder()
-	c := Ctx{Response: w}
+	c := &Ctx{Response: w}
 	if err := c.SSEvent("ev\r\nent", "hello"); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestSSEvent_EmptyPayloads(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			c := Ctx{Response: w}
+			c := &Ctx{Response: w}
 			if err := c.SSEvent("ping", tc.data); err != nil {
 				t.Fatal(err)
 			}
@@ -156,7 +156,7 @@ func TestSSEvent_BareCarriageReturnSplitsDataLines(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			c := Ctx{Response: w}
+			c := &Ctx{Response: w}
 			if err := c.SSEvent("", tc.data); err != nil {
 				t.Fatal(err)
 			}

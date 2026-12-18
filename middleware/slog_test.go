@@ -26,7 +26,7 @@ func TestSlogLogger_Fields(t *testing.T) {
 
 	app := zen.New(":0")
 	app.Use(RequestID(), SlogLogger(logger))
-	app.GET("/logged", func(c zen.Ctx) error { return c.String(201, "ok") })
+	app.GET("/logged", func(c *zen.Ctx) error { return c.String(201, "ok") })
 
 	req := httptest.NewRequest("GET", "/logged", nil)
 	w := httptest.NewRecorder()
@@ -68,7 +68,7 @@ func TestSlogLogger_ErrorLevel(t *testing.T) {
 
 	app := zen.New(":0")
 	app.Use(SlogLogger(logger))
-	app.GET("/boom", func(c zen.Ctx) error {
+	app.GET("/boom", func(c *zen.Ctx) error {
 		return zen.NewHTTPError(http.StatusBadRequest, "bad input")
 	})
 

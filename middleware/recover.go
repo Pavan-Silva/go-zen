@@ -19,7 +19,7 @@ import (
 //	app := zen.New(":8080")
 //	app.Use(middleware.Recover) // Must be first
 //	app.Use(middleware.Logger)
-func Recover(c zen.Ctx) (err error) {
+func Recover(c *zen.Ctx) (err error) {
 	method, path, remoteAddr := "", "", ""
 	if c.Request != nil {
 		method = c.Request.Method

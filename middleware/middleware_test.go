@@ -15,7 +15,7 @@ import (
 func TestRecover(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Recover)
-	app.GET("/panic", func(c zen.Ctx) error {
+	app.GET("/panic", func(c *zen.Ctx) error {
 		panic("test panic")
 
 	})
@@ -32,7 +32,7 @@ func TestRecover(t *testing.T) {
 func TestLogger_SingleWriteHeader(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Logger)
-	app.GET("/twice", func(c zen.Ctx) error {
+	app.GET("/twice", func(c *zen.Ctx) error {
 		c.Response.WriteHeader(404)
 		c.Response.WriteHeader(200)
 		return nil
@@ -49,12 +49,12 @@ func TestLogger_SingleWriteHeader(t *testing.T) {
 
 func TestRecover_NilRequestFromOuterMiddleware(t *testing.T) {
 	app := zen.New(":0")
-	app.Use(func(c zen.Ctx) error {
+	app.Use(func(c *zen.Ctx) error {
 		c.Request = nil
 		return c.Next()
 	})
 	app.Use(Recover)
-	app.GET("/", func(c zen.Ctx) error { panic("boom with nil request") })
+	app.GET("/", func(c *zen.Ctx) error { panic("boom with nil request") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
@@ -70,14 +70,14 @@ func TestRecover_NilRequestFromOuterMiddleware(t *testing.T) {
 func TestLogger_RestoresResponseWriter(t *testing.T) {
 	app := zen.New(":0")
 	headerSetOK := false
-	app.Use(func(c zen.Ctx) error {
+	app.Use(func(c *zen.Ctx) error {
 		c.Next()
 		c.Response.Header().Set("X-After", "1")
 		headerSetOK = true
 		return nil
 	})
 	app.Use(Logger)
-	app.GET("/ok", func(c zen.Ctx) error { c.String(http.StatusOK, "hi"); return nil })
+	app.GET("/ok", func(c *zen.Ctx) error { c.String(http.StatusOK, "hi"); return nil })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/ok", nil))
@@ -100,7 +100,7 @@ func TestLogger_LogsReturnedErrorStatus(t *testing.T) {
 
 	app := zen.New(":0")
 	app.Use(Logger)
-	app.GET("/boom", func(zen.Ctx) error { return errors.New("boom") })
+	app.GET("/boom", func(*zen.Ctx) error { return errors.New("boom") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
@@ -131,7 +131,7 @@ func TestLogger_LogsPanickingRequests(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Recover)
 	app.Use(Logger)
-	app.GET("/boom", func(c zen.Ctx) error { panic("kaboom") })
+	app.GET("/boom", func(c *zen.Ctx) error { panic("kaboom") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))

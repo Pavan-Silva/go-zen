@@ -16,7 +16,7 @@ func corsTestEngine() (*zen.Engine, *bool) {
 	app.Use(CORS(cfg))
 
 	called := false
-	app.OPTIONS("/api/thing", func(c zen.Ctx) error { called = true; c.String(http.StatusOK, "options-ok"); return nil })
+	app.OPTIONS("/api/thing", func(c *zen.Ctx) error { called = true; c.String(http.StatusOK, "options-ok"); return nil })
 	return app, &called
 }
 
@@ -97,7 +97,7 @@ func TestCORS_DisallowedOriginSetsVaryOrigin(t *testing.T) {
 func TestCORS_Default(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(CORS(DefaultCORSConfig()))
-	app.GET("/api", func(c zen.Ctx) error {
+	app.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -122,7 +122,7 @@ func TestCORS_SpecificOrigin(t *testing.T) {
 
 	app := zen.New(":0")
 	app.Use(CORS(cfg))
-	app.GET("/api", func(c zen.Ctx) error {
+	app.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -143,7 +143,7 @@ func TestCORS_OriginNotAllowed(t *testing.T) {
 
 	app := zen.New(":0")
 	app.Use(CORS(cfg))
-	app.GET("/api", func(c zen.Ctx) error {
+	app.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -164,11 +164,11 @@ func TestCORS_Preflight(t *testing.T) {
 
 	app := zen.New(":0")
 	app.Use(CORS(cfg))
-	app.GET("/api", func(c zen.Ctx) error {
+	app.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
-	app.OPTIONS("/api", func(c zen.Ctx) error {
+	app.OPTIONS("/api", func(c *zen.Ctx) error {
 		c.Status(http.StatusNoContent)
 		return nil
 	})
@@ -190,7 +190,7 @@ func TestCORS_AllowCredentials(t *testing.T) {
 
 	app := zen.New(":0")
 	app.Use(CORS(cfg))
-	app.GET("/api", func(c zen.Ctx) error {
+	app.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -215,7 +215,7 @@ func TestCORS_NoCredentials_UsesWildcard(t *testing.T) {
 
 	app := zen.New(":0")
 	app.Use(CORS(cfg))
-	app.GET("/api", func(c zen.Ctx) error {
+	app.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})
@@ -237,7 +237,7 @@ func TestCORS_VaryPreserved(t *testing.T) {
 
 	app := zen.New(":0")
 	app.Use(CORS(cfg))
-	app.GET("/api", func(c zen.Ctx) error {
+	app.GET("/api", func(c *zen.Ctx) error {
 		c.Response.Header().Add("Vary", "X-Custom")
 		c.String(200, "ok")
 		return nil

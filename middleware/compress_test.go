@@ -20,7 +20,7 @@ func TestCompress_PanicBeforeCommit_Clean500(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Recover)
 	app.Use(Compress())
-	app.GET("/boom", func(c zen.Ctx) error {
+	app.GET("/boom", func(c *zen.Ctx) error {
 		if _, err := io.WriteString(c.Response, "partial-data"); err != nil {
 			t.Fatal(err)
 		}
@@ -51,7 +51,7 @@ func TestCompress_PanicAfterCommit_StreamClosedAndPanicPropagates(t *testing.T) 
 	app := zen.New(":0")
 	app.Use(Recover)
 	app.Use(Compress())
-	app.GET("/boom", func(c zen.Ctx) error {
+	app.GET("/boom", func(c *zen.Ctx) error {
 		if _, err := io.WriteString(c.Response, payload); err != nil {
 			t.Fatal(err)
 		}
@@ -106,7 +106,7 @@ func TestCompressWithLevel_InvalidLevelPanicsEagerly(t *testing.T) {
 func TestCompress_ReturnedErrorBeforeCommit_Clean400(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Compress())
-	app.GET("/bad", func(c zen.Ctx) error {
+	app.GET("/bad", func(c *zen.Ctx) error {
 		if _, err := io.WriteString(c.Response, "partial-data"); err != nil {
 			return err
 		}
@@ -129,7 +129,7 @@ func TestCompress_ReturnedErrorBeforeCommit_Clean400(t *testing.T) {
 func TestCompress_MultiValueAcceptEncoding(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Compress())
-	app.GET("/data", func(c zen.Ctx) error {
+	app.GET("/data", func(c *zen.Ctx) error {
 		c.Blob(http.StatusOK, "text/plain", []byte(strings.Repeat("z", 4096)))
 		return nil
 	})
@@ -148,7 +148,7 @@ func TestCompress_MultiValueAcceptEncoding(t *testing.T) {
 func TestCompress_GzipQZeroNotCompressed(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Compress())
-	app.GET("/data", func(c zen.Ctx) error {
+	app.GET("/data", func(c *zen.Ctx) error {
 		c.Blob(http.StatusOK, "text/plain", []byte(strings.Repeat("z", 4096)))
 		return nil
 	})
@@ -168,7 +168,7 @@ func TestCompress_GzipQZeroNotCompressed(t *testing.T) {
 func TestCompress_WildcardAcceptEncoding(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Compress())
-	app.GET("/data", func(c zen.Ctx) error {
+	app.GET("/data", func(c *zen.Ctx) error {
 		c.Blob(http.StatusOK, "text/plain", []byte(strings.Repeat("z", 4096)))
 		return nil
 	})
@@ -218,7 +218,7 @@ func TestCompress_EmptyFlushThenLargeWriteStaysRaw(t *testing.T) {
 
 	app := zen.New(":0")
 	app.Use(Compress())
-	app.GET("/stream", func(c zen.Ctx) error {
+	app.GET("/stream", func(c *zen.Ctx) error {
 		flusher, ok := c.Response.(http.Flusher)
 		if !ok {
 			t.Fatal("compress writer must implement http.Flusher")
@@ -258,7 +258,7 @@ func TestCompressResponseWriter_Unwrap(t *testing.T) {
 func TestCompress_GzipResponse(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Compress())
-	app.GET("/api", func(c zen.Ctx) error {
+	app.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, strings.Repeat("x", 2048))
 		return nil
 	})
@@ -279,7 +279,7 @@ func TestCompress_GzipResponse(t *testing.T) {
 func TestCompress_NoGzip_Skip(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Compress())
-	app.GET("/api", func(c zen.Ctx) error {
+	app.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, strings.Repeat("x", 2048))
 		return nil
 	})
@@ -299,7 +299,7 @@ func TestCompress_NoGzip_Skip(t *testing.T) {
 func TestCompress_Level(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(CompressWithLevel(gzip.BestSpeed))
-	app.GET("/api", func(c zen.Ctx) error {
+	app.GET("/api", func(c *zen.Ctx) error {
 		c.String(200, strings.Repeat("x", 2048))
 		return nil
 	})
@@ -321,7 +321,7 @@ func TestCompress_Level(t *testing.T) {
 func TestCompress_RecoverPanic(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Recover, Compress())
-	app.GET("/boom", func(c zen.Ctx) error {
+	app.GET("/boom", func(c *zen.Ctx) error {
 		panic("kaboom")
 
 	})
@@ -343,7 +343,7 @@ func TestCompress_RecoverPanic(t *testing.T) {
 func TestCompress_WriteHeaderFirstWins(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Compress())
-	app.GET("/twice", func(c zen.Ctx) error {
+	app.GET("/twice", func(c *zen.Ctx) error {
 		c.Response.WriteHeader(404)
 		c.Response.WriteHeader(200)
 		_, _ = c.Response.Write([]byte("body"))
@@ -368,7 +368,7 @@ func TestCompress_WriteHeaderFirstWins(t *testing.T) {
 func TestCompress_SSEStreams(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Compress())
-	app.GET("/events", func(c zen.Ctx) error {
+	app.GET("/events", func(c *zen.Ctx) error {
 		_ = c.SSEvent("msg", "first")
 		_ = c.SSEvent("msg", "second")
 		return nil
@@ -395,7 +395,7 @@ func TestCompress_SSEStreams(t *testing.T) {
 func TestCompress_VaryAppend(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Compress())
-	app.GET("/api", func(c zen.Ctx) error {
+	app.GET("/api", func(c *zen.Ctx) error {
 		c.Response.Header().Set("Vary", "Origin")
 		c.String(200, strings.Repeat("x", 2048))
 		return nil
@@ -418,7 +418,7 @@ func TestCompress_StatusOnly(t *testing.T) {
 	for _, status := range []int{204, 304} {
 		app := zen.New(":0")
 		app.Use(Compress())
-		app.GET("/status", func(c zen.Ctx) error {
+		app.GET("/status", func(c *zen.Ctx) error {
 			c.Status(status)
 			return nil
 		})

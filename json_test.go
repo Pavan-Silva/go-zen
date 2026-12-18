@@ -38,7 +38,7 @@ func FuzzProblemDetailsMatchesSerializer(f *testing.F) {
 		wantBody, wantErr := jsonv2.Marshal(sanitizeProblem(p))
 
 		got := httptest.NewRecorder()
-		gotCtx := Ctx{Response: got}
+		gotCtx := &Ctx{Response: got}
 		gotErr := gotCtx.writeProblem(p)
 
 		if wantErr != nil || gotErr != nil {

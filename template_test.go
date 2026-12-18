@@ -114,7 +114,7 @@ func TestLoadTemplatesMultiplePatterns(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	c := Ctx{Response: w}
+	c := &Ctx{Response: w}
 	if err := c.Render(http.StatusOK, tmpl, "page.html", nil); err != nil {
 		t.Fatalf("Render failed: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestNewTemplatesWithFuncMapAndDelims(t *testing.T) {
 		Parse("[[ upper .Name ]]"))
 
 	w := httptest.NewRecorder()
-	c := Ctx{Response: w}
+	c := &Ctx{Response: w}
 	if err := c.Render(http.StatusOK, NewTemplates(parsed), "page", map[string]string{"Name": "zen"}); err != nil {
 		t.Fatalf("Render failed: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestNewTemplatesWithFuncMapAndDelims(t *testing.T) {
 
 func TestRenderNilTemplate(t *testing.T) {
 	w := httptest.NewRecorder()
-	c := Ctx{Response: w}
+	c := &Ctx{Response: w}
 	if err := c.Render(http.StatusOK, nil, "page", nil); !errors.Is(err, ErrNilTemplate) {
 		t.Fatalf("Render error = %v, want %v", err, ErrNilTemplate)
 	}
