@@ -11,7 +11,7 @@ func TestGroup_Handle(t *testing.T) {
 	api := app.Group("/api")
 
 	var captured string
-	api.GET("/users/{id}", func(c Ctx) error {
+	api.GET("/users/{id}", func(c *Ctx) error {
 		captured = c.Param("id")
 		c.String(200, captured)
 		return nil
@@ -53,7 +53,7 @@ func TestGroup_RootSlashPrefix(t *testing.T) {
 	}
 
 	var called bool
-	nested.GET("/users", func(c Ctx) error {
+	nested.GET("/users", func(c *Ctx) error {
 		called = true
 		c.String(200, "ok")
 		return nil
@@ -74,14 +74,14 @@ func TestGroup_RootSlashPrefix(t *testing.T) {
 func TestGroup_Middleware(t *testing.T) {
 	app := New(":0")
 	var mwCalled bool
-	api := app.Group("/api", func(c Ctx) error {
+	api := app.Group("/api", func(c *Ctx) error {
 		mwCalled = true
 		c.Next()
 		return nil
 	})
 
 	var handlerCalled bool
-	api.GET("/test", func(c Ctx) error {
+	api.GET("/test", func(c *Ctx) error {
 		handlerCalled = true
 		c.String(200, "ok")
 		return nil
@@ -102,7 +102,7 @@ func TestGroup_Middleware(t *testing.T) {
 func TestGroup_GlobalMiddlewareOrder(t *testing.T) {
 	app := New(":0")
 	var order []string
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		order = append(order, "app-before")
 		if err := c.Next(); err != nil {
 			return err
@@ -110,7 +110,7 @@ func TestGroup_GlobalMiddlewareOrder(t *testing.T) {
 		order = append(order, "app-after")
 		return nil
 	})
-	api := app.Group("/api", func(c Ctx) error {
+	api := app.Group("/api", func(c *Ctx) error {
 		order = append(order, "group-before")
 		if err := c.Next(); err != nil {
 			return err
@@ -118,7 +118,7 @@ func TestGroup_GlobalMiddlewareOrder(t *testing.T) {
 		order = append(order, "group-after")
 		return nil
 	})
-	api.GET("/test", func(c Ctx) error {
+	api.GET("/test", func(c *Ctx) error {
 		order = append(order, "handler")
 		return c.String(http.StatusOK, "ok")
 	})
@@ -139,13 +139,13 @@ func TestGroup_GlobalMiddlewareOrder(t *testing.T) {
 
 func TestGroup_Middleware_ShortCircuit(t *testing.T) {
 	app := New(":0")
-	api := app.Group("/api", func(c Ctx) error {
+	api := app.Group("/api", func(c *Ctx) error {
 		c.Error(403, "forbidden")
 		return nil
 	})
 
 	var handlerCalled bool
-	api.GET("/test", func(c Ctx) error {
+	api.GET("/test", func(c *Ctx) error {
 		handlerCalled = true
 		c.String(200, "ok")
 		return nil
@@ -166,14 +166,14 @@ func TestGroup_Middleware_ShortCircuit(t *testing.T) {
 func TestGroup_Use(t *testing.T) {
 	app := New(":0")
 	api := app.Group("/api")
-	api.Use(func(c Ctx) error {
+	api.Use(func(c *Ctx) error {
 		c.Set("auth", "token")
 		c.Next()
 		return nil
 	})
 
 	var token string
-	api.GET("/test", func(c Ctx) error {
+	api.GET("/test", func(c *Ctx) error {
 		if val, ok := c.Get("auth"); ok {
 			token = val.(string)
 		}
@@ -199,7 +199,7 @@ type testInstaller struct {
 func (i *testInstaller) Install(g *RouterGroup) {
 	i.installed++
 	i.prefix = g.Prefix()
-	g.GET(i.path, func(c Ctx) error { return c.String(200, i.path) })
+	g.GET(i.path, func(c *Ctx) error { return c.String(200, i.path) })
 }
 
 func TestGroup_Install(t *testing.T) {
@@ -251,7 +251,7 @@ func TestGroup(t *testing.T) {
 	}
 
 	var captured string
-	admin.GET("/users", func(c Ctx) error {
+	admin.GET("/users", func(c *Ctx) error {
 		captured = "admin"
 		c.String(200, "ok")
 		return nil
@@ -272,18 +272,18 @@ func TestGroup(t *testing.T) {
 func TestGroup_MiddlewareInheritance(t *testing.T) {
 	app := New(":0")
 	var order []string
-	api := app.Group("/api", func(c Ctx) error {
+	api := app.Group("/api", func(c *Ctx) error {
 		order = append(order, "api-mw")
 		c.Next()
 		return nil
 	})
-	users := api.Group("/users", func(c Ctx) error {
+	users := api.Group("/users", func(c *Ctx) error {
 		order = append(order, "users-mw")
 		c.Next()
 		return nil
 	})
 
-	users.GET("/list", func(c Ctx) error {
+	users.GET("/list", func(c *Ctx) error {
 		order = append(order, "handler")
 		c.String(200, "ok")
 		return nil
@@ -306,12 +306,12 @@ func TestGroup_MiddlewareInheritance(t *testing.T) {
 
 func TestGroup_HandleArbitraryMethod(t *testing.T) {
 	app := New(":0")
-	api := app.Group("/api", func(c Ctx) error {
+	api := app.Group("/api", func(c *Ctx) error {
 		c.Response.Header().Set("X-Middleware", "ran")
 		return c.Next()
 	})
-	api.Handle("TRACE", "/echo", func(c Ctx) error { return c.String(http.StatusOK, "traced") })
-	app.Handle("PROPFIND", "/webdav", func(c Ctx) error { return c.String(http.StatusOK, "propfind") })
+	api.Handle("TRACE", "/echo", func(c *Ctx) error { return c.String(http.StatusOK, "traced") })
+	app.Handle("PROPFIND", "/webdav", func(c *Ctx) error { return c.String(http.StatusOK, "propfind") })
 
 	for _, tc := range []struct {
 		method, path, wantBody string
@@ -343,7 +343,7 @@ func BenchmarkGroup(b *testing.B) {
 	app := New(":0")
 	api := app.Group("/api")
 	users := api.Group("/users")
-	users.GET("/list", func(c Ctx) error {
+	users.GET("/list", func(c *Ctx) error {
 		c.String(200, "ok")
 		return nil
 	})

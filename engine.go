@@ -46,7 +46,7 @@ type Engine struct {
 	// engine-level errors (such as body-limit rejections). When nil, errors
 	// are rendered through the configured JSON serializer and content type.
 	// Configure before serving requests.
-	ErrorHandler func(Ctx, error)
+	ErrorHandler func(*Ctx, error)
 
 	shutdownOnce  sync.Once
 	shutdownErr   error
@@ -106,29 +106,24 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	state := acquireCtxState()
-	defer releaseCtxState(state)
+	c := acquireCtx()
+	defer releaseCtx(c)
+	c.Response = w
+	c.Request = r
+	c.engine = e
 
 	if e.globalChain == nil {
-		// Bypass the global chain and dispatch with a local match result.
-		// state.match stays zero: dispatchMatched receives this explicit
-		// pointer, no later in-process reader depends on state.match, and the
-		// pooled state is reset on release.
-		var m routeMatch
-		e.router.matchInto(r, &m)
-		applyRouteMatchMetadata(r, &m)
-
-		c := Ctx{Response: w, Request: r, engine: e, state: state}
-		if err := e.dispatchMatched(c, &m); err != nil {
+		// Bypass the global chain and dispatch with the context's own match.
+		e.router.matchInto(r, &c.match)
+		applyRouteMatchMetadata(r, &c.match)
+		if err := e.dispatchMatched(c, &c.match); err != nil {
 			_ = c.Fail(err)
 		}
 		return
 	}
 
-	e.router.matchInto(r, &state.match)
-	applyRouteMatchMetadata(r, &state.match)
-
-	c := Ctx{Response: w, Request: r, engine: e, state: state}
+	e.router.matchInto(r, &c.match)
+	applyRouteMatchMetadata(r, &c.match)
 	if err := e.globalChain(c); err != nil {
 		_ = c.Fail(err)
 	}
@@ -167,16 +162,13 @@ func applyRouteMatchMetadata(r *http.Request, m *routeMatch) {
 
 // dispatch runs the request stored on the shared Ctx state after root
 // middleware has had a chance to wrap it.
-func (e *Engine) dispatch(c Ctx) error {
-	if c.state == nil {
-		return e.dispatchMatched(c, &routeMatch{})
-	}
-	return e.dispatchMatched(c, &c.state.match)
+func (e *Engine) dispatch(c *Ctx) error {
+	return e.dispatchMatched(c, &c.match)
 }
 
 // dispatchMatched enforces the request body limit, then runs the matched route
 // chain or writes the router outcome.
-func (e *Engine) dispatchMatched(c Ctx, m *routeMatch) error {
+func (e *Engine) dispatchMatched(c *Ctx, m *routeMatch) error {
 	if e.maxRequestBody > 0 {
 		if err := e.checkRequestBodyLimit(c); err != nil {
 			return err
@@ -191,7 +183,7 @@ func (e *Engine) dispatchMatched(c Ctx, m *routeMatch) error {
 // checkRequestBodyLimit rejects declared oversized bodies and wraps the body
 // with http.MaxBytesReader for streaming reads. A non-positive limit leaves
 // request bodies unlimited.
-func (e *Engine) checkRequestBodyLimit(c Ctx) error {
+func (e *Engine) checkRequestBodyLimit(c *Ctx) error {
 	if e.maxRequestBody <= 0 || c.Request == nil {
 		return nil
 	}
@@ -207,7 +199,7 @@ func (e *Engine) checkRequestBodyLimit(c Ctx) error {
 // writeRouteOutcome writes ServeMux-compatible responses for requests that did
 // not select a route and marks the response committed so errors are not
 // rendered over the outcome.
-func writeRouteOutcome(c Ctx, m *routeMatch) error {
+func writeRouteOutcome(c *Ctx, m *routeMatch) error {
 	switch m.kind {
 	case matchMethodNotAllowed:
 		c.Response.Header().Set("Allow", m.allow)

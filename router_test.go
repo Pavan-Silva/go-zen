@@ -59,7 +59,7 @@ func TestRouter_DefaultConfig(t *testing.T) {
 func TestRouter_ServeHTTP_NoMiddleware(t *testing.T) {
 	app := New(":0")
 	var called bool
-	app.GET("/test", func(c Ctx) error {
+	app.GET("/test", func(c *Ctx) error {
 		called = true
 		c.String(200, "ok")
 		return nil
@@ -84,13 +84,13 @@ func TestRouter_ServeHTTP_WithMiddleware(t *testing.T) {
 	app := New(":0")
 	var mwCalls int
 	var handlerCalled bool
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		mwCalls++
 		c.Set("from-middleware", "available")
 		c.Next()
 		return nil
 	})
-	app.GET("/test", func(c Ctx) error {
+	app.GET("/test", func(c *Ctx) error {
 		handlerCalled = true
 		if value, ok := c.Get("from-middleware"); !ok || value != "available" {
 			t.Errorf("middleware context value = %v, %t; want available, true", value, ok)
@@ -114,11 +114,11 @@ func TestRouter_ServeHTTP_WithMiddleware(t *testing.T) {
 func TestRouter_Middleware_ShortCircuit(t *testing.T) {
 	app := New(":0")
 	var handlerCalled bool
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		c.Error(401, "unauthorized")
 		return nil
 	})
-	app.GET("/test", func(c Ctx) error {
+	app.GET("/test", func(c *Ctx) error {
 		handlerCalled = true
 		c.String(200, "ok")
 		return nil
@@ -139,19 +139,19 @@ func TestRouter_Middleware_ShortCircuit(t *testing.T) {
 func TestRouter_Middleware_Order(t *testing.T) {
 	app := New(":0")
 	var order []string
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		order = append(order, "1-before")
 		c.Next()
 		order = append(order, "1-after")
 		return nil
 	})
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		order = append(order, "2-before")
 		c.Next()
 		order = append(order, "2-after")
 		return nil
 	})
-	app.GET("/test", func(c Ctx) error {
+	app.GET("/test", func(c *Ctx) error {
 		order = append(order, "handler")
 		c.String(200, "ok")
 		return nil
@@ -212,12 +212,12 @@ func TestRouter_Static(t *testing.T) {
 // them.
 func TestRouter_NotFoundNative(t *testing.T) {
 	app := New(":0")
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		c.Response.Header().Set("X-Middleware", "ran")
 		c.Next()
 		return nil
 	})
-	app.GET("/exists", func(c Ctx) error {
+	app.GET("/exists", func(c *Ctx) error {
 		return c.String(200, "ok")
 	})
 
@@ -240,12 +240,12 @@ func TestRouter_NotFoundNative(t *testing.T) {
 // middleware wraps them.
 func TestRouter_MethodNotAllowedNative(t *testing.T) {
 	app := New(":0")
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		c.Response.Header().Set("X-Middleware", "ran")
 		c.Next()
 		return nil
 	})
-	app.GET("/only-get", func(c Ctx) error {
+	app.GET("/only-get", func(c *Ctx) error {
 		return c.String(200, "ok")
 	})
 
@@ -266,7 +266,7 @@ func TestRouter_MethodNotAllowedNative(t *testing.T) {
 
 func TestRouter_RootMethodNotAllowed(t *testing.T) {
 	app := New(":0")
-	app.GET("/", func(c Ctx) error {
+	app.GET("/", func(c *Ctx) error {
 		return c.String(http.StatusOK, "ok")
 	})
 
@@ -284,7 +284,7 @@ func TestRouter_RootMethodNotAllowed(t *testing.T) {
 
 func TestRouter_SubtreeMethodNotAllowedWithoutSlash(t *testing.T) {
 	app := New(":0")
-	app.GET("/tree/", func(c Ctx) error {
+	app.GET("/tree/", func(c *Ctx) error {
 		return c.String(http.StatusOK, "ok")
 	})
 
@@ -304,7 +304,7 @@ func TestRouter_SubtreeMethodNotAllowedWithoutSlash(t *testing.T) {
 // /slash and is reported as not found.
 func TestRouter_LeafTrailingSlashIsNotRedirected(t *testing.T) {
 	app := New(":0")
-	app.GET("/slash", func(c Ctx) error {
+	app.GET("/slash", func(c *Ctx) error {
 		return c.String(200, "ok")
 	})
 
@@ -320,8 +320,8 @@ func TestRouter_LeafTrailingSlashIsNotRedirected(t *testing.T) {
 func TestRouter_UseAfterRoutes(t *testing.T) {
 	app := New(":0")
 	ran := false
-	app.GET("/after", func(c Ctx) error { c.String(200, "ok"); return nil })
-	app.Use(func(c Ctx) error { ran = true; c.Next(); return nil })
+	app.GET("/after", func(c *Ctx) error { c.String(200, "ok"); return nil })
+	app.Use(func(c *Ctx) error { ran = true; c.Next(); return nil })
 
 	req := httptest.NewRequest("GET", "/after", nil)
 	w := httptest.NewRecorder()
@@ -340,11 +340,11 @@ func TestRouter_HandleWith_PerRouteMiddleware(t *testing.T) {
 	app := New(":0")
 	var middlewareCalled bool
 
-	app.GET("/protected", func(c Ctx) error {
+	app.GET("/protected", func(c *Ctx) error {
 		middlewareCalled = true
 		c.Next()
 		return nil
-	}, func(c Ctx) error {
+	}, func(c *Ctx) error {
 		c.String(200, "protected")
 		return nil
 	})
@@ -365,17 +365,17 @@ func TestRouter_HandleWith_MiddlewareOrder(t *testing.T) {
 	app := New(":0")
 	var order []string
 
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		order = append(order, "global")
 		c.Next()
 		return nil
 	})
 
-	app.GET("/test", func(c Ctx) error {
+	app.GET("/test", func(c *Ctx) error {
 		order = append(order, "per-route")
 		c.Next()
 		return nil
-	}, func(c Ctx) error {
+	}, func(c *Ctx) error {
 		order = append(order, "handler")
 		c.String(200, "ok")
 		return nil
@@ -445,13 +445,13 @@ func TestRouter_StaticFS_RootPrefix(t *testing.T) {
 func TestRouter_PathParamUnescaping(t *testing.T) {
 	app := New(":0")
 	var middlewareParamBefore, middlewareParamAfter, handlerParam string
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		middlewareParamBefore = c.Param("name")
 		err := c.Next()
 		middlewareParamAfter = c.Param("name")
 		return err
 	})
-	app.GET("/files/{name}", func(c Ctx) error {
+	app.GET("/files/{name}", func(c *Ctx) error {
 		handlerParam = c.Request.PathValue("name")
 		return c.String(http.StatusOK, c.Param("name"))
 	})
@@ -477,7 +477,7 @@ func TestRouter_PathParamUnescaping(t *testing.T) {
 
 func TestRouter_MultiplePathParams(t *testing.T) {
 	app := New(":0")
-	app.GET("/users/{userID}/posts/{postID}", func(c Ctx) error {
+	app.GET("/users/{userID}/posts/{postID}", func(c *Ctx) error {
 		userID := c.Param("userID")
 		postID := c.Param("postID")
 		c.String(http.StatusOK, userID+":"+postID)
@@ -498,7 +498,7 @@ func TestRouter_MultiplePathParams(t *testing.T) {
 
 func TestRouter_WildcardRoute(t *testing.T) {
 	app := New(":0")
-	app.GET("/static/{path...}", func(c Ctx) error {
+	app.GET("/static/{path...}", func(c *Ctx) error {
 		c.String(http.StatusOK, "wildcard:"+c.Param("path"))
 		return nil
 	})
@@ -518,7 +518,7 @@ func TestRouter_WildcardRoute(t *testing.T) {
 
 func TestRouter_HEADMethod(t *testing.T) {
 	app := New(":0")
-	app.GET("/items", func(c Ctx) error {
+	app.GET("/items", func(c *Ctx) error {
 		c.Response.Header().Set("Content-Length", "5")
 		c.String(http.StatusOK, "hello")
 		return nil
@@ -535,7 +535,7 @@ func TestRouter_HEADMethod(t *testing.T) {
 
 func TestPathCleanRedirectPreservesQuery(t *testing.T) {
 	app := New(":0")
-	app.GET("/users/{id}", func(c Ctx) error { return c.String(200, "ok") })
+	app.GET("/users/{id}", func(c *Ctx) error { return c.String(200, "ok") })
 
 	req := httptest.NewRequest("GET", "/users//42?page=2&q=hello", nil)
 	w := httptest.NewRecorder()
@@ -552,7 +552,7 @@ func TestPathCleanRedirectPreservesQuery(t *testing.T) {
 func TestRouter_LiteralBracesInPattern(t *testing.T) {
 	app := New(":0")
 	// ServeMux spells literal braces in patterns as %7B/%7D.
-	app.GET(`/literal%7Btag%7D/{id}`, func(c Ctx) error {
+	app.GET(`/literal%7Btag%7D/{id}`, func(c *Ctx) error {
 		return c.String(http.StatusOK, c.Param("id"))
 	})
 
@@ -570,31 +570,31 @@ func TestRouter_PatternAndParamsVisibleBeforeNext(t *testing.T) {
 		pattern string
 		param   string
 	}
-	observe := func(c Ctx) observed {
+	observe := func(c *Ctx) observed {
 		return observed{pattern: c.Request.Pattern, param: c.Param("id")}
 	}
 	var globalBefore, globalAfter, groupBefore, groupAfter, routeBefore, routeAfter, handler observed
 
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		globalBefore = observe(c)
 		err := c.Next()
 		globalAfter = observe(c)
 		return err
 	})
-	group := app.Group("", func(c Ctx) error {
+	group := app.Group("", func(c *Ctx) error {
 		groupBefore = observe(c)
 		err := c.Next()
 		groupAfter = observe(c)
 		return err
 	})
 	group.GET("/users/{id}",
-		func(c Ctx) error {
+		func(c *Ctx) error {
 			routeBefore = observe(c)
 			err := c.Next()
 			routeAfter = observe(c)
 			return err
 		},
-		func(c Ctx) error {
+		func(c *Ctx) error {
 			handler = observe(c)
 			return c.String(http.StatusOK, "ok")
 		},
@@ -634,7 +634,7 @@ func TestRouter_OwnedDifferentialResponses(t *testing.T) {
 
 	mux := http.NewServeMux()
 	app := New(":0")
-	matched := func(c Ctx) error { return c.String(http.StatusOK, "matched") }
+	matched := func(c *Ctx) error { return c.String(http.StatusOK, "matched") }
 
 	var wildcards []string
 	seenWildcard := map[string]bool{}
@@ -725,7 +725,7 @@ func TestRouter_StaticFS_GETOverrideHandlesHEAD(t *testing.T) {
 	}
 	app := New(":0")
 	app.Static("/static", dir)
-	app.GET("/static/hello.txt", func(c Ctx) error { return c.String(http.StatusOK, "override") })
+	app.GET("/static/hello.txt", func(c *Ctx) error { return c.String(http.StatusOK, "override") })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("HEAD", "/static/hello.txt", nil))

@@ -11,7 +11,7 @@ import (
 
 func TestContext_HTML(t *testing.T) {
 	app := New(":0")
-	app.GET("/html", func(c Ctx) error {
+	app.GET("/html", func(c *Ctx) error {
 		c.HTML(200, "<h1>Hello</h1>")
 		return nil
 	})
@@ -33,7 +33,7 @@ func TestContext_HTML(t *testing.T) {
 
 func TestContext_String(t *testing.T) {
 	app := New(":0")
-	app.GET("/text", func(c Ctx) error {
+	app.GET("/text", func(c *Ctx) error {
 		c.String(200, "hello world")
 		return nil
 	})
@@ -86,9 +86,9 @@ func TestConfiguredJSONAndXMLContentTypes(t *testing.T) {
 	app := New(":0")
 	app.JSONContentType = "application/vnd.test+json"
 	app.XMLContentType = "application/vnd.test+xml"
-	app.GET("/json", func(c Ctx) error { return c.JSON(http.StatusOK, map[string]string{"ok": "yes"}) })
-	app.GET("/xml", func(c Ctx) error { return c.XML(http.StatusOK, configuredXMLValue{Value: "ok"}) })
-	app.GET("/error", func(Ctx) error { return NewHTTPError(http.StatusBadRequest, "bad") })
+	app.GET("/json", func(c *Ctx) error { return c.JSON(http.StatusOK, map[string]string{"ok": "yes"}) })
+	app.GET("/xml", func(c *Ctx) error { return c.XML(http.StatusOK, configuredXMLValue{Value: "ok"}) })
+	app.GET("/error", func(*Ctx) error { return NewHTTPError(http.StatusBadRequest, "bad") })
 
 	for _, tc := range []struct {
 		path string
@@ -112,8 +112,8 @@ func TestConfiguredProblemContentType(t *testing.T) {
 	app := New(":0")
 	app.JSONContentType = "application/vnd.test+json"
 	app.ProblemContentType = "application/vnd.test+problem+json"
-	app.GET("/json", func(c Ctx) error { return c.JSON(http.StatusOK, map[string]string{"ok": "yes"}) })
-	app.GET("/error", func(Ctx) error { return NewHTTPError(http.StatusBadRequest, "bad") })
+	app.GET("/json", func(c *Ctx) error { return c.JSON(http.StatusOK, map[string]string{"ok": "yes"}) })
+	app.GET("/error", func(*Ctx) error { return NewHTTPError(http.StatusBadRequest, "bad") })
 
 	for _, tc := range []struct {
 		path string
@@ -134,7 +134,7 @@ func TestConfiguredProblemContentType(t *testing.T) {
 
 func TestContext_Status(t *testing.T) {
 	app := New(":0")
-	app.DELETE("/item", func(c Ctx) error {
+	app.DELETE("/item", func(c *Ctx) error {
 		c.Status(204)
 		return nil
 	})
@@ -153,7 +153,7 @@ func TestContext_Status(t *testing.T) {
 
 func TestContext_Redirect(t *testing.T) {
 	app := New(":0")
-	app.GET("/old", func(c Ctx) error {
+	app.GET("/old", func(c *Ctx) error {
 		c.Redirect(301, "/new")
 		return nil
 	})
@@ -172,7 +172,7 @@ func TestContext_Redirect(t *testing.T) {
 
 func TestContext_Blob(t *testing.T) {
 	app := New(":0")
-	app.GET("/blob", func(c Ctx) error {
+	app.GET("/blob", func(c *Ctx) error {
 		c.Blob(200, "text/csv", []byte("id,name\n1,John"))
 		return nil
 	})
@@ -194,7 +194,7 @@ func TestContext_Blob(t *testing.T) {
 
 func TestContext_Stream(t *testing.T) {
 	app := New(":0")
-	app.GET("/stream", func(c Ctx) error {
+	app.GET("/stream", func(c *Ctx) error {
 		reader := bytes.NewReader([]byte("streamed data"))
 		_ = c.Stream(200, "text/plain", reader)
 		return nil
@@ -217,7 +217,7 @@ func TestContext_Stream(t *testing.T) {
 
 func TestContext_Error(t *testing.T) {
 	app := New(":0")
-	app.GET("/err", func(c Ctx) error {
+	app.GET("/err", func(c *Ctx) error {
 		c.Error(400, "bad request")
 		return nil
 	})
@@ -240,7 +240,7 @@ func TestContext_File(t *testing.T) {
 	_ = os.WriteFile(path, []byte("file content"), 0644)
 
 	app := New(":0")
-	app.GET("/file", func(c Ctx) error {
+	app.GET("/file", func(c *Ctx) error {
 		c.File(path)
 		return nil
 	})
@@ -263,7 +263,7 @@ func TestContext_Attachment(t *testing.T) {
 	_ = os.WriteFile(path, []byte("file content"), 0644)
 
 	app := New(":0")
-	app.GET("/attach", func(c Ctx) error {
+	app.GET("/attach", func(c *Ctx) error {
 		c.Attachment(path, "custom-name.txt")
 		return nil
 	})
@@ -286,7 +286,7 @@ func TestContext_Attachment_DefaultName(t *testing.T) {
 	_ = os.WriteFile(path, []byte("file content"), 0644)
 
 	app := New(":0")
-	app.GET("/attach", func(c Ctx) error {
+	app.GET("/attach", func(c *Ctx) error {
 		c.Attachment(path, "")
 		return nil
 	})
@@ -309,7 +309,7 @@ func TestContext_Inline(t *testing.T) {
 	_ = os.WriteFile(path, []byte("png data"), 0644)
 
 	app := New(":0")
-	app.GET("/inline", func(c Ctx) error {
+	app.GET("/inline", func(c *Ctx) error {
 		c.Inline(path)
 		return nil
 	})
@@ -328,7 +328,7 @@ func TestContext_Inline(t *testing.T) {
 
 func TestContentType_HeaderValuesNotShared(t *testing.T) {
 	app := New(":0")
-	app.GET("/x", func(c Ctx) error { return c.String(http.StatusOK, "x") })
+	app.GET("/x", func(c *Ctx) error { return c.String(http.StatusOK, "x") })
 
 	first := httptest.NewRecorder()
 	app.ServeHTTP(first, httptest.NewRequest("GET", "/x", nil))

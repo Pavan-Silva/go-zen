@@ -20,7 +20,7 @@ type testXMLUser struct {
 func TestBindXML_Valid(t *testing.T) {
 	app := New(":0")
 	var captured testXMLUser
-	app.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c *Ctx) error {
 		if err := c.BindXML(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -45,7 +45,7 @@ func TestBindXML_Valid(t *testing.T) {
 func TestBindXML_Malformed(t *testing.T) {
 	app := New(":0")
 	var captured testXMLUser
-	app.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c *Ctx) error {
 		if err := c.BindXML(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -67,7 +67,7 @@ func TestBindXML_Malformed(t *testing.T) {
 func TestBindXML_TrailingData(t *testing.T) {
 	app := New(":0")
 	var captured testXMLUser
-	app.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c *Ctx) error {
 		if err := c.BindXML(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -89,7 +89,7 @@ func TestBindXML_TrailingData(t *testing.T) {
 
 func TestXML_Response(t *testing.T) {
 	app := New(":0")
-	app.GET("/xml", func(c Ctx) error {
+	app.GET("/xml", func(c *Ctx) error {
 		c.XML(200, testXMLUser{Name: "John", Email: "john@example.com", Age: 30})
 		return nil
 	})
@@ -111,7 +111,7 @@ func TestXML_Response(t *testing.T) {
 
 func TestXML_EncodeError(t *testing.T) {
 	app := New(":0")
-	app.GET("/bad", func(c Ctx) error {
+	app.GET("/bad", func(c *Ctx) error {
 		return c.XML(200, make(chan int))
 	})
 
@@ -136,7 +136,7 @@ func (bytesXMLSerializer) Deserialize(io.Reader, any) error { return nil }
 func TestCustomXMLSerializer(t *testing.T) {
 	app := New(":0")
 	app.XMLSerializer = bytesXMLSerializer{}
-	app.GET("/xml", func(c Ctx) error { return c.XML(http.StatusOK, nil) })
+	app.GET("/xml", func(c *Ctx) error { return c.XML(http.StatusOK, nil) })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/xml", nil))
@@ -160,7 +160,7 @@ func (failingXMLSerializer) Deserialize(io.Reader, any) error { return nil }
 func TestCustomXMLSerializerError(t *testing.T) {
 	app := New(":0")
 	app.XMLSerializer = failingXMLSerializer{}
-	app.GET("/bad", func(c Ctx) error { return c.XML(http.StatusOK, nil) })
+	app.GET("/bad", func(c *Ctx) error { return c.XML(http.StatusOK, nil) })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/bad", nil))
@@ -194,7 +194,7 @@ func (readerXMLDeserializer) Deserialize(r io.Reader, v any) error {
 func TestBindXMLUsesCustomDeserializer(t *testing.T) {
 	app := New(":0")
 	app.XMLSerializer = readerXMLDeserializer{}
-	app.POST("/bind", func(c Ctx) error {
+	app.POST("/bind", func(c *Ctx) error {
 		var got string
 		if err := c.BindXML(&got); err != nil {
 			return err
@@ -214,7 +214,7 @@ func TestBindXMLUsesCustomDeserializer(t *testing.T) {
 func BenchmarkBindXML(b *testing.B) {
 	app := New(":0")
 	var captured testXMLUser
-	app.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c *Ctx) error {
 		_ = c.BindXML(&captured)
 		c.String(200, "ok")
 		return nil
@@ -233,7 +233,7 @@ func BenchmarkBindXML(b *testing.B) {
 
 func BenchmarkXML(b *testing.B) {
 	app := New(":0")
-	app.GET("/xml", func(c Ctx) error {
+	app.GET("/xml", func(c *Ctx) error {
 		c.XML(200, testXMLUser{Name: "John", Email: "john@example.com", Age: 30})
 		return nil
 	})

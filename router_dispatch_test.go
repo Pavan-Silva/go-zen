@@ -61,7 +61,7 @@ func TestRouter_ApplyRouteMatchMetadata(t *testing.T) {
 func TestEngine_CheckRequestBodyLimit(t *testing.T) {
 	t.Run("nil request", func(t *testing.T) {
 		e := New(":0", Config{MaxRequestBodyBytes: 4})
-		if err := e.checkRequestBodyLimit(Ctx{}); err != nil {
+		if err := e.checkRequestBodyLimit(&Ctx{}); err != nil {
 			t.Fatalf("err = %v, want nil", err)
 		}
 	})
@@ -71,7 +71,7 @@ func TestEngine_CheckRequestBodyLimit(t *testing.T) {
 		req := httptest.NewRequest("POST", "/x", nil)
 		req.Body = io.NopCloser(strings.NewReader("too long"))
 		req.ContentLength = 8
-		if err := e.checkRequestBodyLimit(Ctx{Request: req, Response: httptest.NewRecorder()}); err != nil {
+		if err := e.checkRequestBodyLimit(&Ctx{Request: req, Response: httptest.NewRecorder()}); err != nil {
 			t.Fatalf("err = %v, want nil", err)
 		}
 		body, err := io.ReadAll(req.Body)
@@ -84,7 +84,7 @@ func TestEngine_CheckRequestBodyLimit(t *testing.T) {
 		e := New(":0", Config{MaxRequestBodyBytes: 4})
 		req := httptest.NewRequest("POST", "/x", nil)
 		req.ContentLength = 5
-		err := e.checkRequestBodyLimit(Ctx{Request: req, Response: httptest.NewRecorder()})
+		err := e.checkRequestBodyLimit(&Ctx{Request: req, Response: httptest.NewRecorder()})
 		var httpErr *HTTPError
 		if !errors.As(err, &httpErr) || httpErr.Status != http.StatusRequestEntityTooLarge {
 			t.Fatalf("err = %v, want 413 HTTPError", err)
@@ -96,7 +96,7 @@ func TestEngine_CheckRequestBodyLimit(t *testing.T) {
 		req := httptest.NewRequest("POST", "/x", nil)
 		req.Body = io.NopCloser(strings.NewReader("too long"))
 		req.ContentLength = -1
-		if err := e.checkRequestBodyLimit(Ctx{Request: req, Response: httptest.NewRecorder()}); err != nil {
+		if err := e.checkRequestBodyLimit(&Ctx{Request: req, Response: httptest.NewRecorder()}); err != nil {
 			t.Fatalf("err = %v, want nil", err)
 		}
 		_, err := io.ReadAll(req.Body)
@@ -110,7 +110,7 @@ func TestEngine_CheckRequestBodyLimit(t *testing.T) {
 		e := New(":0", Config{MaxRequestBodyBytes: 4})
 		req := httptest.NewRequest("POST", "/x", nil)
 		req.Body = nil
-		if err := e.checkRequestBodyLimit(Ctx{Request: req, Response: httptest.NewRecorder()}); err != nil {
+		if err := e.checkRequestBodyLimit(&Ctx{Request: req, Response: httptest.NewRecorder()}); err != nil {
 			t.Fatalf("err = %v, want nil", err)
 		}
 	})
@@ -121,7 +121,7 @@ func TestEngine_RebuildGlobalChain(t *testing.T) {
 	if e.globalChain != nil {
 		t.Fatal("globalChain should be nil without root middleware")
 	}
-	e.Use(func(c Ctx) error { return c.Next() })
+	e.Use(func(c *Ctx) error { return c.Next() })
 	if e.globalChain == nil {
 		t.Fatal("globalChain should be set after root middleware is registered")
 	}
@@ -135,18 +135,18 @@ func TestEngine_RebuildGlobalChain(t *testing.T) {
 func TestRouter_DispatchOutcomesBypassErrorHandler(t *testing.T) {
 	app := New(":0")
 	errorCalls := 0
-	app.ErrorHandler = func(c Ctx, _ error) {
+	app.ErrorHandler = func(c *Ctx, _ error) {
 		errorCalls++
 		_ = c.String(http.StatusInternalServerError, "handled")
 	}
-	app.GET("/users/{id}", func(c Ctx) error { return c.String(http.StatusOK, "ok") })
-	app.GET("/tree/", func(c Ctx) error { return c.String(http.StatusOK, "tree") })
+	app.GET("/users/{id}", func(c *Ctx) error { return c.String(http.StatusOK, "ok") })
+	app.GET("/tree/", func(c *Ctx) error { return c.String(http.StatusOK, "tree") })
 
 	var committedAfter []bool
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		c.Response.Header().Set("X-Root", "ran")
 		err := c.Next()
-		committedAfter = append(committedAfter, c.state.committed)
+		committedAfter = append(committedAfter, c.committed)
 		return err
 	})
 
@@ -202,11 +202,11 @@ func TestGroup_MiddlewareCapturedAtRegistration(t *testing.T) {
 	api := app.Group("/api")
 
 	var earlyOrder, lateOrder []string
-	api.GET("/early", func(c Ctx) error {
+	api.GET("/early", func(c *Ctx) error {
 		earlyOrder = append(earlyOrder, "handler")
 		return c.String(http.StatusOK, "ok")
 	})
-	api.Use(func(c Ctx) error {
+	api.Use(func(c *Ctx) error {
 		lateOrder = append(lateOrder, "late-middleware")
 		return c.Next()
 	})
@@ -220,7 +220,7 @@ func TestGroup_MiddlewareCapturedAtRegistration(t *testing.T) {
 		t.Fatalf("late middleware ran for early route: %v", lateOrder)
 	}
 
-	api.GET("/late", func(c Ctx) error {
+	api.GET("/late", func(c *Ctx) error {
 		lateOrder = append(lateOrder, "handler")
 		return c.String(http.StatusOK, "ok")
 	})
@@ -234,11 +234,11 @@ func TestGroup_MiddlewareCapturedAtRegistration(t *testing.T) {
 func TestGroup_MiddlewareOnlyRunsForMatchedRoutes(t *testing.T) {
 	app := New(":0")
 	called := false
-	api := app.Group("/api", func(c Ctx) error {
+	api := app.Group("/api", func(c *Ctx) error {
 		called = true
 		return c.Next()
 	})
-	api.GET("/exists", func(c Ctx) error { return c.String(http.StatusOK, "ok") })
+	api.GET("/exists", func(c *Ctx) error { return c.String(http.StatusOK, "ok") })
 
 	for _, tc := range []struct {
 		method, path string

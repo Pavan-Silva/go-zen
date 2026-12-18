@@ -26,8 +26,8 @@ func TestRouter_RunServer_HandlesListenError(t *testing.T) {
 func TestEngine_Run_StartsAndServes(t *testing.T) {
 	port := freePort(t)
 	e := New("127.0.0.1:" + port)
-	e.GET("/a", func(c Ctx) error { return c.String(200, "a") })
-	e.GET("/b", func(c Ctx) error { return c.String(200, "b") })
+	e.GET("/a", func(c *Ctx) error { return c.String(200, "a") })
+	e.GET("/b", func(c *Ctx) error { return c.String(200, "b") })
 
 	hookCalled := false
 	e.OnShutdown(func() { hookCalled = true })
@@ -82,7 +82,7 @@ func TestEngine_RunTLS_StartsAndServes(t *testing.T) {
 	certFile, keyFile := generateCert(t)
 	port := freePort(t)
 	e := New("127.0.0.1:" + port)
-	e.GET("/secure", func(c Ctx) error {
+	e.GET("/secure", func(c *Ctx) error {
 		return c.String(200, "secure")
 	})
 
@@ -170,7 +170,7 @@ func TestEngine_Shutdown_TimeoutSkipsHooks(t *testing.T) {
 	e := New("127.0.0.1:0")
 	started := make(chan struct{})
 	release := make(chan struct{})
-	e.GET("/block", func(c Ctx) error {
+	e.GET("/block", func(c *Ctx) error {
 		close(started)
 		<-release
 		return c.String(http.StatusOK, "ok")

@@ -24,7 +24,7 @@ func (w *benchWriter) WriteHeader(code int) { w.code = code }
 
 func BenchmarkZenDispatch(b *testing.B) {
 	app := New(":0")
-	app.GET("/users/{id}", func(c Ctx) error { return c.String(http.StatusOK, "ok") })
+	app.GET("/users/{id}", func(c *Ctx) error { return c.String(http.StatusOK, "ok") })
 	req := httptest.NewRequest(http.MethodGet, "/users/42", nil)
 	w := &benchWriter{}
 

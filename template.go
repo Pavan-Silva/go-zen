@@ -35,7 +35,7 @@ func NewTemplates(tmpl *template.Template) *Templates {
 //	if err != nil {
 //	    log.Fatal(err)
 //	}
-//	app.GET("/", func(c zen.Ctx) error {
+//	app.GET("/", func(c *zen.Ctx) error {
 //	    return c.Render(200, t, "index.html", map[string]any{"title": "Home"})
 //	})
 func LoadTemplates(fsys fs.FS, patterns ...string) (*Templates, error) {

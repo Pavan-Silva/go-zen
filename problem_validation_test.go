@@ -13,7 +13,7 @@ func TestValidationProblem_Fields(t *testing.T) {
 		Name  string `json:"name" validate:"required"`
 		Email string `json:"email" validate:"required,email"`
 	}
-	app.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c *Ctx) error {
 		var v payload
 		return c.BindJSON(&v)
 	})
@@ -47,7 +47,7 @@ func TestValidationProblem_Fields(t *testing.T) {
 
 func TestValidationProblem_Nested(t *testing.T) {
 	app := New(":0")
-	app.POST("/nested", func(c Ctx) error {
+	app.POST("/nested", func(c *Ctx) error {
 		var v struct {
 			User struct {
 				Name string `json:"name" validate:"required"`
@@ -67,7 +67,7 @@ func TestValidationProblem_Nested(t *testing.T) {
 
 func TestValidationProblem_XML(t *testing.T) {
 	app := New(":0")
-	app.POST("/xml", func(c Ctx) error {
+	app.POST("/xml", func(c *Ctx) error {
 		var v struct {
 			Name string `validate:"required"`
 		}
@@ -85,7 +85,7 @@ func TestValidationProblem_XML(t *testing.T) {
 
 func TestValidationProblem_DecodeErrorHasNoErrors(t *testing.T) {
 	app := New(":0")
-	app.POST("/bad", func(c Ctx) error {
+	app.POST("/bad", func(c *Ctx) error {
 		var v struct {
 			Name string `json:"name"`
 		}
@@ -109,7 +109,7 @@ func TestValidationProblem_CustomValidatorHTTPErrorPassesThrough(t *testing.T) {
 			Errors: []FieldError{{Field: "age", Tag: "custom", Message: "must be even"}},
 		}
 	}))
-	app.POST("/custom", func(c Ctx) error {
+	app.POST("/custom", func(c *Ctx) error {
 		var v struct {
 			Age int `json:"age"`
 		}
@@ -127,7 +127,7 @@ func TestValidationProblem_CustomValidatorHTTPErrorPassesThrough(t *testing.T) {
 
 func TestValidationProblem_FallbackTagMessage(t *testing.T) {
 	app := New(":0")
-	app.POST("/tag", func(c Ctx) error {
+	app.POST("/tag", func(c *Ctx) error {
 		var v struct {
 			Name string `json:"name" validate:"startswith=x"`
 		}

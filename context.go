@@ -8,9 +8,9 @@ import (
 
 // --- Request-scoped state ---
 
-// storeInlineEntries is the number of keys kept directly in ctxState before
-// falling back to a map. Handlers typically set one or two values (user,
-// request ID), so the common path needs no value-store allocation.
+// storeInlineEntries is the number of keys kept directly in Ctx before falling
+// back to a map. Handlers typically set one or two values (user, request ID),
+// so the common path needs no value-store allocation.
 const storeInlineEntries = 4
 
 type contextEntry struct {
@@ -18,120 +18,93 @@ type contextEntry struct {
 	val any
 }
 
-// ctxState is shared by every Ctx copy for one request. It tracks response
-// commitment and holds the request-scoped value store inline.
-type ctxState struct {
-	committed     bool
-	errorRendered bool
-	match         routeMatch
-
-	mu      sync.RWMutex
-	n       int
-	entries [storeInlineEntries]contextEntry
-	values  map[string]any
-}
-
 // set stores a value. The caller must hold mu for writing.
-func (s *ctxState) set(key string, val any) {
-	if s.values != nil {
-		s.values[key] = val
+func (c *Ctx) set(key string, val any) {
+	if c.values != nil {
+		c.values[key] = val
 		return
 	}
-	for i := range s.n {
-		if s.entries[i].key == key {
-			s.entries[i].val = val
+	for i := range c.n {
+		if c.entries[i].key == key {
+			c.entries[i].val = val
 			return
 		}
 	}
-	if s.n < len(s.entries) {
-		s.entries[s.n] = contextEntry{key: key, val: val}
-		s.n++
+	if c.n < len(c.entries) {
+		c.entries[c.n] = contextEntry{key: key, val: val}
+		c.n++
 		return
 	}
 
-	s.values = make(map[string]any, 2*len(s.entries))
-	for i := range s.n {
-		s.values[s.entries[i].key] = s.entries[i].val
+	c.values = make(map[string]any, 2*len(c.entries))
+	for i := range c.n {
+		c.values[c.entries[i].key] = c.entries[i].val
 	}
 	// Drop references held by the inline array now that the map owns them.
-	s.entries = [storeInlineEntries]contextEntry{}
-	s.n = 0
-	s.values[key] = val
+	c.entries = [storeInlineEntries]contextEntry{}
+	c.n = 0
+	c.values[key] = val
 }
 
 // get returns a stored value. The caller must hold mu for reading.
-func (s *ctxState) get(key string) (any, bool) {
-	if s.values != nil {
-		val, ok := s.values[key]
+func (c *Ctx) get(key string) (any, bool) {
+	if c.values != nil {
+		val, ok := c.values[key]
 		return val, ok
 	}
-	for i := range s.n {
-		if s.entries[i].key == key {
-			return s.entries[i].val, true
+	for i := range c.n {
+		if c.entries[i].key == key {
+			return c.entries[i].val, true
 		}
 	}
 	return nil, false
 }
 
 // keys returns a copy of the stored values. The caller must hold mu for reading.
-func (s *ctxState) keys() map[string]any {
-	if s.values != nil {
-		if len(s.values) == 0 {
+func (c *Ctx) keys() map[string]any {
+	if c.values != nil {
+		if len(c.values) == 0 {
 			return nil
 		}
-		cp := make(map[string]any, len(s.values))
-		maps.Copy(cp, s.values)
+		cp := make(map[string]any, len(c.values))
+		maps.Copy(cp, c.values)
 		return cp
 	}
-	if s.n == 0 {
+	if c.n == 0 {
 		return nil
 	}
-	cp := make(map[string]any, s.n)
-	for i := range s.n {
-		cp[s.entries[i].key] = s.entries[i].val
+	cp := make(map[string]any, c.n)
+	for i := range c.n {
+		cp[c.entries[i].key] = c.entries[i].val
 	}
 	return cp
 }
 
-// clone copies the state's store into a new state, sharing stored values.
-func (s *ctxState) clone() *ctxState {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+// ctxPool holds whole per-request contexts. A context is acquired in
+// ServeHTTP, passed as a pointer through the chain, and cleared before reuse.
+var ctxPool = sync.Pool{New: func() any { return new(Ctx) }}
 
-	cp := &ctxState{committed: s.committed, errorRendered: s.errorRendered, match: s.match}
-	if s.values != nil {
-		cp.values = make(map[string]any, len(s.values))
-		maps.Copy(cp.values, s.values)
-		return cp
-	}
-	cp.n = s.n
-	copy(cp.entries[:], s.entries[:s.n])
-	return cp
+func acquireCtx() *Ctx {
+	return ctxPool.Get().(*Ctx)
 }
 
-// Only the shared state is pooled. Ctx itself is a small value handle passed
-// by value through the handler chain; pooling it would add Get/Put work and
-// stale Response/Request references without removing an allocation on the
-// normal path.
-var ctxStatePool = sync.Pool{New: func() any { return new(ctxState) }}
-
-func acquireCtxState() *ctxState {
-	return ctxStatePool.Get().(*ctxState)
-}
-
-func releaseCtxState(state *ctxState) {
-	if state == nil {
+func releaseCtx(c *Ctx) {
+	if c == nil {
 		return
 	}
-	state.committed = false
-	state.errorRendered = false
-	state.match = routeMatch{}
-	state.values = nil
+	c.Response = nil
+	c.Request = nil
+	c.next = nil
+	c.engine = nil
+	c.match = routeMatch{}
+	c.committed = false
+	c.errorRendered = false
+	c.values = nil
 	// Only active inline entries can hold references. Clearing the whole array
 	// would add work to every request that never calls Set.
-	clear(state.entries[:state.n])
-	state.n = 0
-	ctxStatePool.Put(state)
+	clear(c.entries[:c.n])
+	c.n = 0
+	ctxPool.Put(c)
 }
 
 // --- Handler and context API ---
@@ -139,19 +112,30 @@ func releaseCtxState(state *ctxState) {
 // HandlerFunc handles a request or acts as middleware. A returned error is
 // passed to the engine or error handler unless a response is already committed
 // or an error response was rendered.
-type HandlerFunc func(Ctx) error
+type HandlerFunc func(*Ctx) error
 
-// Ctx is the per-request value passed to handlers and middleware. It is valid
-// for the lifetime of the request; middleware may replace Response or Request
-// before calling Next. Set, Get, and Keys synchronize access to the shared
-// value store, but the rest of Ctx is not safe for concurrent use: keep
-// response helpers, Fail, Next, and middleware field changes on one goroutine.
+// Ctx is the per-request context passed to handlers and middleware as a
+// pointer and pooled by the engine. It owns the response, request, routing
+// match, response flags, and value store directly, and is valid for the
+// lifetime of the request. Middleware may replace Response or Request before
+// calling Next, and those changes are visible through the same pointer.
+// Set, Get, and Keys synchronize access to the value store, but the rest of Ctx
+// is not safe for concurrent use: keep response helpers, Fail, Next, and
+// middleware field changes on one goroutine.
 type Ctx struct {
 	Response http.ResponseWriter
 	Request  *http.Request
 	next     HandlerFunc
 	engine   *Engine
-	state    *ctxState
+	match    routeMatch
+
+	committed     bool
+	errorRendered bool
+
+	mu      sync.RWMutex
+	n       int
+	entries [storeInlineEntries]contextEntry
+	values  map[string]any
 }
 
 // --- Response and handler flow ---
@@ -167,13 +151,10 @@ func (c *Ctx) Fail(err error) error {
 	if c.engine == nil {
 		return err
 	}
-	if c.state == nil {
-		c.state = &ctxState{}
-	}
-	if c.state.committed || c.state.errorRendered {
+	if c.committed || c.errorRendered {
 		return nil
 	}
-	c.state.errorRendered = true
+	c.errorRendered = true
 	c.engine.renderError(c, err)
 	return nil
 }
@@ -183,10 +164,7 @@ func (c *Ctx) markCommitted() {
 	if c == nil {
 		return
 	}
-	if c.state == nil {
-		c.state = &ctxState{}
-	}
-	c.state.committed = true
+	c.committed = true
 }
 
 // Next calls the next handler in the chain and returns its error. Repeated
@@ -198,7 +176,7 @@ func (c *Ctx) Next() error {
 	}
 
 	c.next = nil
-	err := next(*c)
+	err := next(c)
 	c.next = next
 	return err
 }
@@ -211,7 +189,7 @@ func compileChain(chain []HandlerFunc) HandlerFunc {
 	for i := len(chain) - 2; i >= 0; i-- {
 		nextHandler := finalHandler
 		currentMiddleware := chain[i]
-		finalHandler = func(c Ctx) error {
+		finalHandler = func(c *Ctx) error {
 			c.next = nextHandler
 			return currentMiddleware(c)
 		}
@@ -221,45 +199,53 @@ func compileChain(chain []HandlerFunc) HandlerFunc {
 
 // --- Request-scoped values ---
 
-// Set stores a request-scoped value visible to every Ctx copy and to the
-// error handler.
+// Set stores a request-scoped value visible to every Ctx handle for the request
+// and to the error handler.
 func (c *Ctx) Set(key string, val any) {
-	if c.state == nil {
-		c.state = &ctxState{}
-	}
-	c.state.mu.Lock()
-	c.state.set(key, val)
-	c.state.mu.Unlock()
+	c.mu.Lock()
+	c.set(key, val)
+	c.mu.Unlock()
 }
 
 // Get retrieves a value from the request-scoped store.
 func (c *Ctx) Get(key string) (any, bool) {
-	if c.state == nil {
-		return nil, false
-	}
-	c.state.mu.RLock()
-	val, ok := c.state.get(key)
-	c.state.mu.RUnlock()
+	c.mu.RLock()
+	val, ok := c.get(key)
+	c.mu.RUnlock()
 	return val, ok
 }
 
 // Keys returns a copy of all key-value entries in the store.
 func (c *Ctx) Keys() map[string]any {
-	if c.state == nil {
-		return nil
-	}
-	c.state.mu.RLock()
-	defer c.state.mu.RUnlock()
-	return c.state.keys()
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.keys()
 }
 
-// Copy returns a new Ctx holding a shallow copy of the store. Stored values are
-// shared; the map itself is duplicated.
+// Copy returns a fresh unpooled Ctx with the same response, request, routing
+// match, flags, and a shallow copy of the store. Stored values are shared; the
+// map itself is duplicated. The copy outlives the original and may be used
+// after the request returns.
 func (c *Ctx) Copy() *Ctx {
-	cp := *c
-	if c.state == nil {
-		return &cp
+	cp := &Ctx{
+		Response:      c.Response,
+		Request:       c.Request,
+		next:          c.next,
+		engine:        c.engine,
+		match:         c.match,
+		committed:     c.committed,
+		errorRendered: c.errorRendered,
 	}
-	cp.state = c.state.clone()
-	return &cp
+
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	if c.values != nil {
+		cp.values = make(map[string]any, len(c.values))
+		maps.Copy(cp.values, c.values)
+		return cp
+	}
+	cp.n = c.n
+	copy(cp.entries[:], c.entries[:c.n])
+	return cp
 }

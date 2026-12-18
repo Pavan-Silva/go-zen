@@ -147,7 +147,7 @@ func TestSetValidator_Nil(t *testing.T) {
 func TestBindJSON_ValidationWithoutOptIn(t *testing.T) {
 	e := New(":0")
 
-	e.POST("/test", func(c Ctx) error {
+	e.POST("/test", func(c *Ctx) error {
 		var v struct {
 			Name string `validate:"required"`
 		}
@@ -172,7 +172,7 @@ func TestBindJSON_ValidationWithoutOptIn(t *testing.T) {
 func TestBindJSON_ValidationErrorStatus(t *testing.T) {
 	e := New(":0")
 
-	e.POST("/test", func(c Ctx) error {
+	e.POST("/test", func(c *Ctx) error {
 		var v struct {
 			Name string `json:"name" validate:"required"`
 		}
@@ -193,7 +193,7 @@ func TestBindJSON_MaxBytesErrorStatus(t *testing.T) {
 	cfg.MaxRequestBodyBytes = 4
 	e := New(":0", cfg)
 
-	e.POST("/test", func(c Ctx) error {
+	e.POST("/test", func(c *Ctx) error {
 		var v map[string]string
 		return c.BindJSON(&v)
 	})
@@ -212,7 +212,7 @@ func TestBindJSON_MaxBytesErrorStatus(t *testing.T) {
 func TestBindXML_ValidationErrorStatus(t *testing.T) {
 	e := New(":0")
 
-	e.POST("/test", func(c Ctx) error {
+	e.POST("/test", func(c *Ctx) error {
 		var v struct {
 			Name string `xml:"name" validate:"required"`
 		}
@@ -231,7 +231,7 @@ func TestBindXML_ValidationErrorStatus(t *testing.T) {
 func TestBindJSON_NoValidationTagsPasses(t *testing.T) {
 	e := New(":0")
 
-	e.POST("/test", func(c Ctx) error {
+	e.POST("/test", func(c *Ctx) error {
 		var v struct {
 			Name string `json:"name"`
 		}
@@ -253,7 +253,7 @@ func TestBindJSON_UsesCustomValidator(t *testing.T) {
 		return errors.New("rejected by validator")
 	}))
 
-	e.POST("/test", func(c Ctx) error {
+	e.POST("/test", func(c *Ctx) error {
 		var v struct {
 			Name string `json:"name"`
 		}
@@ -271,7 +271,7 @@ func TestBindJSON_UsesCustomValidator(t *testing.T) {
 
 func TestBindJSON_NestedValidationTags(t *testing.T) {
 	e := New(":0")
-	e.POST("/test", func(c Ctx) error {
+	e.POST("/test", func(c *Ctx) error {
 		var v struct {
 			User struct {
 				Name string `json:"name" validate:"required"`

@@ -38,7 +38,7 @@ func FuzzProblemDetailsMatchesSerializer(f *testing.F) {
 		wantBody, wantErr := jsonv2.Marshal(sanitizeProblem(p))
 
 		got := httptest.NewRecorder()
-		gotCtx := Ctx{Response: got, state: &ctxState{}}
+		gotCtx := Ctx{Response: got}
 		gotErr := gotCtx.writeProblem(p)
 
 		if wantErr != nil || gotErr != nil {
@@ -68,7 +68,7 @@ type testJSONUser struct {
 func TestBindJSON_Valid(t *testing.T) {
 	app := New(":0")
 	var captured testJSONUser
-	app.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c *Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -93,7 +93,7 @@ func TestBindJSON_Valid(t *testing.T) {
 func TestBindJSON_Malformed(t *testing.T) {
 	app := New(":0")
 	var captured testJSONUser
-	app.PATCH("/user", func(c Ctx) error {
+	app.PATCH("/user", func(c *Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -115,7 +115,7 @@ func TestBindJSON_Malformed(t *testing.T) {
 func TestBindJSON_TrailingData(t *testing.T) {
 	app := New(":0")
 	var captured testJSONUser
-	app.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c *Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -137,7 +137,7 @@ func TestBindJSON_TrailingData(t *testing.T) {
 func TestBindJSON_Validation(t *testing.T) {
 	app := New(":0")
 	var captured testJSONUser
-	app.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c *Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -163,7 +163,7 @@ func TestBindJSON_Validation(t *testing.T) {
 func TestBindJSON_NonStruct(t *testing.T) {
 	app := New(":0")
 	var captured map[string]any
-	app.POST("/map", func(c Ctx) error {
+	app.POST("/map", func(c *Ctx) error {
 		if err := c.BindJSON(&captured); err != nil {
 			c.Error(400, err.Error())
 			return nil
@@ -190,7 +190,7 @@ func TestBindJSON_DuplicateKeysRejected(t *testing.T) {
 	var captured struct {
 		Name string `json:"name"`
 	}
-	app.POST("/duplicate", func(c Ctx) error { return c.BindJSON(&captured) })
+	app.POST("/duplicate", func(c *Ctx) error { return c.BindJSON(&captured) })
 
 	body := strings.NewReader(`{"name":"first","name":"second"}`)
 	w := httptest.NewRecorder()
@@ -206,7 +206,7 @@ func TestBindJSON_DuplicateKeysRejected(t *testing.T) {
 
 func TestJSON_Response(t *testing.T) {
 	app := New(":0")
-	app.GET("/json", func(c Ctx) error {
+	app.GET("/json", func(c *Ctx) error {
 		c.JSON(201, map[string]any{"id": 1, "name": "test"})
 		return nil
 	})
@@ -233,7 +233,7 @@ func TestJSON_Response(t *testing.T) {
 
 func TestJSON_EncodeError(t *testing.T) {
 	app := New(":0")
-	app.GET("/bad", func(c Ctx) error {
+	app.GET("/bad", func(c *Ctx) error {
 		return c.JSON(200, make(chan int))
 	})
 
@@ -252,7 +252,7 @@ func TestJSON_EncodeError(t *testing.T) {
 func BenchmarkBindJSON(b *testing.B) {
 	app := New(":0")
 	var captured testJSONUser
-	app.POST("/user", func(c Ctx) error {
+	app.POST("/user", func(c *Ctx) error {
 		_ = c.BindJSON(&captured)
 		c.String(200, "ok")
 		return nil
@@ -271,7 +271,7 @@ func BenchmarkBindJSON(b *testing.B) {
 
 func BenchmarkJSON(b *testing.B) {
 	app := New(":0")
-	app.GET("/json", func(c Ctx) error {
+	app.GET("/json", func(c *Ctx) error {
 		c.JSON(200, map[string]any{"id": 1, "name": "benchmark", "active": true})
 		return nil
 	})
@@ -298,7 +298,7 @@ func (bytesJSONSerializer) Deserialize(r io.Reader, v any) error {
 func TestCustomJSONSerializer(t *testing.T) {
 	app := New(":0")
 	app.JSONSerializer = bytesJSONSerializer{}
-	app.GET("/json", func(c Ctx) error { return c.JSON(http.StatusOK, map[string]string{"ok": "yes"}) })
+	app.GET("/json", func(c *Ctx) error { return c.JSON(http.StatusOK, map[string]string{"ok": "yes"}) })
 
 	req := httptest.NewRequest("GET", "/json", nil)
 	w := httptest.NewRecorder()
@@ -327,7 +327,7 @@ func (readerJSONDeserializer) Deserialize(r io.Reader, v any) error {
 func TestBindJSONUsesCustomDeserializer(t *testing.T) {
 	app := New(":0")
 	app.JSONSerializer = readerJSONDeserializer{}
-	app.POST("/bind", func(c Ctx) error {
+	app.POST("/bind", func(c *Ctx) error {
 		var got string
 		if err := c.BindJSON(&got); err != nil {
 			return err
@@ -346,7 +346,7 @@ func TestBindJSONUsesCustomDeserializer(t *testing.T) {
 
 func TestJSONPretty(t *testing.T) {
 	app := New(":0")
-	app.GET("/pretty", func(c Ctx) error {
+	app.GET("/pretty", func(c *Ctx) error {
 		payload := struct {
 			Name    string `json:"name"`
 			Version int    `json:"version"`

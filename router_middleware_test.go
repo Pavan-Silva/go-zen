@@ -10,9 +10,9 @@ import (
 
 func TestRouter_GlobalMiddlewareCoversOutcomes(t *testing.T) {
 	app := New(":0")
-	app.GET("/users/{id}", func(c Ctx) error { return c.String(http.StatusOK, "user "+c.Param("id")) })
-	app.GET("/tree/", func(c Ctx) error { return c.String(http.StatusOK, "tree") })
-	app.Use(func(c Ctx) error {
+	app.GET("/users/{id}", func(c *Ctx) error { return c.String(http.StatusOK, "user "+c.Param("id")) })
+	app.GET("/tree/", func(c *Ctx) error { return c.String(http.StatusOK, "tree") })
+	app.Use(func(c *Ctx) error {
 		c.Response.Header().Set("X-Middleware", "global")
 		return c.Next()
 	})
@@ -118,7 +118,7 @@ func TestRouter_GlobalMiddlewareCoversOutcomes(t *testing.T) {
 
 func TestRouter_GlobalMiddlewareShortCircuitsFallback(t *testing.T) {
 	app := New(":0")
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		c.Response.Header().Set("X-Middleware", "global")
 		return c.String(http.StatusOK, "short-circuit")
 	})
@@ -143,17 +143,17 @@ func TestRouter_GlobalMiddlewareShortCircuitsFallback(t *testing.T) {
 func TestRouter_GroupMiddlewareIsRouteScoped(t *testing.T) {
 	app := New(":0")
 	groupCalls, routeCalls := 0, 0
-	routeMiddleware := func(c Ctx) error {
+	routeMiddleware := func(c *Ctx) error {
 		routeCalls++
 		return c.Next()
 	}
 
-	api := app.Group("/api", func(c Ctx) error {
+	api := app.Group("/api", func(c *Ctx) error {
 		groupCalls++
 		return c.Next()
 	})
-	api.GET("/exists", routeMiddleware, func(c Ctx) error { return c.String(http.StatusOK, "ok") })
-	api.GET("/tree/", routeMiddleware, func(c Ctx) error { return c.String(http.StatusOK, "tree") })
+	api.GET("/exists", routeMiddleware, func(c *Ctx) error { return c.String(http.StatusOK, "ok") })
+	api.GET("/tree/", routeMiddleware, func(c *Ctx) error { return c.String(http.StatusOK, "tree") })
 
 	cases := []struct {
 		name        string
@@ -197,13 +197,13 @@ func TestRouter_GroupMiddlewareSnapshotPerRoute(t *testing.T) {
 	rootCalls, apiCalls := 0, 0
 
 	api := app.Group("/api")
-	api.GET("/early", func(c Ctx) error { return c.String(http.StatusOK, "early") })
-	api.Use(func(c Ctx) error {
+	api.GET("/early", func(c *Ctx) error { return c.String(http.StatusOK, "early") })
+	api.Use(func(c *Ctx) error {
 		apiCalls++
 		return c.Next()
 	})
-	api.GET("/late", func(c Ctx) error { return c.String(http.StatusOK, "late") })
-	app.Use(func(c Ctx) error {
+	api.GET("/late", func(c *Ctx) error { return c.String(http.StatusOK, "late") })
+	app.Use(func(c *Ctx) error {
 		rootCalls++
 		return c.Next()
 	})
@@ -243,8 +243,8 @@ func TestRouter_GroupMiddlewareSnapshotPerRoute(t *testing.T) {
 
 func TestRouter_RootUseAfterRoutesCoversFallback(t *testing.T) {
 	app := New(":0")
-	app.GET("/exists", func(c Ctx) error { return c.String(http.StatusOK, "ok") })
-	app.Use(func(c Ctx) error {
+	app.GET("/exists", func(c *Ctx) error { return c.String(http.StatusOK, "ok") })
+	app.Use(func(c *Ctx) error {
 		c.Response.Header().Set("X-Root", "late")
 		return c.Next()
 	})
@@ -280,13 +280,13 @@ func TestRouter_RootUseAfterRoutesCoversFallback(t *testing.T) {
 func TestRouter_FallbackCommittedForLaterMiddlewareError(t *testing.T) {
 	app := New(":0")
 	errorCalls := 0
-	app.ErrorHandler = func(c Ctx, _ error) {
+	app.ErrorHandler = func(c *Ctx, _ error) {
 		errorCalls++
 		_ = c.String(http.StatusInternalServerError, "handled")
 	}
-	app.GET("/users/{id}", func(c Ctx) error { return c.String(http.StatusOK, "ok") })
-	app.GET("/tree/", func(c Ctx) error { return c.String(http.StatusOK, "tree") })
-	app.Use(func(c Ctx) error {
+	app.GET("/users/{id}", func(c *Ctx) error { return c.String(http.StatusOK, "ok") })
+	app.GET("/tree/", func(c *Ctx) error { return c.String(http.StatusOK, "tree") })
+	app.Use(func(c *Ctx) error {
 		_ = c.Next()
 		return errors.New("late middleware error")
 	})
@@ -375,12 +375,12 @@ func TestRouter_FallbackWritesThroughReplacedResponse(t *testing.T) {
 	app := New(":0")
 	var recorder *recordingResponseWriter
 	var committedAfterNext bool
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		original := c.Response
 		recorder = &recordingResponseWriter{ResponseWriter: original}
 		c.Response = recorder
 		err := c.Next()
-		committedAfterNext = c.state.committed
+		committedAfterNext = c.committed
 		c.Response = original
 		return err
 	})
@@ -408,14 +408,14 @@ func TestRouter_FallbackWritesThroughReplacedResponse(t *testing.T) {
 func TestRouter_RequestReplacementDoesNotReroute(t *testing.T) {
 	app := New(":0")
 	var gotPattern, gotParam, gotMethod, gotPath string
-	app.GET("/users/{id}", func(c Ctx) error {
+	app.GET("/users/{id}", func(c *Ctx) error {
 		gotPattern = c.Request.Pattern
 		gotParam = c.Param("id")
 		gotMethod = c.Request.Method
 		gotPath = c.Request.URL.Path
 		return c.String(http.StatusOK, "ok")
 	})
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		replaced := c.Request.Clone(c.Request.Context())
 		replaced.Method = http.MethodPost
 		replaced.URL.Path = "/other"

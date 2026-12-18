@@ -15,26 +15,26 @@ func TestEngine_DeclaredBodyLimitRunsGlobalBeforeFailure(t *testing.T) {
 	globalCalls, groupCalls, routeCalls, handlerCalls := 0, 0, 0, 0
 	errorCalls := 0
 	var gotErr error
-	app.ErrorHandler = func(c Ctx, err error) {
+	app.ErrorHandler = func(c *Ctx, err error) {
 		errorCalls++
 		gotErr = err
 		_ = c.String(http.StatusRequestEntityTooLarge, "custom too large")
 	}
 
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		globalCalls++
 		return c.Next()
 	})
-	api := app.Group("/api", func(c Ctx) error {
+	api := app.Group("/api", func(c *Ctx) error {
 		groupCalls++
 		return c.Next()
 	})
 	api.POST("/upload",
-		func(c Ctx) error {
+		func(c *Ctx) error {
 			routeCalls++
 			return c.Next()
 		},
-		func(c Ctx) error {
+		func(c *Ctx) error {
 			handlerCalls++
 			return c.String(http.StatusOK, "ok")
 		},
@@ -75,7 +75,7 @@ func TestEngine_DeclaredBodyLimitFallback(t *testing.T) {
 	app := New(":0", Config{MaxRequestBodyBytes: 4})
 
 	globalCalls := 0
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		globalCalls++
 		return c.Next()
 	})
@@ -100,17 +100,17 @@ func TestEngine_GlobalMiddlewareCanHandleBodyLimitError(t *testing.T) {
 
 	handlerCalls := 0
 	errorCalls := 0
-	app.ErrorHandler = func(c Ctx, _ error) {
+	app.ErrorHandler = func(c *Ctx, _ error) {
 		errorCalls++
 		_ = c.String(http.StatusInternalServerError, "error handler")
 	}
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		if err := c.Next(); err != nil {
 			return c.String(http.StatusOK, "handled by middleware")
 		}
 		return nil
 	})
-	app.POST("/upload", func(c Ctx) error {
+	app.POST("/upload", func(c *Ctx) error {
 		handlerCalls++
 		return c.String(http.StatusOK, "ok")
 	})
@@ -137,20 +137,20 @@ func TestEngine_StreamingBodyLimitRunsRouteChain(t *testing.T) {
 	app := New(":0", Config{MaxRequestBodyBytes: 4})
 
 	globalCalls, groupCalls, routeCalls := 0, 0, 0
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		globalCalls++
 		return c.Next()
 	})
-	api := app.Group("/api", func(c Ctx) error {
+	api := app.Group("/api", func(c *Ctx) error {
 		groupCalls++
 		return c.Next()
 	})
 	api.POST("/upload",
-		func(c Ctx) error {
+		func(c *Ctx) error {
 			routeCalls++
 			return c.Next()
 		},
-		func(c Ctx) error {
+		func(c *Ctx) error {
 			_, err := io.ReadAll(c.Request.Body)
 			return err
 		},
@@ -179,14 +179,14 @@ func TestEngine_ErrorHandlerSkipsRouterOutcomes(t *testing.T) {
 	app := New(":0", Config{MaxRequestBodyBytes: 4})
 
 	errorCalls := 0
-	app.ErrorHandler = func(c Ctx, _ error) {
+	app.ErrorHandler = func(c *Ctx, _ error) {
 		errorCalls++
 		_ = c.String(http.StatusInternalServerError, "error handled")
 	}
-	app.GET("/users/{id}", func(c Ctx) error { return c.String(http.StatusOK, "ok") })
-	app.GET("/tree/", func(c Ctx) error { return c.String(http.StatusOK, "tree") })
-	app.GET("/fail", func(c Ctx) error { return errors.New("handler failed") })
-	app.POST("/upload", func(c Ctx) error { return c.String(http.StatusOK, "ok") })
+	app.GET("/users/{id}", func(c *Ctx) error { return c.String(http.StatusOK, "ok") })
+	app.GET("/tree/", func(c *Ctx) error { return c.String(http.StatusOK, "tree") })
+	app.GET("/fail", func(c *Ctx) error { return errors.New("handler failed") })
+	app.POST("/upload", func(c *Ctx) error { return c.String(http.StatusOK, "ok") })
 
 	cases := []struct {
 		name       string

@@ -10,18 +10,19 @@ import (
 // handleError writes a single consistent error response for errors returned by
 // handlers or engine-level checks.
 func (e *Engine) handleError(w http.ResponseWriter, r *http.Request, err error) {
-	state := acquireCtxState()
-	defer releaseCtxState(state)
-
-	c := Ctx{Response: w, Request: r, engine: e, state: state}
-	e.renderError(&c, err)
+	c := acquireCtx()
+	defer releaseCtx(c)
+	c.Response = w
+	c.Request = r
+	c.engine = e
+	e.renderError(c, err)
 }
 
 // renderError writes err using the response and request currently held by c.
 // It is called through Ctx.Fail so middleware wrappers see the error response.
 func (e *Engine) renderError(c *Ctx, err error) {
 	if e.ErrorHandler != nil {
-		e.ErrorHandler(*c, err)
+		e.ErrorHandler(c, err)
 		return
 	}
 
@@ -75,7 +76,7 @@ func (e *Engine) renderError(c *Ctx, err error) {
 
 	if renderErr := c.writeProblem(problem); renderErr != nil {
 		log.Error("HTTP error response failed: method=%s path=%s error=%v", method, path, renderErr)
-		if c.state == nil || !c.state.committed {
+		if !c.committed {
 			c.writeProblemFallback(problem)
 		}
 	}

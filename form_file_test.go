@@ -20,7 +20,7 @@ func TestFormFile_SingleFile(t *testing.T) {
 	app := New(":0")
 	var capturedHeader *multipart.FileHeader
 	var capturedContent []byte
-	app.POST("/upload", func(c Ctx) error {
+	app.POST("/upload", func(c *Ctx) error {
 		h, content, err := c.ReadFile("file")
 		if err != nil {
 			c.Error(400, err.Error())
@@ -56,7 +56,7 @@ func TestFormFile_SingleFile(t *testing.T) {
 
 func TestFormFile_MissingField(t *testing.T) {
 	app := New(":0")
-	app.POST("/upload", func(c Ctx) error {
+	app.POST("/upload", func(c *Ctx) error {
 		_, _, err := c.FormFile("nonexistent")
 		if err != nil {
 			c.Error(400, err.Error())
@@ -83,7 +83,7 @@ func TestFormFile_MissingField(t *testing.T) {
 func TestFormFiles_MultipleFiles(t *testing.T) {
 	app := New(":0")
 	var capturedContent [][]byte
-	app.POST("/uploads", func(c Ctx) error {
+	app.POST("/uploads", func(c *Ctx) error {
 		headers, err := c.FormFiles("files")
 		if err != nil {
 			c.Error(400, err.Error())
@@ -129,7 +129,7 @@ func TestFormFiles_MultipleFiles(t *testing.T) {
 
 func TestFormFiles_NoFiles(t *testing.T) {
 	app := New(":0")
-	app.POST("/uploads", func(c Ctx) error {
+	app.POST("/uploads", func(c *Ctx) error {
 		_, err := c.FormFiles("files")
 		if err != nil {
 			c.Error(400, err.Error())

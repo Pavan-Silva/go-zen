@@ -20,7 +20,7 @@ func (markerSerializer) Deserialize(io.Reader, any) error { return nil }
 
 func TestProblemDetails_ExplicitStatus(t *testing.T) {
 	app := New(":0")
-	app.GET("/missing", func(Ctx) error { return NewHTTPError(http.StatusNotFound, "not found") })
+	app.GET("/missing", func(*Ctx) error { return NewHTTPError(http.StatusNotFound, "not found") })
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/missing", nil))
 
@@ -39,7 +39,7 @@ func TestProblemDetails_ExplicitStatus(t *testing.T) {
 
 func TestProblemDetails_DataAndOverrides(t *testing.T) {
 	app := New(":0")
-	app.GET("/bad", func(Ctx) error {
+	app.GET("/bad", func(*Ctx) error {
 		return &HTTPError{
 			Status: 400, Message: "bad id",
 			Type: "https://example.com/problems/bad-id", Title: "Bad ID",
@@ -64,7 +64,7 @@ func TestProblemDetails_DataAndOverrides(t *testing.T) {
 
 func TestProblemDetails_PlainErrorIsGeneric(t *testing.T) {
 	app := New(":0")
-	app.GET("/boom", func(Ctx) error { return errors.New("internal secret") })
+	app.GET("/boom", func(*Ctx) error { return errors.New("internal secret") })
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
 
@@ -79,7 +79,7 @@ func TestProblemDetails_PlainErrorIsGeneric(t *testing.T) {
 
 func TestProblemDetails_Explicit5xxMessagePreserved(t *testing.T) {
 	app := New(":0")
-	app.GET("/db", func(Ctx) error { return NewHTTPError(503, "database unavailable") })
+	app.GET("/db", func(*Ctx) error { return NewHTTPError(503, "database unavailable") })
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/db", nil))
 
@@ -90,7 +90,7 @@ func TestProblemDetails_Explicit5xxMessagePreserved(t *testing.T) {
 
 func TestProblemDetails_InvalidStatus(t *testing.T) {
 	app := New(":0")
-	app.GET("/odd", func(Ctx) error {
+	app.GET("/odd", func(*Ctx) error {
 		return &HTTPError{Status: 200, Message: "ok", Data: "should be dropped", Title: "Wrong"}
 	})
 	w := httptest.NewRecorder()
@@ -104,7 +104,7 @@ func TestProblemDetails_InvalidStatus(t *testing.T) {
 
 func TestProblemDetails_UnknownStatusTitle(t *testing.T) {
 	app := New(":0")
-	app.GET("/x", func(Ctx) error { return NewHTTPError(499, "odd") })
+	app.GET("/x", func(*Ctx) error { return NewHTTPError(499, "odd") })
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/x", nil))
 	if !strings.Contains(w.Body.String(), `"title":"HTTP 499"`) {
@@ -116,7 +116,7 @@ func TestProblemDetails_BodyTooLarge(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.MaxRequestBodyBytes = 4
 	app := New(":0", cfg)
-	app.POST("/upload", func(Ctx) error { return nil })
+	app.POST("/upload", func(*Ctx) error { return nil })
 	req := httptest.NewRequest("POST", "/upload", strings.NewReader("too long"))
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, req)
@@ -138,7 +138,7 @@ func TestProblemDetails_NilRequest(t *testing.T) {
 func TestProblemDetails_CustomProblemContentType(t *testing.T) {
 	app := New(":0")
 	app.ProblemContentType = "application/vnd.test+problem+json"
-	app.GET("/bad", func(Ctx) error { return NewHTTPError(400, "bad") })
+	app.GET("/bad", func(*Ctx) error { return NewHTTPError(400, "bad") })
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/bad", nil))
 	if got := w.Header().Get("Content-Type"); got != "application/vnd.test+problem+json" {
@@ -148,7 +148,7 @@ func TestProblemDetails_CustomProblemContentType(t *testing.T) {
 
 func TestProblemDetails_InvalidUTF8Path(t *testing.T) {
 	app := New(":0")
-	app.GET("/users/{id}", func(Ctx) error { return NewHTTPError(http.StatusUnauthorized, "Unauthorized") })
+	app.GET("/users/{id}", func(*Ctx) error { return NewHTTPError(http.StatusUnauthorized, "Unauthorized") })
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/users/%FF", nil))
 
@@ -177,7 +177,7 @@ func TestProblemDetails_DoesNotMutateHTTPError(t *testing.T) {
 		Errors:  []FieldError{{Field: "na\xffme", Tag: "required", Message: "is required"}},
 	}
 	app := New(":0")
-	app.GET("/bad", func(Ctx) error { return httpErr })
+	app.GET("/bad", func(*Ctx) error { return httpErr })
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/bad", nil))
 
@@ -207,7 +207,7 @@ func (failingJSONSerializer) Deserialize(io.Reader, any) error { return nil }
 func TestProblemDetails_SerializerFailureStillWritesBody(t *testing.T) {
 	app := New(":0")
 	app.JSONSerializer = failingJSONSerializer{}
-	app.GET("/bad", func(Ctx) error { return NewHTTPError(http.StatusBadRequest, "bad input") })
+	app.GET("/bad", func(*Ctx) error { return NewHTTPError(http.StatusBadRequest, "bad input") })
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/bad", nil))
 
@@ -229,7 +229,7 @@ func TestProblemDetails_SerializerFailureStillWritesBody(t *testing.T) {
 func TestProblemDetails_CustomSerializerUsed(t *testing.T) {
 	app := New(":0")
 	app.JSONSerializer = markerSerializer{}
-	app.GET("/bad", func(Ctx) error { return NewHTTPError(400, "bad") })
+	app.GET("/bad", func(*Ctx) error { return NewHTTPError(400, "bad") })
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/bad", nil))
 	if !strings.Contains(w.Body.String(), "custom-serializer") {

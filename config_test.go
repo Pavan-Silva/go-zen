@@ -14,11 +14,11 @@ func TestMaxRequestBodyBytes_EarlyReject(t *testing.T) {
 	app := New(":0", cfg)
 	called := false
 	middlewareCalled := false
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		middlewareCalled = true
 		return c.Next()
 	})
-	app.POST("/upload", func(c Ctx) error {
+	app.POST("/upload", func(c *Ctx) error {
 		called = true
 		return c.String(http.StatusOK, "ok")
 	})
@@ -42,7 +42,7 @@ func TestMaxRequestBodyBytes_ReadError(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.MaxRequestBodyBytes = 4
 	app := New(":0", cfg)
-	app.POST("/upload", func(c Ctx) error {
+	app.POST("/upload", func(c *Ctx) error {
 		_, err := io.ReadAll(c.Request.Body)
 		return err
 	})

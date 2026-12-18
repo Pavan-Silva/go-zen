@@ -237,7 +237,7 @@ func TestNilRequest_RequestAccessors(t *testing.T) {
 func TestIsAjax(t *testing.T) {
 	app := New(":0")
 	var isAjax bool
-	app.GET("/check", func(c Ctx) error {
+	app.GET("/check", func(c *Ctx) error {
 		isAjax = c.IsAjax()
 		c.String(200, "ok")
 		return nil
@@ -256,7 +256,7 @@ func TestIsAjax(t *testing.T) {
 func TestIsAjax_False(t *testing.T) {
 	app := New(":0")
 	var isAjax bool
-	app.GET("/check", func(c Ctx) error {
+	app.GET("/check", func(c *Ctx) error {
 		isAjax = c.IsAjax()
 		c.String(200, "ok")
 		return nil
@@ -274,7 +274,7 @@ func TestIsAjax_False(t *testing.T) {
 func TestContentType(t *testing.T) {
 	app := New(":0")
 	var ct string
-	app.POST("/check", func(c Ctx) error {
+	app.POST("/check", func(c *Ctx) error {
 		ct = c.ContentType()
 		c.String(200, "ok")
 		return nil
@@ -293,7 +293,7 @@ func TestContentType(t *testing.T) {
 func TestContentType_Empty(t *testing.T) {
 	app := New(":0")
 	var ct string
-	app.GET("/check", func(c Ctx) error {
+	app.GET("/check", func(c *Ctx) error {
 		ct = c.ContentType()
 		c.String(200, "ok")
 		return nil
@@ -310,7 +310,7 @@ func TestContentType_Empty(t *testing.T) {
 
 func TestContext_Body(t *testing.T) {
 	app := New(":0")
-	app.POST("/body", func(c Ctx) error {
+	app.POST("/body", func(c *Ctx) error {
 		data, err := c.Body()
 		if err != nil {
 			c.Error(500, err.Error())
@@ -335,7 +335,7 @@ func TestContext_Body(t *testing.T) {
 func TestQueryParam(t *testing.T) {
 	app := New(":0")
 	var captured string
-	app.GET("/search", func(c Ctx) error {
+	app.GET("/search", func(c *Ctx) error {
 		captured = c.QueryParam("q")
 		c.String(200, captured)
 		return nil
@@ -353,7 +353,7 @@ func TestQueryParam(t *testing.T) {
 func TestQueryParam_Missing(t *testing.T) {
 	app := New(":0")
 	var captured string
-	app.GET("/search", func(c Ctx) error {
+	app.GET("/search", func(c *Ctx) error {
 		captured = c.QueryParam("missing")
 		c.String(200, captured)
 		return nil
@@ -371,7 +371,7 @@ func TestQueryParam_Missing(t *testing.T) {
 func TestQueryParam_FirstValue(t *testing.T) {
 	app := New(":0")
 	var captured string
-	app.GET("/multi", func(c Ctx) error {
+	app.GET("/multi", func(c *Ctx) error {
 		captured = c.QueryParam("item")
 		c.String(200, captured)
 		return nil
@@ -389,7 +389,7 @@ func TestQueryParam_FirstValue(t *testing.T) {
 func TestParam(t *testing.T) {
 	app := New(":0")
 	var captured string
-	app.GET("/users/{id}", func(c Ctx) error {
+	app.GET("/users/{id}", func(c *Ctx) error {
 		captured = c.Param("id")
 		c.String(200, captured)
 		return nil
@@ -407,7 +407,7 @@ func TestParam(t *testing.T) {
 func TestParam_Missing(t *testing.T) {
 	app := New(":0")
 	var captured string
-	app.GET("/test", func(c Ctx) error {
+	app.GET("/test", func(c *Ctx) error {
 		captured = c.Param("id")
 		c.String(200, captured)
 		return nil

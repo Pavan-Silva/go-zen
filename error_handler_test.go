@@ -16,14 +16,14 @@ func TestErrorHandler_CustomResponse(t *testing.T) {
 	var gotMethod, gotPath string
 	var gotEngine bool
 
-	app.ErrorHandler = func(c Ctx, err error) {
+	app.ErrorHandler = func(c *Ctx, err error) {
 		gotErr = err
 		gotMethod = c.Request.Method
 		gotPath = c.Request.URL.Path
 		gotEngine = c.engine != nil
 		_ = c.String(http.StatusTeapot, "custom error")
 	}
-	app.GET("/boom", func(c Ctx) error { return sentinel })
+	app.GET("/boom", func(c *Ctx) error { return sentinel })
 
 	w := httptest.NewRecorder()
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
@@ -61,7 +61,7 @@ func TestErrorHandler_UsesMiddlewareResponseWriter(t *testing.T) {
 	app := New(":0")
 	var captured *auditCaptureWriter
 
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		w := &auditCaptureWriter{ResponseWriter: c.Response}
 		captured = w
 		c.Response = w
@@ -72,7 +72,7 @@ func TestErrorHandler_UsesMiddlewareResponseWriter(t *testing.T) {
 		c.Response = w.ResponseWriter
 		return err
 	})
-	app.GET("/boom", func(c Ctx) error {
+	app.GET("/boom", func(c *Ctx) error {
 		return NewHTTPError(http.StatusBadRequest, "bad input")
 	})
 
@@ -95,7 +95,7 @@ func TestErrorHandler_UsesMiddlewareResponseWriter(t *testing.T) {
 
 func TestErrorHandler_Explicit5xxMessagePreserved(t *testing.T) {
 	app := New(":0")
-	app.GET("/db", func(c Ctx) error {
+	app.GET("/db", func(c *Ctx) error {
 		return NewHTTPError(http.StatusServiceUnavailable, "database unavailable")
 	})
 
@@ -112,7 +112,7 @@ func TestErrorHandler_Explicit5xxMessagePreserved(t *testing.T) {
 
 func TestErrorHandler_CommittedResponseNotOverwritten(t *testing.T) {
 	app := New(":0")
-	app.GET("/partial", func(c Ctx) error {
+	app.GET("/partial", func(c *Ctx) error {
 		if err := c.String(http.StatusOK, "partial"); err != nil {
 			return err
 		}
@@ -137,7 +137,7 @@ func TestErrorHandler_EngineLevelError(t *testing.T) {
 
 	called := false
 	handlerCalled := false
-	app.ErrorHandler = func(c Ctx, err error) {
+	app.ErrorHandler = func(c *Ctx, err error) {
 		called = true
 		var he *HTTPError
 		if !errors.As(err, &he) {
@@ -145,7 +145,7 @@ func TestErrorHandler_EngineLevelError(t *testing.T) {
 		}
 		_ = c.String(he.Status, "rejected")
 	}
-	app.POST("/upload", func(c Ctx) error {
+	app.POST("/upload", func(c *Ctx) error {
 		handlerCalled = true
 		return c.String(200, "ok")
 	})
@@ -168,7 +168,7 @@ func TestErrorHandler_EngineLevelError(t *testing.T) {
 func TestHandleErrorDoesNotMutateSentinel(t *testing.T) {
 	sentinel := NewHTTPError(http.StatusInternalServerError, "original")
 	app := New(":0")
-	app.GET("/boom", func(c Ctx) error { return sentinel })
+	app.GET("/boom", func(c *Ctx) error { return sentinel })
 
 	req := httptest.NewRequest("GET", "/boom", nil)
 	w := httptest.NewRecorder()

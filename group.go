@@ -60,7 +60,7 @@ func (g *RouterGroup) Group(prefix string, middleware ...HandlerFunc) *RouterGro
 // FromHTTPHandler adapts an http.Handler to a zen HandlerFunc. It writes to
 // the current response writer and request without replacing them.
 func FromHTTPHandler(handler http.Handler) HandlerFunc {
-	return func(c Ctx) error {
+	return func(c *Ctx) error {
 		handler.ServeHTTP(c.Response, c.Request)
 		return nil
 	}

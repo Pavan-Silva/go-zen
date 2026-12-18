@@ -51,14 +51,13 @@ func TestContext_GetNilStore(t *testing.T) {
 }
 
 func TestContext_ConcurrentAccess(t *testing.T) {
-	// Give each goroutine its own Ctx copy but a shared state; the value store
-	// is safe for concurrent access.
-	state := &ctxState{}
+	// Every goroutine shares the one pointer passed through the handler chain;
+	// the value store is safe for concurrent access.
+	c := &Ctx{}
 
 	var wg sync.WaitGroup
 	for i := range 20 {
 		wg.Go(func() {
-			c := Ctx{state: state}
 			n := i
 			key := "goroutine_" + strconv.Itoa(n)
 			c.Set(key, n)
@@ -70,26 +69,121 @@ func TestContext_ConcurrentAccess(t *testing.T) {
 			if val.(int) != n {
 				t.Errorf("goroutine %d: val = %d, want %d", n, val, n)
 			}
+			_ = c.Keys()
 		})
 	}
 	wg.Wait()
+}
+
+func TestCtxPool_ReleaseClearsTransientState(t *testing.T) {
+	r := httptest.NewRequest("GET", "/x", nil)
+	w := httptest.NewRecorder()
+	app := New(":0")
+	c := &Ctx{
+		Response: w, Request: r, engine: app,
+		next: func(*Ctx) error { return nil },
+		match: routeMatch{
+			kind: matchRoute, route: &routeEntry{pattern: "GET /x"},
+			params: []string{"1"}, allow: "GET", redirectURL: "/r", redirectPattern: "GET /r",
+		},
+		committed: true, errorRendered: true,
+	}
+	for i := range 5 {
+		c.Set(strconv.Itoa(i), i)
+	}
+
+	releaseCtx(c)
+
+	if c.Response != nil || c.Request != nil || c.next != nil || c.engine != nil {
+		t.Fatal("released context retains response, request, next, or engine")
+	}
+	if c.match.kind != matchNotFound || c.match.route != nil || c.match.params != nil ||
+		c.match.allow != "" || c.match.redirectURL != "" || c.match.redirectPattern != "" {
+		t.Fatal("released context retains routing match")
+	}
+	if c.committed || c.errorRendered {
+		t.Fatal("released context retains response flags")
+	}
+	if c.n != 0 || c.values != nil || c.entries != [storeInlineEntries]contextEntry{} {
+		t.Fatal("released context retains value-store data")
+	}
+}
+
+func TestCtxPool_ReleaseClearsInlineStore(t *testing.T) {
+	c := &Ctx{}
+	c.Set("inline-a", "secret-a")
+	c.Set("inline-b", "secret-b")
+
+	releaseCtx(c)
+
+	if c.n != 0 || c.values != nil || c.entries != [storeInlineEntries]contextEntry{} {
+		t.Fatal("released context retains inline value entries")
+	}
+}
+
+func TestContext_CopyIndependentMutexAndSurvivesRelease(t *testing.T) {
+	app := New(":0")
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/x", nil)
+	c := &Ctx{Response: w, Request: req, engine: app, committed: true}
+	for i := range 5 {
+		c.Set(strconv.Itoa(i), i)
+	}
+
+	cp := c.Copy()
+	releaseCtx(c)
+
+	if cp == c || cp.Response != w || cp.Request != req || cp.engine != app || !cp.committed {
+		t.Fatal("Copy did not preserve fields and flags on an independent context")
+	}
+	if got, ok := cp.Get("4"); !ok || got != 4 {
+		t.Fatalf("Copy lost overflow value: %v, %v", got, ok)
+	}
+	cp.Set("copy-only", true)
+	if got, ok := cp.Get("copy-only"); !ok || got != true {
+		t.Fatalf("Copy Set failed after original release: %v, %v", got, ok)
+	}
+}
+
+func TestContext_FieldChangesVisibleAcrossChain(t *testing.T) {
+	app := New(":0")
+	var innerReq, outerReq *http.Request
+	app.Use(func(c *Ctx) error {
+		err := c.Next()
+		outerReq = c.Request
+		return err
+	})
+	app.GET("/x", func(c *Ctx) error {
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), struct{}{}, "inner"))
+		innerReq = c.Request
+		return c.String(http.StatusOK, "ok")
+	})
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/x", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	if innerReq == nil || outerReq != innerReq {
+		t.Fatal("downstream Request replacement is not visible on the shared pointer")
+	}
 }
 
 func TestContext_ValuesVisibleUpstreamAndInErrorHandler(t *testing.T) {
 	app := New(":0")
 	var upstream any
 	var inErrorHandler any
-	app.ErrorHandler = func(c Ctx, _ error) {
+	app.ErrorHandler = func(c *Ctx, _ error) {
 		inErrorHandler, _ = c.Get("inner")
 		_ = c.String(http.StatusInternalServerError, "handled")
 	}
 	app.GET("/x",
-		func(c Ctx) error {
+		func(c *Ctx) error {
 			err := c.Next()
 			upstream, _ = c.Get("inner")
 			return err
 		},
-		func(c Ctx) error {
+		func(c *Ctx) error {
 			c.Set("inner", "value")
 			return errors.New("boom")
 		},
@@ -110,15 +204,15 @@ func TestContext_SetVisibleInErrorHandlerWithReplacedRequest(t *testing.T) {
 	app := New(":0")
 	var inErrorHandler any
 
-	app.ErrorHandler = func(c Ctx, _ error) {
+	app.ErrorHandler = func(c *Ctx, _ error) {
 		inErrorHandler, _ = c.Get("inner")
 		_ = c.String(http.StatusInternalServerError, "handled")
 	}
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), requestKey{}, true))
 		return c.Next()
 	})
-	app.GET("/x", func(c Ctx) error {
+	app.GET("/x", func(c *Ctx) error {
 		c.Set("inner", "value")
 		return errors.New("boom")
 	})
@@ -260,13 +354,13 @@ func TestContext_Copy_NilStore(t *testing.T) {
 
 func TestCtx_CopyPreservesRouting(t *testing.T) {
 	app := New(":0")
-	app.Use(func(c Ctx) error {
+	app.Use(func(c *Ctx) error {
 		cp := c.Copy()
 		return cp.Next()
 	})
 
 	var gotPattern, gotParam string
-	app.GET("/users/{id}", func(c Ctx) error {
+	app.GET("/users/{id}", func(c *Ctx) error {
 		gotPattern = c.Request.Pattern
 		gotParam = c.Param("id")
 		return c.String(http.StatusOK, "ok")
@@ -290,17 +384,17 @@ func TestNextRepeatsDownstreamChain(t *testing.T) {
 	app := New(":0")
 	var order []string
 	app.GET("/x",
-		func(c Ctx) error {
+		func(c *Ctx) error {
 			order = append(order, "mw1")
 			_ = c.Next()
 			_ = c.Next()
 			return c.String(200, "ok")
 		},
-		func(c Ctx) error {
+		func(c *Ctx) error {
 			order = append(order, "mw2")
 			return c.Next()
 		},
-		func(c Ctx) error {
+		func(c *Ctx) error {
 			order = append(order, "handler")
 			return nil
 		},
@@ -323,13 +417,13 @@ func TestNextRepeatsDownstreamChain(t *testing.T) {
 
 func TestCtxFail_NilEngineDoesNotConsumeError(t *testing.T) {
 	w := httptest.NewRecorder()
-	c := &Ctx{Response: w, state: &ctxState{}}
+	c := &Ctx{Response: w}
 	first := errors.New("first error")
 
 	if got := c.Fail(first); got != first {
 		t.Fatalf("Fail with no engine = %v, want the original error", got)
 	}
-	if c.state.errorRendered {
+	if c.errorRendered {
 		t.Fatal("Fail with no engine must not mark the error as rendered")
 	}
 
@@ -350,7 +444,6 @@ func TestRenderError_NilRequestURL(t *testing.T) {
 		Response: w,
 		Request:  &http.Request{Method: http.MethodGet},
 		engine:   app,
-		state:    &ctxState{},
 	}
 
 	if err := c.Fail(errors.New("boom")); err != nil {
