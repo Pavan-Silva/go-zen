@@ -98,3 +98,143 @@ func New(addr string, config ...Config) *Engine {
 
 	return e
 }
+
+// ServeHTTP implements http.Handler.
+func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r == nil {
+		e.handleError(w, nil, NewHTTPError(http.StatusBadRequest, "nil request"))
+		return
+	}
+
+	state := acquireCtxState()
+	defer releaseCtxState(state)
+
+	if e.globalChain == nil {
+		// Bypass the global chain and dispatch with a local match result.
+		// state.match stays zero: dispatchMatched receives this explicit
+		// pointer, no later in-process reader depends on state.match, and the
+		// pooled state is reset on release.
+		var m routeMatch
+		e.router.matchInto(r, &m)
+		applyRouteMatchMetadata(r, &m)
+
+		c := Ctx{Response: w, Request: r, engine: e, state: state}
+		if err := e.dispatchMatched(c, &m); err != nil {
+			_ = c.Fail(err)
+		}
+		return
+	}
+
+	e.router.matchInto(r, &state.match)
+	applyRouteMatchMetadata(r, &state.match)
+
+	c := Ctx{Response: w, Request: r, engine: e, state: state}
+	if err := e.globalChain(c); err != nil {
+		_ = c.Fail(err)
+	}
+}
+
+// applyRouteMatchMetadata copies the routing match onto r. Matched routes set
+// Request.Pattern and path values; redirects set or clear Request.Pattern;
+// unmatched and method-not-allowed outcomes clear it; asterisk-form bad
+// requests leave it untouched, matching ServeMux.
+func applyRouteMatchMetadata(r *http.Request, m *routeMatch) {
+	if r == nil {
+		return
+	}
+	switch m.kind {
+	case matchRoute:
+		if m.route == nil {
+			r.Pattern = ""
+			return
+		}
+		r.Pattern = m.route.pattern
+		for i, name := range m.route.wildcards {
+			if i >= len(m.params) {
+				break
+			}
+			r.SetPathValue(name, m.params[i])
+		}
+	case matchRedirect:
+		r.Pattern = m.redirectPattern
+	case matchNotFound, matchMethodNotAllowed:
+		r.Pattern = ""
+	case matchBadRequest:
+		// ServeMux rejects asterisk-form requests before matching, so it
+		// leaves Request.Pattern untouched.
+	}
+}
+
+// dispatch runs the request stored on the shared Ctx state after root
+// middleware has had a chance to wrap it.
+func (e *Engine) dispatch(c Ctx) error {
+	if c.state == nil {
+		return e.dispatchMatched(c, &routeMatch{})
+	}
+	return e.dispatchMatched(c, &c.state.match)
+}
+
+// dispatchMatched enforces the request body limit, then runs the matched route
+// chain or writes the router outcome.
+func (e *Engine) dispatchMatched(c Ctx, m *routeMatch) error {
+	if e.maxRequestBody > 0 {
+		if err := e.checkRequestBodyLimit(c); err != nil {
+			return err
+		}
+	}
+	if m.kind == matchRoute && m.route != nil && m.route.chain != nil {
+		return m.route.chain(c)
+	}
+	return writeRouteOutcome(c, m)
+}
+
+// checkRequestBodyLimit rejects declared oversized bodies and wraps the body
+// with http.MaxBytesReader for streaming reads. A non-positive limit leaves
+// request bodies unlimited.
+func (e *Engine) checkRequestBodyLimit(c Ctx) error {
+	if e.maxRequestBody <= 0 || c.Request == nil {
+		return nil
+	}
+	if c.Request.ContentLength > e.maxRequestBody {
+		return entityTooLargeError()
+	}
+	if c.Request.Body != nil {
+		c.Request.Body = http.MaxBytesReader(c.Response, c.Request.Body, e.maxRequestBody)
+	}
+	return nil
+}
+
+// writeRouteOutcome writes ServeMux-compatible responses for requests that did
+// not select a route and marks the response committed so errors are not
+// rendered over the outcome.
+func writeRouteOutcome(c Ctx, m *routeMatch) error {
+	switch m.kind {
+	case matchMethodNotAllowed:
+		c.Response.Header().Set("Allow", m.allow)
+		http.Error(c.Response, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+	case matchRedirect:
+		http.Redirect(c.Response, c.Request, m.redirectURL, http.StatusTemporaryRedirect)
+	case matchBadRequest:
+		if c.Request != nil && c.Request.ProtoAtLeast(1, 1) {
+			c.Response.Header().Set("Connection", "close")
+		}
+		c.Response.WriteHeader(http.StatusBadRequest)
+	default:
+		http.NotFound(c.Response, c.Request)
+	}
+	c.markCommitted()
+	return nil
+}
+
+// rebuildGlobalChain compiles root middleware around dispatch. It leaves the
+// chain nil when no root middleware is registered.
+func (e *Engine) rebuildGlobalChain() {
+	if len(e.RouterGroup.middleware) == 0 {
+		e.globalChain = nil
+		return
+	}
+	chain := make([]HandlerFunc, 0, len(e.RouterGroup.middleware)+1)
+	chain = append(chain, e.RouterGroup.middleware...)
+	chain = append(chain, e.dispatch)
+	e.globalChain = compileChain(chain)
+}
