@@ -23,7 +23,7 @@ import (
 
 func main() {
 	app := zen.New(":8080")
-	app.GET("/hello", func(c zen.Ctx) error {
+	app.GET("/hello", func(c *zen.Ctx) error {
 		return c.String(200, "Hello, World!")
 	})
 	if err := app.Run(); err != nil {
