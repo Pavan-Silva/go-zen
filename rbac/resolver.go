@@ -2,8 +2,6 @@ package rbac
 
 import (
 	"net/http"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -29,9 +27,9 @@ type ResolverConfig struct {
 	CacheTTL time.Duration
 
 	// CacheKey returns the cache key for a request/role set.
-	// When CacheTTL > 0 and CacheKey is nil, the key defaults to the sorted,
-	// comma-joined role names. For tenant-specific roles, provide a key that
-	// includes tenant scope (for example tenantID + "|" + rolesKey).
+	// CacheKey is required when CacheTTL > 0 so entries for different
+	// tenants, users, or other request scopes do not collide. Include every
+	// resolution input in the key (for example tenantID + "|" + rolesKey).
 	// Returning an empty key disables caching for that request.
 	CacheKey func(*zen.Ctx, []string) string
 
@@ -75,11 +73,11 @@ func NewResolver(cfg ResolverConfig) *Resolver {
 	}
 
 	ttl := max(cfg.CacheTTL, 0)
+	if ttl > 0 && cfg.CacheKey == nil {
+		panic("rbac: Resolver requires CacheKey when CacheTTL is positive")
+	}
 	maxEntries := max(cfg.MaxEntries, 0)
 	keyFn := cfg.CacheKey
-	if ttl > 0 && keyFn == nil {
-		keyFn = defaultResolverCacheKey
-	}
 
 	status := cfg.ErrorStatus
 	if status == 0 {
@@ -95,16 +93,6 @@ func NewResolver(cfg ResolverConfig) *Resolver {
 		errorStatus: status,
 		now:         time.Now,
 	}
-}
-
-func defaultResolverCacheKey(_ *zen.Ctx, roles []string) string {
-	if len(roles) == 0 {
-		return ""
-	}
-	cp := slices.Clone(roles)
-	slices.Sort(cp)
-	cp = slices.Compact(cp)
-	return strings.Join(cp, ",")
 }
 
 // AuthorizerFor resolves and returns an Authorizer for the request's roles.

@@ -1,6 +1,12 @@
 package cache
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/Pavan-Silva/go-zen/v2"
+)
 
 func TestNewDefaults(t *testing.T) {
 	responseCache := New()
@@ -25,4 +31,17 @@ func TestNewPanicsOnMultipleConfigs(t *testing.T) {
 		}
 	}()
 	New(Config{}, Config{})
+}
+
+func TestDefaultKeyIncludesHost(t *testing.T) {
+	ctxA := &zen.Ctx{Request: httptest.NewRequest(http.MethodGet, "http://a.example/items?x=1", nil)}
+	ctxB := &zen.Ctx{Request: httptest.NewRequest(http.MethodGet, "http://b.example/items?x=1", nil)}
+	keyA := DefaultKey(ctxA)
+	keyB := DefaultKey(ctxB)
+	if keyA == keyB {
+		t.Fatalf("default keys for different hosts collide: %q", keyA)
+	}
+	if keyA != "GET a.example /items?x=1" {
+		t.Fatalf("default key=%q", keyA)
+	}
 }

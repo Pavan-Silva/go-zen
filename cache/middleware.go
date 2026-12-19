@@ -48,7 +48,7 @@ func (c *Cache) Middleware() zen.HandlerFunc {
 		}
 
 		if ctx.Request != nil {
-			if !c.cacheAuthorized && ctx.Request.Header.Get("Authorization") != "" {
+			if !c.cacheAuthorized && hasAuthHeader(ctx.Request, c.authHeaders) {
 				return ctx.Next()
 			}
 			if ctx.Request.Header.Get("Range") != "" {
@@ -319,6 +319,15 @@ func hasVaryHeader(h http.Header) bool {
 			if strings.TrimSpace(part) != "" {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func hasAuthHeader(r *http.Request, names []string) bool {
+	for _, name := range names {
+		if r.Header.Get(name) != "" {
+			return true
 		}
 	}
 	return false

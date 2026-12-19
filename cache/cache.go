@@ -3,6 +3,7 @@ package cache
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -39,10 +40,15 @@ type Config struct {
 	// Responses larger than this limit are served but not stored. Zero means no
 	// limit.
 	MaxBodyBytes int64
-	// CacheAuthorized allows caching requests that carry an Authorization
+	// CacheAuthorized allows caching requests that carry an authorization
 	// header. Default false to avoid storing user-specific responses under a
 	// shared key.
 	CacheAuthorized bool
+	// AuthHeaders lists request headers that mark a request as authenticated.
+	// Requests carrying any of these headers bypass the cache unless
+	// CacheAuthorized is true.
+	// Default: Authorization, Cookie, and X-API-Key.
+	AuthHeaders []string
 	// RespectCacheControl uses Cache-Control request/response directives.
 	// When true (default), request no-store/no-cache bypasses lookup/store and
 	// response no-store/private/no-cache/max-age=0 prevent storage; max-age and
@@ -62,9 +68,14 @@ type Cache struct {
 	skipper             zen.SkipFunc
 	maxBodyBytes        int64
 	cacheAuthorized     bool
+	authHeaders         []string
 	respectCacheControl bool
 	onError             func(error)
 	sf                  singleflight.Group
+}
+
+func defaultAuthHeaders() []string {
+	return []string{"Authorization", "Cookie", "X-API-Key"}
 }
 
 // New creates a Cache. At most one Config may be passed; more than one is a
@@ -96,6 +107,13 @@ func New(config ...Config) *Cache {
 
 	maxBodyBytes := max(cfg.MaxBodyBytes, 0)
 
+	authHeaders := cfg.AuthHeaders
+	if authHeaders == nil {
+		authHeaders = defaultAuthHeaders()
+	} else {
+		authHeaders = slices.Clone(authHeaders)
+	}
+
 	respectCacheControl := true
 	if cfg.RespectCacheControl != nil {
 		respectCacheControl = *cfg.RespectCacheControl
@@ -108,12 +126,13 @@ func New(config ...Config) *Cache {
 		skipper:             cfg.Skipper,
 		maxBodyBytes:        maxBodyBytes,
 		cacheAuthorized:     cfg.CacheAuthorized,
+		authHeaders:         authHeaders,
 		respectCacheControl: respectCacheControl,
 		onError:             cfg.OnError,
 	}
 }
 
-// DefaultKey returns a cache key from the request method and URI.
+// DefaultKey returns a cache key from the request method, host, and URI.
 func DefaultKey(c *zen.Ctx) string {
 	r := c.Request
 	if r == nil || r.URL == nil {
@@ -123,7 +142,11 @@ func DefaultKey(c *zen.Ctx) string {
 	if uri == "" {
 		uri = "/"
 	}
-	return strings.ToUpper(r.Method) + " " + uri
+	host := r.Host
+	if host == "" {
+		host = r.URL.Host
+	}
+	return strings.ToUpper(r.Method) + " " + host + " " + uri
 }
 
 // Delete removes a cached entry.

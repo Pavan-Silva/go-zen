@@ -142,7 +142,7 @@ func TestMiddlewareDelete(t *testing.T) {
 	app.GET("/items", func(ctx *zen.Ctx) error { hits.Add(1); return ctx.String(200, "ok") })
 
 	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/items", nil))
-	if err := responseCache.Delete(context.Background(), "GET /items"); err != nil {
+	if err := responseCache.Delete(context.Background(), "GET example.com /items"); err != nil {
 		t.Fatal(err)
 	}
 	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/items", nil))
@@ -233,6 +233,117 @@ func TestMiddlewareCanCacheAuthorizationWhenEnabled(t *testing.T) {
 	}
 	if hits.Load() != 1 {
 		t.Fatalf("hits=%d, want 1", hits.Load())
+	}
+}
+
+func TestMiddlewareSkipsCookieByDefault(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(New(Config{TTL: time.Minute}).Middleware())
+	var hits atomic.Int32
+	app.GET("/me", func(c *zen.Ctx) error {
+		hits.Add(1)
+		return c.String(http.StatusOK, c.Request.Header.Get("Cookie"))
+	})
+
+	for _, cookie := range []string{"session=alice", "session=bob"} {
+		req := httptest.NewRequest(http.MethodGet, "/me", nil)
+		req.Header.Set("Cookie", cookie)
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, req)
+		if got := w.Body.String(); got != cookie {
+			t.Fatalf("Cookie %q: body=%q, want %q", cookie, got, cookie)
+		}
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("handler hits=%d, want 2 (cookie requests must bypass cache)", hits.Load())
+	}
+}
+
+func TestMiddlewareConcurrentCookieRequestsDoNotCoalesce(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(New(Config{TTL: time.Minute}).Middleware())
+
+	var hits atomic.Int32
+	app.GET("/me", func(c *zen.Ctx) error {
+		hits.Add(1)
+		time.Sleep(20 * time.Millisecond)
+		return c.String(http.StatusOK, c.Request.Header.Get("Cookie"))
+	})
+
+	type result struct {
+		status int
+		body   string
+	}
+	start := make(chan struct{})
+	results := make(chan result, 2)
+	for _, cookie := range []string{"session=alice", "session=bob"} {
+		go func(cookie string) {
+			<-start
+			req := httptest.NewRequest(http.MethodGet, "/me", nil)
+			req.Header.Set("Cookie", cookie)
+			w := httptest.NewRecorder()
+			app.ServeHTTP(w, req)
+			results <- result{status: w.Code, body: w.Body.String()}
+		}(cookie)
+	}
+
+	close(start)
+	r1, r2 := <-results, <-results
+	if r1.status != http.StatusOK || r2.status != http.StatusOK {
+		t.Fatalf("statuses=%d,%d, want 200,200", r1.status, r2.status)
+	}
+	got := map[string]bool{r1.body: true, r2.body: true}
+	if !got["session=alice"] || !got["session=bob"] {
+		t.Fatalf("bodies=%q,%q, want alice and bob", r1.body, r2.body)
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("handler hits=%d, want 2", hits.Load())
+	}
+}
+
+func TestMiddlewareSkipsCustomAuthHeadersByDefault(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(New(Config{TTL: time.Minute}).Middleware())
+	var hits atomic.Int32
+	app.GET("/me", func(c *zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
+
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/me", nil)
+		req.Header.Set("X-API-Key", "secret")
+		app.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("hits=%d, want 2 (X-API-Key requests must bypass cache)", hits.Load())
+	}
+}
+
+func TestMiddlewareAuthHeadersConfig(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(New(Config{
+		TTL:         time.Minute,
+		AuthHeaders: []string{"X-Custom-Auth"},
+	}).Middleware())
+	var hits atomic.Int32
+	app.GET("/me", func(c *zen.Ctx) error { hits.Add(1); return c.String(200, "ok") })
+
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/me", nil)
+		req.Header.Set("X-Custom-Auth", "secret")
+		app.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("hits=%d, want 2 (configured auth header must bypass cache)", hits.Load())
+	}
+
+	// The configured list replaces the defaults, so Authorization is now
+	// cacheable.
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/me", nil)
+		req.Header.Set("Authorization", "Bearer token")
+		app.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	if hits.Load() != 3 {
+		t.Fatalf("hits=%d, want 3", hits.Load())
 	}
 }
 

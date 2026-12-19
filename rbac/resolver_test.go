@@ -86,6 +86,20 @@ func TestResolverCache(t *testing.T) {
 	}
 }
 
+func TestResolverCachingRequiresExplicitKey(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected panic when CacheTTL > 0 without CacheKey")
+		}
+	}()
+	NewResolver(ResolverConfig{
+		CacheTTL: time.Minute,
+		Resolve: func(c *zen.Ctx, roles []string) ([]Role, error) {
+			return nil, nil
+		},
+	})
+}
+
 func TestResolverResolveError(t *testing.T) {
 	var gotErr atomic.Int32
 	resolver := NewResolver(ResolverConfig{
