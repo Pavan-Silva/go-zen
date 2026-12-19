@@ -128,7 +128,7 @@ func BenchmarkDispatchStatic(b *testing.B) {
 
 	b.Run("zen", func(b *testing.B) {
 		app := zen.New(":0", zen.Config{DisableBanner: true})
-		app.GET("/ping", func(c zen.Ctx) error { return c.String(http.StatusOK, "ok") })
+		app.GET("/ping", func(c *zen.Ctx) error { return c.String(http.StatusOK, "ok") })
 		runHTTP(b, app, httptest.NewRequest(http.MethodGet, target, nil), nil)
 	})
 
@@ -159,7 +159,7 @@ func BenchmarkDispatchParam(b *testing.B) {
 
 	b.Run("zen", func(b *testing.B) {
 		app := zen.New(":0", zen.Config{DisableBanner: true})
-		app.GET("/users/{id}", func(c zen.Ctx) error {
+		app.GET("/users/{id}", func(c *zen.Ctx) error {
 			sinkString = c.Param("id")
 			return c.String(http.StatusOK, "ok")
 		})
@@ -186,7 +186,7 @@ func BenchmarkDispatchParam(b *testing.B) {
 	})
 }
 
-func zenMiddleware(c zen.Ctx) error { return c.Next() }
+func zenMiddleware(c *zen.Ctx) error { return c.Next() }
 
 func ginMiddleware(c *gin.Context) { c.Next() }
 
@@ -215,7 +215,7 @@ func BenchmarkMiddleware(b *testing.B) {
 	b.Run("zen", func(b *testing.B) {
 		app := zen.New(":0", zen.Config{DisableBanner: true})
 		app.Use(zenMiddleware, zenMiddleware, zenMiddleware)
-		app.GET("/ping", func(c zen.Ctx) error { return c.String(http.StatusOK, "ok") })
+		app.GET("/ping", func(c *zen.Ctx) error { return c.String(http.StatusOK, "ok") })
 		runHTTP(b, app, httptest.NewRequest(http.MethodGet, target, nil), nil)
 	})
 
@@ -251,7 +251,7 @@ func BenchmarkContextStore(b *testing.B) {
 
 	b.Run("zen", func(b *testing.B) {
 		app := zen.New(":0", zen.Config{DisableBanner: true})
-		app.GET("/store", func(c zen.Ctx) error {
+		app.GET("/store", func(c *zen.Ctx) error {
 			c.Set("user", "ada")
 			v, _ := c.Get("user")
 			sinkString, _ = v.(string)
@@ -311,7 +311,7 @@ func BenchmarkJSONResponse(b *testing.B) {
 
 	b.Run("zen", func(b *testing.B) {
 		app := zen.New(":0", zen.Config{DisableBanner: true})
-		app.GET("/json", func(c zen.Ctx) error { return c.JSON(http.StatusOK, jsonPayload) })
+		app.GET("/json", func(c *zen.Ctx) error { return c.JSON(http.StatusOK, jsonPayload) })
 		runHTTP(b, app, httptest.NewRequest(http.MethodGet, target, nil), nil)
 	})
 
@@ -347,7 +347,7 @@ func BenchmarkXMLResponse(b *testing.B) {
 
 	b.Run("zen", func(b *testing.B) {
 		app := zen.New(":0", zen.Config{DisableBanner: true})
-		app.GET("/xml", func(c zen.Ctx) error { return c.XML(http.StatusOK, jsonPayload) })
+		app.GET("/xml", func(c *zen.Ctx) error { return c.XML(http.StatusOK, jsonPayload) })
 		runHTTP(b, app, httptest.NewRequest(http.MethodGet, target, nil), nil)
 	})
 
@@ -378,7 +378,7 @@ func BenchmarkQueryParam(b *testing.B) {
 
 	b.Run("zen", func(b *testing.B) {
 		app := zen.New(":0", zen.Config{DisableBanner: true})
-		app.GET("/search", func(c zen.Ctx) error {
+		app.GET("/search", func(c *zen.Ctx) error {
 			sinkString = c.QueryParam("q")
 			return c.String(http.StatusOK, "ok")
 		})
@@ -426,7 +426,7 @@ func BenchmarkBindJSONNoValidation(b *testing.B) {
 		req, body := newJSONRequest(http.MethodPost, target, validBody)
 		app := zen.New(":0", zen.Config{DisableBanner: true})
 		app.SetValidator(nil)
-		app.POST("/bind", func(c zen.Ctx) error {
+		app.POST("/bind", func(c *zen.Ctx) error {
 			var in bindPayload
 			if err := c.BindJSON(&in); err != nil {
 				return err
@@ -489,7 +489,7 @@ func BenchmarkBindJSONValidation(b *testing.B) {
 	b.Run("zen", func(b *testing.B) {
 		req, body := newJSONRequest(http.MethodPost, target, validBody)
 		app := zen.New(":0", zen.Config{DisableBanner: true})
-		app.POST("/bind", func(c zen.Ctx) error {
+		app.POST("/bind", func(c *zen.Ctx) error {
 			var in bindPayload
 			if err := c.BindJSON(&in); err != nil {
 				return err
@@ -546,7 +546,7 @@ func BenchmarkErrorResponse(b *testing.B) {
 
 	b.Run("zen", func(b *testing.B) {
 		app := zen.New(":0", zen.Config{DisableBanner: true})
-		app.GET("/error", func(zen.Ctx) error {
+		app.GET("/error", func(*zen.Ctx) error {
 			return zen.NewHTTPError(http.StatusBadRequest, "bad input")
 		})
 		runHTTP(b, app, httptest.NewRequest(http.MethodGet, target, nil), nil)

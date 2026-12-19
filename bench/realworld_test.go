@@ -99,17 +99,17 @@ func stdRealWorldHandler() http.Handler {
 	return mux
 }
 
-func zenTenantMiddleware(c zen.Ctx) error {
+func zenTenantMiddleware(c *zen.Ctx) error {
 	c.Set("tenant", c.Request.Header.Get(tenantHeader))
 	return c.Next()
 }
 
-func zenRequestIDMiddleware(c zen.Ctx) error {
+func zenRequestIDMiddleware(c *zen.Ctx) error {
 	c.Response.Header().Set("X-Request-Id", "req-1")
 	return c.Next()
 }
 
-func zenAPIKeyMiddleware(c zen.Ctx) error {
+func zenAPIKeyMiddleware(c *zen.Ctx) error {
 	if c.Request.Header.Get(apiKeyHeader) == "" {
 		return c.String(http.StatusUnauthorized, "unauthorized")
 	}
@@ -119,7 +119,7 @@ func zenAPIKeyMiddleware(c zen.Ctx) error {
 func zenRealWorldHandler() http.Handler {
 	app := zen.New(":0", zen.Config{DisableBanner: true})
 	group := app.Group("/api/v1", zenTenantMiddleware, zenRequestIDMiddleware, zenAPIKeyMiddleware)
-	group.POST("/users/{id}", func(c zen.Ctx) error {
+	group.POST("/users/{id}", func(c *zen.Ctx) error {
 		var in bindPayload
 		if err := c.BindJSON(&in); err != nil {
 			return c.String(http.StatusBadRequest, "bad request")
