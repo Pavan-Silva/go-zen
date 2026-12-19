@@ -111,6 +111,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.Response = w
 	c.Request = r
 	c.engine = e
+	e.installRequestBodyLimit(c)
 
 	if e.globalChain == nil {
 		// Bypass the global chain and dispatch with the context's own match.
@@ -166,13 +167,12 @@ func (e *Engine) dispatch(c *Ctx) error {
 	return e.dispatchMatched(c, &c.match)
 }
 
-// dispatchMatched enforces the request body limit, then runs the matched route
-// chain or writes the router outcome.
+// dispatchMatched rejects declared oversized bodies, then runs the matched
+// route chain or writes the router outcome. Streaming bodies were already
+// wrapped by installRequestBodyLimit before the middleware chain ran.
 func (e *Engine) dispatchMatched(c *Ctx, m *routeMatch) error {
-	if e.maxRequestBody > 0 {
-		if err := e.checkRequestBodyLimit(c); err != nil {
-			return err
-		}
+	if e.declaredBodyTooLarge(c) {
+		return entityTooLargeError()
 	}
 	if m.kind == matchRoute && m.route != nil && m.route.chain != nil {
 		return m.route.chain(c)
@@ -180,19 +180,29 @@ func (e *Engine) dispatchMatched(c *Ctx, m *routeMatch) error {
 	return writeRouteOutcome(c, m)
 }
 
-// checkRequestBodyLimit rejects declared oversized bodies and wraps the body
-// with http.MaxBytesReader for streaming reads. A non-positive limit leaves
-// request bodies unlimited.
-func (e *Engine) checkRequestBodyLimit(c *Ctx) error {
-	if e.maxRequestBody <= 0 || c.Request == nil {
-		return nil
+// declaredBodyTooLarge reports whether the request declares a body over the
+// configured limit.
+func (e *Engine) declaredBodyTooLarge(c *Ctx) bool {
+	return e.maxRequestBody > 0 && c.Request != nil && c.Request.ContentLength > e.maxRequestBody
+}
+
+// installRequestBodyLimit wraps the request body with http.MaxBytesReader
+// before any middleware runs, so global middleware cannot read past the limit.
+// A non-positive limit leaves request bodies unlimited.
+func (e *Engine) installRequestBodyLimit(c *Ctx) {
+	if e.maxRequestBody <= 0 || c.Request == nil || c.Request.Body == nil {
+		return
 	}
-	if c.Request.ContentLength > e.maxRequestBody {
+	c.Request.Body = http.MaxBytesReader(c.Response, c.Request.Body, e.maxRequestBody)
+}
+
+// checkRequestBodyLimit rejects requests that declare an oversized body and
+// wraps the body for streaming reads.
+func (e *Engine) checkRequestBodyLimit(c *Ctx) error {
+	if e.declaredBodyTooLarge(c) {
 		return entityTooLargeError()
 	}
-	if c.Request.Body != nil {
-		c.Request.Body = http.MaxBytesReader(c.Response, c.Request.Body, e.maxRequestBody)
-	}
+	e.installRequestBodyLimit(c)
 	return nil
 }
 

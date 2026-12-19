@@ -35,6 +35,9 @@ func (e *Engine) renderError(c *Ctx, err error) {
 	}
 
 	explicit, explicitError := errors.AsType[*HTTPError](err)
+	if explicit == nil {
+		explicitError = false
+	}
 	httpErr := explicit
 	if httpErr == nil {
 		httpErr = NewHTTPError(http.StatusInternalServerError, err.Error())

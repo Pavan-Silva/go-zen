@@ -243,3 +243,38 @@ func TestEngine_ErrorHandlerSkipsRouterOutcomes(t *testing.T) {
 		}
 	})
 }
+
+func TestEngine_GlobalMiddlewareBodyReadIsLimited(t *testing.T) {
+	app := New(":0", Config{MaxRequestBodyBytes: 4})
+
+	var readErr error
+	handlerCalls := 0
+	app.Use(func(c *Ctx) error {
+		_, readErr = io.ReadAll(c.Request.Body)
+		if readErr != nil {
+			return readErr
+		}
+		return c.Next()
+	})
+	app.POST("/upload", func(c *Ctx) error {
+		handlerCalls++
+		return c.String(http.StatusOK, "ok")
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/upload", strings.NewReader("too long"))
+	req.ContentLength = -1
+	req.TransferEncoding = []string{"chunked"}
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	var maxErr *http.MaxBytesError
+	if !errors.As(readErr, &maxErr) {
+		t.Fatalf("global middleware read error = %v, want *http.MaxBytesError", readErr)
+	}
+	if handlerCalls != 0 {
+		t.Fatalf("handler calls = %d, want 0", handlerCalls)
+	}
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413", w.Code)
+	}
+}

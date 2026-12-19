@@ -166,3 +166,28 @@ func TestSSEvent_BareCarriageReturnSplitsDataLines(t *testing.T) {
 		})
 	}
 }
+
+func TestSSEvent_SerializeErrorBeforeCommit(t *testing.T) {
+	w := httptest.NewRecorder()
+	c := &Ctx{Response: w}
+
+	if err := c.SSEvent("evt", make(chan int)); err == nil {
+		t.Fatal("expected marshaling error for channel payload")
+	}
+	if c.committed {
+		t.Fatal("SSEvent marked response committed before payload serialization succeeded")
+	}
+	if len(w.Header()) != 0 {
+		t.Fatalf("response headers set on failed serialization: %v", w.Header())
+	}
+	if w.Body.Len() != 0 {
+		t.Fatalf("response body written on failed serialization: %q", w.Body.String())
+	}
+
+	if err := c.SSEvent("evt", "ok"); err != nil {
+		t.Fatalf("subsequent SSEvent failed: %v", err)
+	}
+	if !c.committed || w.Body.String() != "event: evt\ndata: ok\n\n" {
+		t.Fatalf("successful response committed=%v body=%q", c.committed, w.Body.String())
+	}
+}

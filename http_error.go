@@ -22,8 +22,13 @@ type HTTPError struct {
 	Errors []FieldError `json:"-"`
 }
 
-// Error returns the error message.
-func (e *HTTPError) Error() string { return e.Message }
+// Error returns the error message, or an empty string for a nil receiver.
+func (e *HTTPError) Error() string {
+	if e == nil {
+		return ""
+	}
+	return e.Message
+}
 
 // NewHTTPError returns a status-bearing error for status and message. Use a
 // struct literal when Data is also needed.
@@ -48,7 +53,7 @@ func classifyBindError(err error) error {
 		return nil
 	}
 
-	if httpErr, ok := errors.AsType[*HTTPError](err); ok {
+	if httpErr, ok := errors.AsType[*HTTPError](err); ok && httpErr != nil {
 		return httpErr
 	}
 

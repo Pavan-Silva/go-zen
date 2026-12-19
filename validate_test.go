@@ -312,3 +312,28 @@ func BenchmarkValidation(b *testing.B) {
 		_ = e.Validate(&s)
 	}
 }
+
+func TestValidate_PointerToPointer(t *testing.T) {
+	e := New(":0")
+
+	type S struct {
+		Name string `validate:"required"`
+	}
+
+	s := S{}
+	ptr := &s
+	err := e.Validate(&ptr)
+	if err == nil {
+		t.Fatal("expected validation error for **struct with missing required field")
+	}
+
+	s.Name = "John"
+	if err := e.Validate(&ptr); err != nil {
+		t.Fatalf("valid **struct failed validation: %v", err)
+	}
+
+	var nilPtr *S
+	if err := e.Validate(&nilPtr); err != nil {
+		t.Fatalf("nil **struct = %v, want nil", err)
+	}
+}

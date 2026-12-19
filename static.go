@@ -3,7 +3,6 @@ package zen
 import (
 	"io/fs"
 	"net/http"
-	"strings"
 )
 
 // File serves a single file at the given path pattern via http.ServeFile.
@@ -25,7 +24,7 @@ func (e *Engine) StaticFS(prefix string, filesystem fs.FS) {
 
 // staticFS maps a filesystem to the given route prefix.
 func (e *Engine) staticFS(prefix string, filesystem http.FileSystem) {
-	prefix = strings.TrimSuffix(prefix, "/")
+	prefix = ensureLeadingSlash(prefix)
 	if prefix == "" {
 		prefix = "/"
 	}

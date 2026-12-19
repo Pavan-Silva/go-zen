@@ -40,3 +40,26 @@ func TestClassifyBindError_Validation(t *testing.T) {
 		t.Fatalf("classifyBindError = %+v, want a 400 with one field error", got)
 	}
 }
+
+func TestHTTPError_NilReceiverError(t *testing.T) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("nil HTTPError.Error() panicked: %v", r)
+		}
+	}()
+	var err *HTTPError
+	if got := err.Error(); got != "" {
+		t.Fatalf("nil HTTPError.Error() = %q, want empty", got)
+	}
+}
+
+func TestClassifyBindError_TypedNilHTTPError(t *testing.T) {
+	var typedNil *HTTPError
+	got, ok := classifyBindError(typedNil).(*HTTPError)
+	if !ok || got == nil {
+		t.Fatalf("classifyBindError(typed nil) = %#v, want non-nil *HTTPError", got)
+	}
+	if got.Status != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", got.Status)
+	}
+}

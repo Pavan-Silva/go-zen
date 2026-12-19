@@ -31,15 +31,20 @@ func (f ValidatorFunc) Validate(i any) error {
 // Validate implements the Validator interface for defaultValidate.
 func (v *defaultValidate) Validate(i any) error {
 	rv := reflect.ValueOf(i)
-	if rv.Kind() == reflect.Pointer {
+	for rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			return nil
+		}
 		rv = rv.Elem()
 	}
 
 	if rv.Kind() != reflect.Struct {
 		return nil
 	}
-
-	return v.inst.Struct(i)
+	if rv.CanAddr() {
+		return v.inst.Struct(rv.Addr().Interface())
+	}
+	return v.inst.Struct(rv.Interface())
 }
 
 // jsonTagName extracts the JSON field name from a struct tag. It handles

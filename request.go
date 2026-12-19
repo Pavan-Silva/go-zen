@@ -1,6 +1,7 @@
 package zen
 
 import (
+	"bytes"
 	"io"
 	"mime"
 	"net"
@@ -148,12 +149,15 @@ func (c *Ctx) ClientIP() string {
 }
 
 // Body reads and returns the complete raw request body as a byte slice.
-// It is the caller's responsibility to interpret the bytes.
+// The body is restored after reading, so later reads and binders see the same
+// bytes. It is the caller's responsibility to interpret the bytes.
 func (c *Ctx) Body() ([]byte, error) {
 	if c.Request == nil || c.Request.Body == nil {
 		return nil, nil
 	}
-	return io.ReadAll(c.Request.Body)
+	data, err := io.ReadAll(c.Request.Body)
+	c.Request.Body = io.NopCloser(bytes.NewReader(data))
+	return data, err
 }
 
 // Header returns the value of a request header by key.

@@ -58,9 +58,11 @@ func (g *RouterGroup) Group(prefix string, middleware ...HandlerFunc) *RouterGro
 }
 
 // FromHTTPHandler adapts an http.Handler to a zen HandlerFunc. It writes to
-// the current response writer and request without replacing them.
+// the current response writer and request without replacing them, and marks
+// the response committed because the adapted handler owns all response writes.
 func FromHTTPHandler(handler http.Handler) HandlerFunc {
 	return func(c *Ctx) error {
+		defer c.markCommitted()
 		handler.ServeHTTP(c.Response, c.Request)
 		return nil
 	}
@@ -73,47 +75,65 @@ func (g *RouterGroup) Prefix() string { return g.prefix }
 // or "PROPFIND"). The final element in handlers is the main handler; preceding
 // elements are middleware.
 func (g *RouterGroup) Handle(method, pattern string, handlers ...HandlerFunc) {
-	g.registerRoute(method, g.prefix+pattern, handlers)
+	g.registerRoute(method, pattern, handlers)
 }
 
 // GET registers a handler for the GET method.
 // The final element in handlers is the main handler; preceding elements are middleware.
 func (g *RouterGroup) GET(path string, handlers ...HandlerFunc) {
-	g.registerRoute("GET", g.prefix+path, handlers)
+	g.registerRoute("GET", path, handlers)
 }
 
 // POST registers a handler for the POST method.
 func (g *RouterGroup) POST(path string, handlers ...HandlerFunc) {
-	g.registerRoute("POST", g.prefix+path, handlers)
+	g.registerRoute("POST", path, handlers)
 }
 
 // PUT registers a handler for the PUT method.
 func (g *RouterGroup) PUT(path string, handlers ...HandlerFunc) {
-	g.registerRoute("PUT", g.prefix+path, handlers)
+	g.registerRoute("PUT", path, handlers)
 }
 
 // DELETE registers a handler for the DELETE method.
 func (g *RouterGroup) DELETE(path string, handlers ...HandlerFunc) {
-	g.registerRoute("DELETE", g.prefix+path, handlers)
+	g.registerRoute("DELETE", path, handlers)
 }
 
 // PATCH registers a handler for the PATCH method.
 func (g *RouterGroup) PATCH(path string, handlers ...HandlerFunc) {
-	g.registerRoute("PATCH", g.prefix+path, handlers)
+	g.registerRoute("PATCH", path, handlers)
 }
 
 // HEAD registers a handler for the HEAD method.
 func (g *RouterGroup) HEAD(path string, handlers ...HandlerFunc) {
-	g.registerRoute("HEAD", g.prefix+path, handlers)
+	g.registerRoute("HEAD", path, handlers)
 }
 
 // OPTIONS registers a handler for the OPTIONS method.
 func (g *RouterGroup) OPTIONS(path string, handlers ...HandlerFunc) {
-	g.registerRoute("OPTIONS", g.prefix+path, handlers)
+	g.registerRoute("OPTIONS", path, handlers)
+}
+
+// joinRoutePath joins a group prefix and route path with exactly one slash
+// boundary while preserving trailing slashes on the route path.
+func joinRoutePath(prefix, path string) string {
+	if path == "" {
+		if prefix == "" {
+			return "/"
+		}
+		return prefix
+	}
+	if strings.HasPrefix(path, "/") {
+		return prefix + path
+	}
+	if prefix == "" {
+		return "/" + path
+	}
+	return prefix + "/" + path
 }
 
 // registerRoute registers a route with the given method, path, and handlers.
-func (g *RouterGroup) registerRoute(method, fullPath string, handlers []HandlerFunc) {
+func (g *RouterGroup) registerRoute(method, routePath string, handlers []HandlerFunc) {
 	if method == "" {
 		panic("zen: route registered without an HTTP method (use Handle(\"GET\", \"/hello\"))")
 	}
@@ -126,12 +146,7 @@ func (g *RouterGroup) registerRoute(method, fullPath string, handlers []HandlerF
 		middleware = nil
 	}
 
-	path := fullPath
-	if path == "" {
-		path = "/"
-	} else if !strings.HasPrefix(path, "/") {
-		path = "/" + path
-	}
+	path := joinRoutePath(g.prefix, routePath)
 	pattern := method + " " + path
 	chain := make([]HandlerFunc, 0, len(middleware)+len(handlers))
 	chain = append(chain, middleware...)

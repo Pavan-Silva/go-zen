@@ -239,8 +239,10 @@ func (c *Ctx) Keys() map[string]any {
 
 // Copy returns a fresh unpooled Ctx with the same response, request, routing
 // match, flags, and a shallow copy of the store. Stored values are shared; the
-// map itself is duplicated. The copy outlives the original and may be used
-// after the request returns.
+// map itself is duplicated. The copy is independent of the pooled original, so
+// its stored values and routing metadata remain usable after the original is
+// released. Response, Request, and Next remain tied to the active request and
+// must not be used after the handler returns.
 func (c *Ctx) Copy() *Ctx {
 	cp := &Ctx{
 		Response:      c.Response,

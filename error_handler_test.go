@@ -178,3 +178,26 @@ func TestHandleErrorDoesNotMutateSentinel(t *testing.T) {
 		t.Fatalf("sentinel mutated: status=%d message=%q", sentinel.Status, sentinel.Message)
 	}
 }
+
+func TestErrorHandler_TypedNilHTTPError(t *testing.T) {
+	app := New(":0")
+	app.GET("/nil", func(c *Ctx) error {
+		var err *HTTPError
+		return err
+	})
+
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("renderer panicked on typed-nil HTTPError: %v", r)
+		}
+	}()
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/nil", nil))
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500; body = %q", w.Code, w.Body.String())
+	}
+	if got := w.Body.String(); !strings.Contains(got, http.StatusText(http.StatusInternalServerError)) {
+		t.Fatalf("body = %q, want internal-server-error detail", got)
+	}
+}

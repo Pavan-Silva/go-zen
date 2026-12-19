@@ -1,6 +1,7 @@
 package zen
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -354,5 +355,44 @@ func BenchmarkGroup(b *testing.B) {
 		req := httptest.NewRequest("GET", "/api/users/list", nil)
 		w := httptest.NewRecorder()
 		app.ServeHTTP(w, req)
+	}
+}
+
+func TestGroup_JoinsSlashlessRoutes(t *testing.T) {
+	app := New(":0")
+	api := app.Group("api")
+	api.GET("users", func(c *Ctx) error { return c.String(http.StatusOK, "users") })
+	api.Group("v1").POST("items", func(c *Ctx) error { return c.String(http.StatusCreated, "items") })
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/users", nil))
+	if w.Code != http.StatusOK || w.Body.String() != "users" {
+		t.Fatalf("GET /api/users = %d %q, want 200 %q", w.Code, w.Body.String(), "users")
+	}
+
+	w = httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/items", nil))
+	if w.Code != http.StatusCreated || w.Body.String() != "items" {
+		t.Fatalf("POST /api/v1/items = %d %q, want 201 %q", w.Code, w.Body.String(), "items")
+	}
+}
+
+func TestFromHTTPHandler_MarksCommitted(t *testing.T) {
+	app := New(":0")
+	app.Use(func(c *Ctx) error {
+		if err := c.Next(); err != nil {
+			return err
+		}
+		return errors.New("late middleware error")
+	})
+	app.GET("/raw", FromHTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte("raw"))
+	})))
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/raw", nil))
+	if w.Code != http.StatusCreated || w.Body.String() != "raw" {
+		t.Fatalf("response = %d %q, want 201 %q", w.Code, w.Body.String(), "raw")
 	}
 }

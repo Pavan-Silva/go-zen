@@ -421,3 +421,42 @@ func TestParam_Missing(t *testing.T) {
 		t.Fatalf("id = %q, want empty", captured)
 	}
 }
+
+func TestContext_BodyRestoresRequest(t *testing.T) {
+	app := New(":0")
+	var first, second []byte
+	var decoded struct {
+		Name string `json:"name"`
+	}
+	var bindErr error
+	app.POST("/body", func(c *Ctx) error {
+		var err error
+		if first, err = c.Body(); err != nil {
+			return err
+		}
+		if second, err = c.Body(); err != nil {
+			return err
+		}
+		if bindErr = c.BindJSON(&decoded); bindErr != nil {
+			return bindErr
+		}
+		return c.String(200, "ok")
+	})
+
+	req := httptest.NewRequest("POST", "/body", bytes.NewReader([]byte(`{"name":"zen"}`)))
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if w.Code != 200 {
+		t.Fatalf("status = %d, body = %q, want 200", w.Code, w.Body.String())
+	}
+	if got, want := string(first), `{"name":"zen"}`; got != want {
+		t.Fatalf("first Body() = %q, want %q", got, want)
+	}
+	if string(second) != string(first) {
+		t.Fatalf("second Body() = %q, want %q", second, first)
+	}
+	if bindErr != nil || decoded.Name != "zen" {
+		t.Fatalf("BindJSON after Body = %q, err = %v; want zen, nil", decoded.Name, bindErr)
+	}
+}

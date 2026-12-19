@@ -33,6 +33,20 @@ func (c *Ctx) SSEvent(event string, data any) error {
 		return ErrFlusherUnsupported
 	}
 
+	// Serialize error-prone JSON payloads before mutating headers, committing
+	// the status, or writing the event prefix, so failures leave the stream
+	// untouched.
+	var encoded []byte
+	switch data.(type) {
+	case string, []byte:
+	default:
+		b, err := json.Marshal(data)
+		if err != nil {
+			return err
+		}
+		encoded = b
+	}
+
 	headers := c.Response.Header()
 	setDefaultHeader(headers, "Content-Type", sseContentType)
 	setDefaultHeader(headers, "Cache-Control", "no-cache")
@@ -70,7 +84,7 @@ func (c *Ctx) SSEvent(event string, data any) error {
 	}
 
 	// Write Data Payload Block
-	if err := c.writeSSEData(w, data); err != nil {
+	if err := writeSSEData(w, data, encoded); err != nil {
 		return err
 	}
 
@@ -78,8 +92,9 @@ func (c *Ctx) SSEvent(event string, data any) error {
 	return nil
 }
 
-// writeSSEData writes one SSE data block.
-func (c *Ctx) writeSSEData(w http.ResponseWriter, data any) error {
+// writeSSEData writes one SSE data block. encoded carries the pre-serialized
+// JSON payload for non-string, non-byte values.
+func writeSSEData(w http.ResponseWriter, data any, encoded []byte) error {
 	switch value := data.(type) {
 	case string:
 		return writeStringSSE(w, value)
@@ -87,23 +102,16 @@ func (c *Ctx) writeSSEData(w http.ResponseWriter, data any) error {
 		return writeBytesSSE(w, value)
 	default:
 		// Standard-library encoding; the configured JSONSerializer is
-		// intentionally not used on the SSE hot path. Serialize first so a
-		// failure cannot leave a dangling "data: " prefix in the stream.
-		b, err := json.Marshal(value)
-		if err != nil {
-			return err
-		}
+		// intentionally not used on the SSE hot path.
 		if _, err := w.Write(prefixData); err != nil {
 			return err
 		}
-		if _, err := w.Write(b); err != nil {
+		if _, err := w.Write(encoded); err != nil {
 			return err
 		}
-		if _, err := w.Write(tokenDoubleNL); err != nil {
-			return err
-		}
+		_, err := w.Write(tokenDoubleNL)
+		return err
 	}
-	return nil
 }
 
 // writeStringSSE streams a string payload without an unsafe string-to-byte conversion.
