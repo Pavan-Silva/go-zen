@@ -121,37 +121,47 @@ func (n *routingNode) findChild(key string) *routingNode {
 // of values for pattern wildcards in the order that the wildcards appear.
 // For example, if the request path is "/a/b/c" and the pattern is "/{x}/b/{y}",
 // then the second return value will be []string{"a", "c"}.
-func (root *routingNode) match(host, method, path string) (*routingNode, []string) {
+func (root *routingNode) match(host, method, path string, scratch []string) (*routingNode, []string) {
 	if host != "" {
 		// There is a host. If there is a pattern that specifies that host and it
 		// matches, we are done. If the pattern doesn't match, fall through to
 		// try patterns with no host.
-		if l, m := root.findChild(host).matchMethodAndPath(method, path); l != nil {
-			return l, m
+		if l, m := root.findChild(host).matchMethodAndPath(method, path, scratch); l != nil {
+			return l, nilIfEmpty(m)
 		}
 	}
-	return root.emptyChild.matchMethodAndPath(method, path)
+	l, m := root.emptyChild.matchMethodAndPath(method, path, scratch)
+	return l, nilIfEmpty(m)
+}
+
+// nilIfEmpty drops an empty capture slice. A static match otherwise inherits
+// the non-nil scratch header, retaining an unnecessary pointer in routeMatch.
+func nilIfEmpty(matches []string) []string {
+	if len(matches) == 0 {
+		return nil
+	}
+	return matches
 }
 
 // matchMethodAndPath matches the method and path.
 // Its return values are the same as [routingNode.match].
 // The receiver should be a child of the root.
-func (n *routingNode) matchMethodAndPath(method, path string) (*routingNode, []string) {
+func (n *routingNode) matchMethodAndPath(method, path string, scratch []string) (*routingNode, []string) {
 	if n == nil {
 		return nil, nil
 	}
-	if l, m := n.findChild(method).matchPath(path, nil); l != nil {
+	if l, m := n.findChild(method).matchPath(path, scratch); l != nil {
 		// Exact match of method name.
 		return l, m
 	}
 	if method == "HEAD" {
 		// GET matches HEAD too.
-		if l, m := n.findChild("GET").matchPath(path, nil); l != nil {
+		if l, m := n.findChild("GET").matchPath(path, scratch); l != nil {
 			return l, m
 		}
 	}
 	// No exact match; try patterns with no method.
-	return n.emptyChild.matchPath(path, nil)
+	return n.emptyChild.matchPath(path, scratch)
 }
 
 // matchPath matches a path.
@@ -188,9 +198,13 @@ func (n *routingNode) matchPath(path string, matches []string) (*routingNode, []
 	// We skip this step if the segment is a trailing slash, because single wildcards
 	// don't match trailing slashes.
 	if seg != "/" {
-		if l, m := n.emptyChild.matchPath(rest, append(matches, seg)); l != nil {
+		next := append(matches, seg)
+		if l, m := n.emptyChild.matchPath(rest, next); l != nil {
 			return l, m
 		}
+		// Backtracking failed; drop the reference so reusable scratch space
+		// does not retain a request path segment.
+		next[len(matches)] = ""
 	}
 	// Lastly, match the pattern (there can be at most one) that has a multi
 	// wildcard in this position to the rest of the path.

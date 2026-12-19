@@ -107,12 +107,13 @@ func patternWildcards(p *pattern) []string {
 // not write a response and does not modify r.
 func (rt *router) match(r *http.Request) routeMatch {
 	var m routeMatch
-	rt.matchInto(r, &m)
+	rt.matchInto(r, &m, nil)
 	return m
 }
 
 // matchInto writes the result of matching r into m without modifying r.
-func (rt *router) matchInto(r *http.Request, m *routeMatch) {
+// scratch, when non-nil with spare capacity, is reused for wildcard captures.
+func (rt *router) matchInto(r *http.Request, m *routeMatch, scratch []string) {
 	if r.RequestURI == "*" {
 		// ServeMux rejects the asterisk-form request target before matching.
 		*m = routeMatch{kind: matchBadRequest}
@@ -128,8 +129,9 @@ func (rt *router) matchInto(r *http.Request, m *routeMatch) {
 		// If r.URL.Path is /tree and its handler is not registered,
 		// the /tree -> /tree/ redirect applies to CONNECT requests
 		// but the path canonicalization does not.
-		_, _, u := rt.matchOrRedirect(host, r.Method, path, r.URL)
+		_, matches, u := rt.matchOrRedirect(host, r.Method, path, r.URL, scratch)
 		if u != nil {
+			clear(matches)
 			*m = routeMatch{
 				kind:            matchRedirect,
 				redirectURL:     u.String(),
@@ -137,10 +139,12 @@ func (rt *router) matchInto(r *http.Request, m *routeMatch) {
 			}
 			return
 		}
+		clear(matches)
 		// Redo the match, this time with r.Host instead of r.URL.Host.
 		// Pass a nil URL to skip the trailing-slash redirect logic.
-		n, matches, _ := rt.matchOrRedirect(r.Host, r.Method, path, nil)
+		n, matches, _ := rt.matchOrRedirect(r.Host, r.Method, path, nil, scratch)
 		if n == nil {
+			clear(matches)
 			*m = rt.notFoundOrMethodNotAllowed(host, path)
 			return
 		}
@@ -155,8 +159,9 @@ func (rt *router) matchInto(r *http.Request, m *routeMatch) {
 
 	// If the given path is /tree and its handler is not registered,
 	// redirect for /tree/.
-	n, matches, redirectTo := rt.matchOrRedirect(host, r.Method, path, r.URL)
+	n, matches, redirectTo := rt.matchOrRedirect(host, r.Method, path, r.URL, scratch)
 	if redirectTo != nil {
+		clear(matches)
 		*m = routeMatch{
 			kind:            matchRedirect,
 			redirectURL:     redirectTo.String(),
@@ -166,6 +171,7 @@ func (rt *router) matchInto(r *http.Request, m *routeMatch) {
 	}
 	if path != escapedPath {
 		// Redirect to cleaned path.
+		clear(matches)
 		patStr := ""
 		if n != nil {
 			patStr = n.pattern.String()
@@ -179,6 +185,7 @@ func (rt *router) matchInto(r *http.Request, m *routeMatch) {
 		return
 	}
 	if n == nil {
+		clear(matches)
 		*m = rt.notFoundOrMethodNotAllowed(host, path)
 		return
 	}
@@ -210,8 +217,8 @@ func (rt *router) notFoundOrMethodNotAllowed(host, path string) routeMatch {
 // redirection: when a path doesn't match exactly, the match is tried again
 // after appending "/" to the path. If that second match succeeds, the last
 // return value is the URL to redirect to.
-func (rt *router) matchOrRedirect(host, method, path string, u *url.URL) (_ *routingNode, matches []string, redirectTo *url.URL) {
-	n, matches := rt.tree.match(host, method, path)
+func (rt *router) matchOrRedirect(host, method, path string, u *url.URL, scratch []string) (_ *routingNode, matches []string, redirectTo *url.URL) {
+	n, matches := rt.tree.match(host, method, path, scratch)
 	// We can terminate here if any of the following is true:
 	// - We have an exact match already.
 	// - We were asked not to try trailing slash redirection.
@@ -220,12 +227,13 @@ func (rt *router) matchOrRedirect(host, method, path string, u *url.URL) (_ *rou
 	if !exactMatch(n, path) && u != nil && !strings.HasSuffix(path, "/") && path != "" {
 		// If there is an exact match with a trailing slash, then redirect.
 		path += "/"
-		n2, _ := rt.tree.match(host, method, path)
+		n2, _ := rt.tree.match(host, method, path, nil)
 		if exactMatch(n2, path) {
 			// It is safe to return n2 here: it is used only in the second RedirectHandler case
 			// of findHandler, and that method returns before it does the "n == nil" check where
 			// the first return value matters. We return it here only to make the pattern available
 			// to findHandler.
+			clear(matches)
 			return n2, nil, urlFromEscaped(path, u.RawQuery)
 		}
 	}

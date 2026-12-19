@@ -114,7 +114,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if e.globalChain == nil {
 		// Bypass the global chain and dispatch with the context's own match.
-		e.router.matchInto(r, &c.match)
+		e.router.matchInto(r, &c.match, c.matchParams[:0])
 		applyRouteMatchMetadata(r, &c.match)
 		if err := e.dispatchMatched(c, &c.match); err != nil {
 			_ = c.Fail(err)
@@ -122,7 +122,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	e.router.matchInto(r, &c.match)
+	e.router.matchInto(r, &c.match, c.matchParams[:0])
 	applyRouteMatchMetadata(r, &c.match)
 	if err := e.globalChain(c); err != nil {
 		_ = c.Fail(err)

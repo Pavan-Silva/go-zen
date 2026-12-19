@@ -13,6 +13,11 @@ import (
 // so the common path needs no value-store allocation.
 const storeInlineEntries = 4
 
+// inlineMatchParams is the number of wildcard captures stored on Ctx before
+// route matching falls back to a heap-allocated slice. One covers the common
+// single-parameter route without changing Ctx's allocation size class.
+const inlineMatchParams = 1
+
 type contextEntry struct {
 	key string
 	val any
@@ -96,6 +101,12 @@ func releaseCtx(c *Ctx) {
 	c.Request = nil
 	c.next = nil
 	c.engine = nil
+	if n := len(c.match.params); n > 0 {
+		if n > inlineMatchParams {
+			n = inlineMatchParams
+		}
+		clear(c.matchParams[:n])
+	}
 	c.match = routeMatch{}
 	c.committed = false
 	c.errorRendered = false
@@ -128,6 +139,10 @@ type Ctx struct {
 	next     HandlerFunc
 	engine   *Engine
 	match    routeMatch
+
+	// matchParams backs routeMatch.params for the common case of a small number
+	// of wildcards, avoiding a per-request slice allocation on wildcard routes.
+	matchParams [inlineMatchParams]string
 
 	committed     bool
 	errorRendered bool
@@ -235,6 +250,13 @@ func (c *Ctx) Copy() *Ctx {
 		match:         c.match,
 		committed:     c.committed,
 		errorRendered: c.errorRendered,
+	}
+	if len(c.match.params) > 0 {
+		// Rebase match.params onto the copy's own buffer (or a new slice when
+		// the original has more captures than inlineMatchParams).
+		cp.match.params = append(cp.matchParams[:0], c.match.params...)
+	} else {
+		cp.match.params = nil
 	}
 
 	c.mu.RLock()

@@ -86,7 +86,8 @@ func TestCtxPool_ReleaseClearsTransientState(t *testing.T) {
 			kind: matchRoute, route: &routeEntry{pattern: "GET /x"},
 			params: []string{"1"}, allow: "GET", redirectURL: "/r", redirectPattern: "GET /r",
 		},
-		committed: true, errorRendered: true,
+		matchParams: [inlineMatchParams]string{"secret"},
+		committed:   true, errorRendered: true,
 	}
 	for i := range 5 {
 		c.Set(strconv.Itoa(i), i)
@@ -100,6 +101,9 @@ func TestCtxPool_ReleaseClearsTransientState(t *testing.T) {
 	if c.match.kind != matchNotFound || c.match.route != nil || c.match.params != nil ||
 		c.match.allow != "" || c.match.redirectURL != "" || c.match.redirectPattern != "" {
 		t.Fatal("released context retains routing match")
+	}
+	if c.matchParams != [inlineMatchParams]string{} {
+		t.Fatal("released context retains inline match params")
 	}
 	if c.committed || c.errorRendered {
 		t.Fatal("released context retains response flags")
@@ -377,6 +381,75 @@ func TestCtx_CopyPreservesRouting(t *testing.T) {
 	}
 	if gotParam != "42" {
 		t.Fatalf("handler Param(id) = %q, want %q", gotParam, "42")
+	}
+}
+
+func TestContext_CopyRoutingParamsIndependent(t *testing.T) {
+	c := &Ctx{match: routeMatch{kind: matchRoute}}
+	c.match.params = c.matchParams[:1]
+	c.matchParams[0] = "alpha"
+
+	cp := c.Copy()
+	if len(cp.match.params) != 1 || cp.match.params[0] != "alpha" {
+		t.Fatalf("copy match params = %v, want [alpha]", cp.match.params)
+	}
+	c.matchParams[0] = "changed"
+	if cp.match.params[0] != "alpha" {
+		t.Fatal("copy match params alias the original inline buffer")
+	}
+
+	c2 := &Ctx{match: routeMatch{kind: matchRoute, params: []string{"a", "b"}}}
+	cp2 := c2.Copy()
+	cp2.match.params[0] = "z"
+	if c2.match.params[0] != "a" {
+		t.Fatal("copy match params alias the original overflow slice")
+	}
+}
+
+func TestEngine_RouteParamsWithScratch(t *testing.T) {
+	app := New(":0")
+	type result struct{ pattern, x, y string }
+	got := map[string]result{}
+	app.GET("/users/{id}", func(c *Ctx) error {
+		got["one"] = result{pattern: c.Request.Pattern, x: c.Param("id")}
+		return c.String(http.StatusOK, "ok")
+	})
+	app.GET("/a/{x}/b/{y}", func(c *Ctx) error {
+		got["two"] = result{pattern: c.Request.Pattern, x: c.Param("x"), y: c.Param("y")}
+		return c.String(http.StatusOK, "ok")
+	})
+	app.GET("/files/{rest...}", func(c *Ctx) error {
+		got["multi"] = result{pattern: c.Request.Pattern, x: c.Param("rest")}
+		return c.String(http.StatusOK, "ok")
+	})
+
+	for target, key := range map[string]string{
+		"/users/42":    "one",
+		"/a/one/b/two": "two",
+		"/files/a/b/c": "multi",
+	} {
+		t.Run(target, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			app.ServeHTTP(w, httptest.NewRequest("GET", target, nil))
+			if w.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", w.Code)
+			}
+			r := got[key]
+			switch key {
+			case "one":
+				if r.pattern != "GET /users/{id}" || r.x != "42" {
+					t.Fatalf("got %+v", r)
+				}
+			case "two":
+				if r.pattern != "GET /a/{x}/b/{y}" || r.x != "one" || r.y != "two" {
+					t.Fatalf("got %+v", r)
+				}
+			case "multi":
+				if r.pattern != "GET /files/{rest...}" || r.x != "a/b/c" {
+					t.Fatalf("got %+v", r)
+				}
+			}
+		})
 	}
 }
 
