@@ -1,5 +1,5 @@
 // Package middleware provides built-in HTTP middleware for zen: recovery,
-// logging, CORS, CSRF, compression, and request IDs.
+// logging, CORS, CSRF, compression, request IDs, and request timeouts.
 package middleware
 
 import (

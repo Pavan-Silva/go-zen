@@ -22,8 +22,8 @@ func DefaultTimeoutConfig() TimeoutConfig {
 	return TimeoutConfig{Duration: 30 * time.Second}
 }
 
-// Timeout returns middleware that applies duration to each request context.
-// A non-positive duration panics at construction.
+// Timeout returns middleware that sets duration as the deadline for each
+// request context. A non-positive duration panics at construction.
 func Timeout(duration time.Duration) zen.HandlerFunc {
 	return TimeoutWithConfig(TimeoutConfig{Duration: duration})
 }
@@ -33,7 +33,7 @@ func Timeout(duration time.Duration) zen.HandlerFunc {
 //
 // The middleware is cooperative: it derives context.WithTimeout from
 // c.Request.Context(), runs the downstream chain on the same goroutine, and
-// maps a returned context.DeadlineExceeded error to a 503 HTTPError. Handlers
+// maps an error wrapping context.DeadlineExceeded to a 503 HTTPError. Handlers
 // must observe c.Request.Context().Done() and return ctx.Err() to time out.
 func TimeoutWithConfig(config TimeoutConfig) zen.HandlerFunc {
 	if config.Duration <= 0 {

@@ -15,7 +15,7 @@ import (
 	"github.com/Pavan-Silva/go-zen/v2"
 )
 
-func TestDefaultTimeoutConfig(t *testing.T) {
+func TestTimeout_DefaultConfig(t *testing.T) {
 	cfg := DefaultTimeoutConfig()
 	if cfg.Duration != 30*time.Second {
 		t.Fatalf("Duration = %v, want 30s", cfg.Duration)
@@ -278,6 +278,38 @@ func TestTimeout_Skipper(t *testing.T) {
 	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/slow", nil))
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("GET /slow = %d, want 503", w.Code)
+	}
+}
+
+func TestTimeout_SkipperBypassesDeadlineMapping(t *testing.T) {
+	cfg := TimeoutConfig{
+		Duration: time.Millisecond,
+		Skipper:  func(r *http.Request) bool { return r.URL.Path == "/skip" },
+	}
+
+	var got error
+	app := zen.New(":0")
+	app.Use(TimeoutWithConfig(cfg))
+	app.ErrorHandler = func(c *zen.Ctx, err error) {
+		got = err
+		_ = c.String(http.StatusInternalServerError, "passthrough")
+	}
+	app.GET("/skip", func(*zen.Ctx) error {
+		return fmt.Errorf("query users: %w", context.DeadlineExceeded)
+	})
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/skip", nil))
+
+	if w.Code != http.StatusInternalServerError || w.Body.String() != "passthrough" {
+		t.Fatalf("GET /skip = %d %q, want 500 passthrough", w.Code, w.Body.String())
+	}
+	if got == nil || !errors.Is(got, context.DeadlineExceeded) {
+		t.Fatalf("error = %#v, want original deadline error", got)
+	}
+	var httpErr *zen.HTTPError
+	if errors.As(got, &httpErr) {
+		t.Fatalf("error = %#v, want original non-HTTPError", got)
 	}
 }
 
