@@ -7,8 +7,7 @@ import (
 	"time"
 )
 
-// Entry is a cached value. HTTP response middleware fills Status, Header, and
-// Body; service-level callers commonly use Body only.
+// Entry is a cached HTTP response.
 type Entry struct {
 	Status int
 	Header http.Header

@@ -1,5 +1,4 @@
-// Package cache provides HTTP response caching and service-level value caching
-// for zen applications.
+// Package cache provides HTTP response caching for zen applications.
 package cache
 
 import (
@@ -127,22 +126,6 @@ func DefaultKey(c *zen.Ctx) string {
 	return strings.ToUpper(r.Method) + " " + uri
 }
 
-// Get returns a cached entry.
-func (c *Cache) Get(ctx context.Context, key string) (Entry, bool, error) {
-	if c == nil || c.store == nil {
-		return Entry{}, false, nil
-	}
-	return c.store.Get(ctx, key)
-}
-
-// Set stores an entry using the cache's configured TTL.
-func (c *Cache) Set(ctx context.Context, key string, entry Entry) error {
-	if c == nil || c.store == nil || c.ttl <= 0 {
-		return nil
-	}
-	return c.store.Set(ctx, key, entry, c.ttl)
-}
-
 // Delete removes a cached entry.
 func (c *Cache) Delete(ctx context.Context, key string) error {
 	if c == nil || c.store == nil {
@@ -166,52 +149,6 @@ func (c *Cache) Close() error {
 	default:
 		return nil
 	}
-}
-
-// Remember returns the cached bytes for key, or loads, stores, and returns them.
-// Concurrent misses for the same key are coalesced. Store errors are reported
-// via OnError and do not fail the returned value. When caching is disabled
-// (nil cache/store, empty key, or non-positive TTL), load is called directly.
-func (c *Cache) Remember(ctx context.Context, key string, load func(context.Context) ([]byte, error)) ([]byte, error) {
-	if c == nil || c.store == nil || c.ttl <= 0 || key == "" {
-		return load(ctx)
-	}
-
-	if b, ok, err := c.getBytes(ctx, key); err == nil && ok {
-		return b, nil
-	} else if err != nil {
-		c.reportErr(err)
-	}
-
-	v, err, _ := c.sf.Do(key, func() (any, error) {
-		if b, ok, err := c.getBytes(ctx, key); err == nil && ok {
-			return b, nil // already a defensive copy
-		} else if err != nil {
-			c.reportErr(err)
-		}
-
-		b, err := load(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if err := c.store.Set(ctx, key, Entry{Body: append([]byte(nil), b...)}, c.ttl); err != nil {
-			c.reportErr(err)
-		}
-		return append([]byte(nil), b...), nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	b, _ := v.([]byte)
-	return append([]byte(nil), b...), nil
-}
-
-func (c *Cache) getBytes(ctx context.Context, key string) ([]byte, bool, error) {
-	entry, ok, err := c.store.Get(ctx, key)
-	if err != nil || !ok {
-		return nil, ok, err
-	}
-	return append([]byte(nil), entry.Body...), true, nil
 }
 
 func (c *Cache) reportErr(err error) {
