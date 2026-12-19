@@ -4,9 +4,12 @@ package otel
 import (
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/Pavan-Silva/go-zen/v2"
 	otelapi "go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	otelprop "go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -34,10 +37,13 @@ type optionFunc func(*config)
 func (fn optionFunc) apply(cfg *config) { fn(cfg) }
 
 type config struct {
-	tracerProvider trace.TracerProvider
-	propagator     otelprop.TextMapPropagator
-	skipper        zen.SkipFunc
-	formatter      SpanNameFormatter
+	tracerProvider   trace.TracerProvider
+	meterProvider    metric.MeterProvider
+	propagator       otelprop.TextMapPropagator
+	skipper          zen.SkipFunc
+	formatter        SpanNameFormatter
+	metricAttributes MetricAttributesFunc
+	withoutMetrics   bool
 }
 
 // WithTracerProvider sets the provider used to create spans. A nil provider is
@@ -81,6 +87,33 @@ func WithSpanNameFormatter(formatter SpanNameFormatter) Option {
 	})
 }
 
+// WithMeterProvider sets the provider used to create server metric
+// instruments. A nil provider is ignored; by default the OpenTelemetry global
+// meter provider is used.
+func WithMeterProvider(provider metric.MeterProvider) Option {
+	return optionFunc(func(cfg *config) {
+		if provider != nil {
+			cfg.meterProvider = provider
+		}
+	})
+}
+
+// WithMetricAttributes adds low-cardinality attributes to server metrics. The
+// callback runs after the downstream chain completes. A nil callback is
+// ignored.
+func WithMetricAttributes(fn MetricAttributesFunc) Option {
+	return optionFunc(func(cfg *config) {
+		if fn != nil {
+			cfg.metricAttributes = fn
+		}
+	})
+}
+
+// WithoutMetrics disables server metrics. Spans are still recorded.
+func WithoutMetrics() Option {
+	return optionFunc(func(cfg *config) { cfg.withoutMetrics = true })
+}
+
 // Middleware returns OpenTelemetry server middleware. It extracts inbound
 // trace context, creates a server span with HTTP semantic-convention
 // attributes, records returned errors and panics, and captures the final
@@ -113,11 +146,17 @@ func Middleware(serverName string, opts ...Option) zen.HandlerFunc {
 		formatter = defaultSpanNameFormatter
 	}
 
+	var metrics *serverMetrics
+	if !cfg.withoutMetrics {
+		metrics = newServerMetrics(cfg.meterProvider)
+	}
+
 	return func(c *zen.Ctx) error {
 		if cfg.skipper != nil && cfg.skipper(c.Request) {
 			return c.Next()
 		}
 
+		start := time.Now()
 		extracted := propagator.Extract(c.Request.Context(), otelprop.HeaderCarrier(c.Request.Header))
 
 		rw := acquireResponseWriter(c.Response)
@@ -135,6 +174,18 @@ func Middleware(serverName string, opts ...Option) zen.HandlerFunc {
 		)
 		c.Request = c.Request.WithContext(ctx)
 		defer span.End()
+
+		var (
+			requestMetricAttrs []attribute.KeyValue
+			recordMetrics      bool
+		)
+		if metrics != nil && metrics.enabled(ctx) {
+			recordMetrics = true
+			requestMetricAttrs = metricRequestAttrs(serverName, c.Request)
+			activeSet := attribute.NewSet(requestMetricAttrs...)
+			metrics.activeRequests.AddSet(ctx, 1, activeSet)
+			defer metrics.activeRequests.AddSet(ctx, -1, activeSet)
+		}
 
 		var handlerErr error
 		var panicVal any
@@ -161,6 +212,23 @@ func Middleware(serverName string, opts ...Option) zen.HandlerFunc {
 		}
 		if panicVal != nil {
 			span.RecordError(fmt.Errorf("panic: %v", panicVal))
+		}
+
+		if recordMetrics {
+			var extra []attribute.KeyValue
+			if cfg.metricAttributes != nil {
+				extra = cfg.metricAttributes(c)
+			}
+			route := ""
+			if c.Request != nil {
+				route = routeFromPattern(c.Request.Pattern)
+			}
+			finalSet := attribute.NewSet(metricFinalAttrs(requestMetricAttrs, status, route, extra)...)
+			metrics.requestDuration.RecordSet(ctx, time.Since(start).Seconds(), finalSet)
+			metrics.responseBodySize.RecordSet(ctx, rw.written, finalSet)
+			if c.Request != nil && c.Request.ContentLength >= 0 {
+				metrics.requestBodySize.RecordSet(ctx, c.Request.ContentLength, finalSet)
+			}
 		}
 
 		if panicVal != nil {
