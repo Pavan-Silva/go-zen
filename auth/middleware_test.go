@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -306,5 +307,30 @@ func TestSkipMethodsAndPaths(t *testing.T) {
 		if got := skip(httptest.NewRequest(tt.method, tt.path, nil)); got != tt.want {
 			t.Errorf("SkipMethodsAndPaths(%s %s) = %v, want %v", tt.method, tt.path, got, tt.want)
 		}
+	}
+}
+
+func TestEqualClaims(t *testing.T) {
+	tests := []struct {
+		name string
+		a, b any
+		want bool
+	}{
+		{"equal strings", "acme", "acme", true},
+		{"string vs number", "123", 123, false},
+		{"bool vs string", "true", true, false},
+		{"int vs float64", 1, float64(1), true},
+		{"int vs json.Number", 2, json.Number("2"), true},
+		{"different numbers", 1, 2, false},
+		{"nil vs nil", nil, nil, true},
+		{"nil vs empty string", nil, "", false},
+		{"equal nested values", map[string]any{"k": "v"}, map[string]any{"k": "v"}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := equalClaims(tt.a, tt.b); got != tt.want {
+				t.Fatalf("equalClaims(%#v, %#v) = %v, want %v", tt.a, tt.b, got, tt.want)
+			}
+		})
 	}
 }

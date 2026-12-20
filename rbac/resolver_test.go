@@ -1,11 +1,11 @@
 package rbac
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Pavan-Silva/go-zen/v2"
 	"github.com/Pavan-Silva/go-zen/v2/auth"
@@ -54,17 +54,9 @@ func TestResolverDeniesUnknownTenantRole(t *testing.T) {
 	}
 }
 
-func TestResolverCache(t *testing.T) {
+func TestResolverDoesNotCacheAcrossRequests(t *testing.T) {
 	var calls atomic.Int32
 	resolver := NewResolver(ResolverConfig{
-		CacheTTL: time.Minute,
-		CacheKey: func(c *zen.Ctx, roles []string) string {
-			u := auth.GetUser(c)
-			if u == nil {
-				return ""
-			}
-			return u.Claims["tenant"].(string) + "|editor"
-		},
 		Resolve: func(c *zen.Ctx, roles []string) ([]Role, error) {
 			calls.Add(1)
 			return []Role{{Name: "editor", Permissions: []string{"posts:write"}}}, nil
@@ -81,23 +73,9 @@ func TestResolverCache(t *testing.T) {
 			t.Fatalf("status=%d", w.Code)
 		}
 	}
-	if calls.Load() != 1 {
-		t.Fatalf("calls=%d want 1", calls.Load())
+	if calls.Load() != 2 {
+		t.Fatalf("calls=%d want 2 (Resolver must not cache; Resolve can cache internally)", calls.Load())
 	}
-}
-
-func TestResolverCachingRequiresExplicitKey(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("expected panic when CacheTTL > 0 without CacheKey")
-		}
-	}()
-	NewResolver(ResolverConfig{
-		CacheTTL: time.Minute,
-		Resolve: func(c *zen.Ctx, roles []string) ([]Role, error) {
-			return nil, nil
-		},
-	})
 }
 
 func TestResolverResolveError(t *testing.T) {
@@ -132,5 +110,28 @@ func TestResolverNoUserForbidden(t *testing.T) {
 	app.ServeHTTP(w, httptest.NewRequest("GET", "/posts", nil))
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("status=%d want 403", w.Code)
+	}
+}
+
+func TestResolverReportsErrorFromAuthorizerFor(t *testing.T) {
+	resolveErr := errors.New("role store unavailable")
+	var gotErr atomic.Int32
+	resolver := NewResolver(ResolverConfig{
+		Resolve: func(*zen.Ctx, []string) ([]Role, error) {
+			return nil, resolveErr
+		},
+		OnError: func(err error) {
+			if errors.Is(err, resolveErr) {
+				gotErr.Add(1)
+			}
+		},
+	})
+
+	c := &zen.Ctx{Request: httptest.NewRequest("GET", "/", nil)}
+	if _, err := resolver.AuthorizerFor(c, []string{"editor"}); !errors.Is(err, resolveErr) {
+		t.Fatalf("AuthorizerFor() error = %v, want %v", err, resolveErr)
+	}
+	if gotErr.Load() != 1 {
+		t.Fatalf("OnError calls = %d, want 1", gotErr.Load())
 	}
 }

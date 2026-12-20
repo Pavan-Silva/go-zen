@@ -2,39 +2,27 @@ package rbac
 
 import (
 	"net/http"
-	"sync"
-	"time"
 
 	"github.com/Pavan-Silva/go-zen/v2"
 	"github.com/Pavan-Silva/go-zen/v2/auth"
-	"golang.org/x/sync/singleflight"
 )
 
 // RoleResolver loads role definitions for the given role names.
-// It is called when a request needs roles that are not cached.
 //
 // The returned roles must include every role definition needed to evaluate the
 // requested names, including inherited parent roles. Returning unknown names is
 // harmless; missing definitions grant no permissions.
+//
+// The resolver runs per permission check and receives the current request
+// context. Implement caching inside the resolver when role data comes from
+// external storage; include every scope that affects the result (for example
+// tenant and role names) in any cache key.
 type RoleResolver func(c *zen.Ctx, roles []string) ([]Role, error)
 
 // ResolverConfig configures a dynamic role resolver.
 type ResolverConfig struct {
 	// Resolve loads role definitions for the request. Required.
 	Resolve RoleResolver
-
-	// CacheTTL caches resolved authorizers. Zero disables caching.
-	CacheTTL time.Duration
-
-	// CacheKey returns the cache key for a request/role set.
-	// CacheKey is required when CacheTTL > 0 so entries for different
-	// tenants, users, or other request scopes do not collide. Include every
-	// resolution input in the key (for example tenantID + "|" + rolesKey).
-	// Returning an empty key disables caching for that request.
-	CacheKey func(*zen.Ctx, []string) string
-
-	// MaxEntries limits cached authorizers. Zero means no limit.
-	MaxEntries int
 
 	// OnError is called when role resolution fails.
 	OnError func(error)
@@ -44,26 +32,12 @@ type ResolverConfig struct {
 	ErrorStatus int
 }
 
-// Resolver resolves roles dynamically per request, with optional caching.
-// It is intended for systems where roles are tenant-specific or stored outside
-// static config files.
+// Resolver resolves roles dynamically per request. It is intended for systems
+// where roles are tenant-specific or stored outside static config files.
 type Resolver struct {
 	resolve     RoleResolver
-	ttl         time.Duration
-	cacheKey    func(*zen.Ctx, []string) string
-	maxEntries  int
 	onError     func(error)
 	errorStatus int
-
-	mu      sync.RWMutex
-	entries map[string]resolverEntry
-	sf      singleflight.Group
-	now     func() time.Time
-}
-
-type resolverEntry struct {
-	authz   *Authorizer
-	expires time.Time
 }
 
 // NewResolver creates a dynamic role resolver.
@@ -72,13 +46,6 @@ func NewResolver(cfg ResolverConfig) *Resolver {
 		panic("rbac: Resolver requires Resolve")
 	}
 
-	ttl := max(cfg.CacheTTL, 0)
-	if ttl > 0 && cfg.CacheKey == nil {
-		panic("rbac: Resolver requires CacheKey when CacheTTL is positive")
-	}
-	maxEntries := max(cfg.MaxEntries, 0)
-	keyFn := cfg.CacheKey
-
 	status := cfg.ErrorStatus
 	if status == 0 {
 		status = http.StatusInternalServerError
@@ -86,48 +53,21 @@ func NewResolver(cfg ResolverConfig) *Resolver {
 
 	return &Resolver{
 		resolve:     cfg.Resolve,
-		ttl:         ttl,
-		cacheKey:    keyFn,
-		maxEntries:  maxEntries,
 		onError:     cfg.OnError,
 		errorStatus: status,
-		now:         time.Now,
 	}
 }
 
 // AuthorizerFor resolves and returns an Authorizer for the request's roles.
-// When caching is enabled, cached results may be returned.
+// Resolution runs for every call; cache inside Resolve if needed.
 func (r *Resolver) AuthorizerFor(c *zen.Ctx, roles []string) (*Authorizer, error) {
 	if r == nil || r.resolve == nil {
 		return WithRoles(), nil
 	}
-	if r.ttl <= 0 || r.cacheKey == nil {
-		return r.resolveAuthorizer(c, roles)
-	}
-	key := r.cacheKey(c, roles)
-	if key == "" {
-		return r.resolveAuthorizer(c, roles)
-	}
-	if authz, ok := r.get(key); ok {
-		return authz, nil
-	}
-	v, err, _ := r.sf.Do(key, func() (any, error) {
-		if authz, ok := r.get(key); ok {
-			return authz, nil
-		}
-		authz, err := r.resolveAuthorizer(c, roles)
-		if err != nil {
-			return nil, err
-		}
-		r.set(key, authz)
-		return authz, nil
-	})
+	authz, err := r.resolveAuthorizer(c, roles)
 	if err != nil {
+		r.reportErr(err)
 		return nil, err
-	}
-	authz, _ := v.(*Authorizer)
-	if authz == nil {
-		authz = WithRoles()
 	}
 	return authz, nil
 }
@@ -138,48 +78,6 @@ func (r *Resolver) resolveAuthorizer(c *zen.Ctx, roles []string) (*Authorizer, e
 		return nil, err
 	}
 	return WithRoles(defs...), nil
-}
-
-func (r *Resolver) get(key string) (*Authorizer, bool) {
-	now := r.now()
-	r.mu.RLock()
-	e, ok := r.entries[key]
-	r.mu.RUnlock()
-	if !ok {
-		return nil, false
-	}
-	if !e.expires.IsZero() && !now.Before(e.expires) {
-		r.mu.Lock()
-		if cur, ok := r.entries[key]; ok && !cur.expires.IsZero() && !now.Before(cur.expires) {
-			delete(r.entries, key)
-		}
-		r.mu.Unlock()
-		return nil, false
-	}
-	return e.authz, true
-}
-
-func (r *Resolver) set(key string, authz *Authorizer) {
-	now := r.now()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.entries == nil {
-		r.entries = make(map[string]resolverEntry)
-	}
-	if _, exists := r.entries[key]; !exists && r.maxEntries > 0 && len(r.entries) >= r.maxEntries {
-		for k, e := range r.entries {
-			if !e.expires.IsZero() && !now.Before(e.expires) {
-				delete(r.entries, k)
-			}
-		}
-		if r.maxEntries > 0 && len(r.entries) >= r.maxEntries {
-			for k := range r.entries {
-				delete(r.entries, k)
-				break
-			}
-		}
-	}
-	r.entries[key] = resolverEntry{authz: authz, expires: now.Add(r.ttl)}
 }
 
 func (r *Resolver) reportErr(err error) {
@@ -196,7 +94,6 @@ func (r *Resolver) resolveUserAuthorizer(c *zen.Ctx) (*auth.User, *Authorizer, e
 	}
 	authz, err := r.AuthorizerFor(c, user.Roles)
 	if err != nil {
-		r.reportErr(err)
 		return user, nil, err
 	}
 	return user, authz, nil

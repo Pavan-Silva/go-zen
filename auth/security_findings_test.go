@@ -119,8 +119,10 @@ func TestOIDCAuth_RejectsForgedHS256Token(t *testing.T) {
 	defer server.Close()
 
 	publicKeyBytes := []byte("public-key-material")
-	forged, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "attacker"}).
-		SignedString(publicKeyBytes)
+	forged, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sub": "attacker",
+		"exp": time.Now().Add(time.Hour).Unix(),
+	}).SignedString(publicKeyBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,8 +173,10 @@ func TestOIDCAuth_AcceptsValidRS256Token(t *testing.T) {
 	}))
 	defer server.Close()
 
-	signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{"sub": "user-1"}).
-		SignedString(key)
+	signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		"sub": "user-1",
+		"exp": time.Now().Add(time.Hour).Unix(),
+	}).SignedString(key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,9 +222,10 @@ func TestOIDCAuth_ValidatesAudienceAndIssuer(t *testing.T) {
 		},
 	}
 
+	exp := time.Now().Add(time.Hour).Unix()
 	for name, claims := range map[string]jwt.MapClaims{
-		"wrong audience": {"sub": "user-1", "aud": "other-client", "iss": "https://issuer.example"},
-		"wrong issuer":   {"sub": "user-1", "aud": "client-1", "iss": "https://evil.example"},
+		"wrong audience": {"sub": "user-1", "aud": "other-client", "iss": "https://issuer.example", "exp": exp},
+		"wrong issuer":   {"sub": "user-1", "aud": "client-1", "iss": "https://evil.example", "exp": exp},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -234,7 +239,7 @@ func TestOIDCAuth_ValidatesAudienceAndIssuer(t *testing.T) {
 	t.Run("matching audience and issuer", func(t *testing.T) {
 		r := httptest.NewRequest(http.MethodGet, "/", nil)
 		r.Header.Set("Authorization", "Bearer "+sign(jwt.MapClaims{
-			"sub": "user-1", "aud": "client-1", "iss": "https://issuer.example",
+			"sub": "user-1", "aud": "client-1", "iss": "https://issuer.example", "exp": time.Now().Add(time.Hour).Unix(),
 		}))
 		if _, err := o.Authenticate(r); err != nil {
 			t.Fatalf("valid token rejected: %v", err)

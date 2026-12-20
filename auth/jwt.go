@@ -59,7 +59,7 @@ func (j *JWTAuth) Authenticate(r *http.Request) (*User, error) {
 		return nil, err
 	}
 
-	token, err := jwt.Parse(tokenString, j.keyFunc)
+	token, err := jwt.Parse(tokenString, j.keyFunc, jwt.WithExpirationRequired())
 
 	if err != nil {
 		return nil, err
@@ -79,6 +79,9 @@ func (j *JWTAuth) Authenticate(r *http.Request) (*User, error) {
 func (j *JWTAuth) Generate(claims jwt.MapClaims, expiry time.Duration) (string, error) {
 	if err := j.validate(); err != nil {
 		return "", err
+	}
+	if expiry <= 0 {
+		return "", errors.New("jwt expiry must be positive")
 	}
 
 	now := time.Now()
@@ -103,7 +106,7 @@ func (j *JWTAuth) Parse(tokenString string) (jwt.MapClaims, error) {
 
 	claims := jwt.MapClaims{}
 
-	token, err := jwt.ParseWithClaims(tokenString, &claims, j.keyFunc)
+	token, err := jwt.ParseWithClaims(tokenString, &claims, j.keyFunc, jwt.WithExpirationRequired())
 	if err != nil {
 		return nil, err
 	}

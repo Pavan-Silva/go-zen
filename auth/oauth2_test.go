@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -223,5 +224,42 @@ func TestOAuth2Auth_UsernameFallback(t *testing.T) {
 	}
 	if user.Username != "user-1" {
 		t.Fatalf("user.Username = %q, want %q", user.Username, "user-1")
+	}
+}
+
+func TestOAuth2Auth_NegativeExpiryRejected(t *testing.T) {
+	introspectServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		info := OAuth2TokenInfo{
+			Active:    true,
+			Subject:   "user-1",
+			ExpiresAt: -1,
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(info); err != nil {
+			serverFailf(t, w, "encode response: %v", err)
+		}
+	}))
+	defer introspectServer.Close()
+
+	auth := &OAuth2Auth{TokenIntrospectionEndpoint: introspectServer.URL}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Authorization", "Bearer token")
+
+	if _, err := auth.Authenticate(req); err == nil {
+		t.Fatal("token with negative exp must be treated as expired")
+	}
+}
+
+func TestOAuth2Auth_RequiresIntrospectionEndpoint(t *testing.T) {
+	auth := &OAuth2Auth{}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Authorization", "Bearer token")
+
+	_, err := auth.Authenticate(req)
+	if err == nil {
+		t.Fatal("expected error without an introspection endpoint")
+	}
+	if !strings.Contains(err.Error(), "introspection endpoint") {
+		t.Fatalf("error = %q, want introspection endpoint configuration error", err)
 	}
 }

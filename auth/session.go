@@ -42,7 +42,14 @@ func (s *SessionAuth) Authenticate(r *http.Request) (*User, error) {
 		return nil, errEmptySessionID
 	}
 
-	return s.Store.Get(cookie.Value)
+	user, err := s.Store.Get(cookie.Value)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil {
+		return nil, errNilUser
+	}
+	return user, nil
 }
 
 // sessionEntry holds a user session with an expiration time.
@@ -59,8 +66,40 @@ func cloneUser(user *User) *User {
 	}
 	cloned := *user
 	cloned.Roles = slices.Clone(user.Roles)
-	cloned.Claims = maps.Clone(user.Claims)
+	cloned.Claims = cloneClaimMap(user.Claims)
 	return &cloned
+}
+
+func cloneClaimMap(claims map[string]any) map[string]any {
+	if claims == nil {
+		return nil
+	}
+	cloned := make(map[string]any, len(claims))
+	for key, value := range claims {
+		cloned[key] = cloneClaimValue(value)
+	}
+	return cloned
+}
+
+func cloneClaimValue(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		return cloneClaimMap(v)
+	case []any:
+		cloned := make([]any, len(v))
+		for i, item := range v {
+			cloned[i] = cloneClaimValue(item)
+		}
+		return cloned
+	case []string:
+		return slices.Clone(v)
+	case []byte:
+		return slices.Clone(v)
+	case map[string]string:
+		return maps.Clone(v)
+	default:
+		return value
+	}
 }
 
 // InMemorySessionStore is a simple in-memory session store for development.
@@ -124,13 +163,16 @@ func (s *InMemorySessionStore) Get(sessionID string) (*User, error) {
 	if sessionID == "" {
 		return nil, errEmptySessionID
 	}
+	if s == nil {
+		return nil, errors.New("session store is not configured")
+	}
 
 	// Re-check expiry under the write lock so a concurrent Set cannot refresh
 	// a session between the lookup and its deletion.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry, ok := s.sessions[sessionID]
-	if !ok {
+	if !ok || entry.user == nil {
 		return nil, errors.New("invalid session")
 	}
 	if sessionExpired(s.ttl, entry.expiresAt, time.Now()) {
@@ -143,11 +185,14 @@ func (s *InMemorySessionStore) Get(sessionID string) (*User, error) {
 // Set stores a session for the given session ID. Empty IDs are ignored and
 // can never be looked up.
 func (s *InMemorySessionStore) Set(sessionID string, user *User) {
-	if sessionID == "" {
+	if s == nil || sessionID == "" {
 		return
 	}
 
 	s.mu.Lock()
+	if s.sessions == nil {
+		s.sessions = make(map[string]sessionEntry)
+	}
 	var expiresAt time.Time
 	if s.ttl > 0 {
 		expiresAt = time.Now().Add(s.ttl)
@@ -159,7 +204,7 @@ func (s *InMemorySessionStore) Set(sessionID string, user *User) {
 // CleanupExpired removes all expired sessions. It uses the same expiry
 // boundary as Get: a session is expired once now is not before expiresAt.
 func (s *InMemorySessionStore) CleanupExpired() {
-	if s.ttl <= 0 {
+	if s == nil || s.ttl <= 0 {
 		return
 	}
 	s.cleanupExpiredAt(time.Now())

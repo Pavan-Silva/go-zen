@@ -39,6 +39,9 @@ func (o *OAuth2Auth) Authenticate(r *http.Request) (*User, error) {
 	if o == nil {
 		return nil, errors.New("oauth2 auth is not configured")
 	}
+	if err := validateHTTPEndpoint("oauth2: introspection endpoint", o.TokenIntrospectionEndpoint); err != nil {
+		return nil, err
+	}
 
 	client := o.HTTPClient
 	if client == nil {
@@ -59,8 +62,9 @@ func (o *OAuth2Auth) Authenticate(r *http.Request) (*User, error) {
 		return nil, errors.New("token is not active")
 	}
 
-	// Check expiry
-	if tokenInfo.ExpiresAt > 0 && time.Now().Unix() >= tokenInfo.ExpiresAt {
+	// Check expiry. Zero means the provider omitted exp; negative values are
+	// already in the past.
+	if tokenInfo.ExpiresAt != 0 && time.Now().Unix() >= tokenInfo.ExpiresAt {
 		return nil, errors.New("token has expired")
 	}
 

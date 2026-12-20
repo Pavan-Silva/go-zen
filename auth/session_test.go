@@ -222,3 +222,72 @@ func TestInMemorySessionStore_CopiesUser(t *testing.T) {
 		t.Fatalf("Get returned aliased user data: %+v", again)
 	}
 }
+
+func TestInMemorySessionStore_ZeroAndNilReceivers(t *testing.T) {
+	var zero InMemorySessionStore
+	zero.Set("sess", &User{ID: "1"})
+	got, err := zero.Get("sess")
+	if err != nil || got.ID != "1" {
+		t.Fatalf("zero-value store Set/Get = %+v, %v", got, err)
+	}
+
+	var nilStore *InMemorySessionStore
+	nilStore.Set("sess", &User{ID: "1"})
+	nilStore.CleanupExpired()
+	if _, err := nilStore.Get("sess"); err == nil {
+		t.Fatal("nil store Get should return an error")
+	}
+}
+
+func TestInMemorySessionStore_RejectsNilUser(t *testing.T) {
+	store := NewInMemorySessionStore(0)
+	store.Set("sess", nil)
+
+	if user, err := store.Get("sess"); err == nil || user != nil {
+		t.Fatalf("Get(nil user session) = %+v, %v; want error", user, err)
+	}
+}
+
+func TestInMemorySessionStore_DeepCopiesClaims(t *testing.T) {
+	store := NewInMemorySessionStore(0)
+	user := &User{
+		ID: "user-1",
+		Claims: map[string]any{
+			"nested": map[string]any{
+				"roles": []any{"admin", map[string]any{"scope": "write"}},
+			},
+		},
+	}
+	store.Set("sess", user)
+
+	user.Claims["nested"].(map[string]any)["roles"].([]any)[0] = "tampered"
+	got, err := store.Get("sess")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if role := got.Claims["nested"].(map[string]any)["roles"].([]any)[0]; role != "admin" {
+		t.Fatalf("stored nested claim mutated through caller: %v", role)
+	}
+
+	got.Claims["nested"].(map[string]any)["roles"].([]any)[1].(map[string]any)["scope"] = "read"
+	again, err := store.Get("sess")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scope := again.Claims["nested"].(map[string]any)["roles"].([]any)[1].(map[string]any)["scope"]; scope != "write" {
+		t.Fatalf("stored nested claim mutated through Get: %v", scope)
+	}
+}
+
+type nilUserStore struct{}
+
+func (nilUserStore) Get(string) (*User, error) { return nil, nil }
+
+func TestSessionAuth_NilUserFromStoreRejected(t *testing.T) {
+	auth := &SessionAuth{Store: nilUserStore{}}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(&http.Cookie{Name: "zen-session", Value: "sess"})
+	if user, err := auth.Authenticate(req); err == nil || user != nil {
+		t.Fatalf("Authenticate() = %+v, %v; want error for nil user", user, err)
+	}
+}

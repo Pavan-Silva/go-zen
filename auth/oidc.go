@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -67,8 +68,8 @@ func (o *OIDCAuth) Authenticate(r *http.Request) (*User, error) {
 	}
 
 	userInfoEndpoint := o.UserInfoEndpoint
-	if userInfoEndpoint == "" {
-		userInfoEndpoint = o.Issuer + "/oauth2/v2/userinfo"
+	if userInfoEndpoint == "" && o.Issuer != "" {
+		userInfoEndpoint = strings.TrimRight(o.Issuer, "/") + "/oauth2/v2/userinfo"
 	}
 
 	token, err := bearerTokenFromRequest(r)
@@ -76,6 +77,7 @@ func (o *OIDCAuth) Authenticate(r *http.Request) (*User, error) {
 		return nil, err
 	}
 
+	var verifiedClaims jwt.MapClaims
 	if !o.SkipTokenVerification {
 		if len(o.SigningMethods) == 0 {
 			return nil, ErrOIDCSigningMethodsNotConfigured
@@ -89,7 +91,10 @@ func (o *OIDCAuth) Authenticate(r *http.Request) (*User, error) {
 			return nil, ErrOIDCKeyFuncNotConfigured
 		}
 
-		opts := []jwt.ParserOption{jwt.WithValidMethods(o.SigningMethods)}
+		opts := []jwt.ParserOption{
+			jwt.WithValidMethods(o.SigningMethods),
+			jwt.WithExpirationRequired(),
+		}
 		if o.ClientID != "" {
 			opts = append(opts, jwt.WithAudience(o.ClientID))
 		}
@@ -97,13 +102,22 @@ func (o *OIDCAuth) Authenticate(r *http.Request) (*User, error) {
 			opts = append(opts, jwt.WithIssuer(o.Issuer))
 		}
 
-		parsed, err := jwt.Parse(token, o.KeyFunc, opts...)
+		parsed, err := jwt.ParseWithClaims(token, jwt.MapClaims{}, o.KeyFunc, opts...)
 		if err != nil || parsed == nil || !parsed.Valid {
 			if err != nil {
 				return nil, fmt.Errorf("access token verification failed: %w", err)
 			}
 			return nil, errors.New("access token is invalid")
 		}
+		claims, ok := parsed.Claims.(jwt.MapClaims)
+		if !ok {
+			return nil, errors.New("access token claims are invalid")
+		}
+		verifiedClaims = maps.Clone(claims)
+	}
+
+	if err := validateHTTPEndpoint("oidc: userinfo endpoint", userInfoEndpoint); err != nil {
+		return nil, err
 	}
 
 	userInfo, err := o.getUserInfo(r.Context(), client, token, userInfoEndpoint)
@@ -115,17 +129,27 @@ func (o *OIDCAuth) Authenticate(r *http.Request) (*User, error) {
 		return nil, fmt.Errorf("oidc: userinfo response has an empty subject: %w", errEmptySubject)
 	}
 
-	claims := jwt.MapClaims{
-		"sub":                userInfo.Sub,
-		"name":               userInfo.Name,
-		"preferred_username": userInfo.PreferredUsername,
-		"email":              userInfo.Email,
-		"email_verified":     userInfo.EmailVerified,
-		"given_name":         userInfo.GivenName,
-		"family_name":        userInfo.FamilyName,
-		"picture":            userInfo.Picture,
-		"locale":             userInfo.Locale,
+	if rawSub, ok := verifiedClaims["sub"]; ok {
+		tokenSub, ok := rawSub.(string)
+		if !ok || strings.TrimSpace(tokenSub) == "" {
+			return nil, fmt.Errorf("oidc: access token has an invalid subject: %w", errEmptySubject)
+		}
+		if tokenSub != userInfo.Sub {
+			return nil, errors.New("oidc: userinfo subject does not match access token subject")
+		}
 	}
+
+	claims := make(jwt.MapClaims, len(verifiedClaims)+10)
+	maps.Copy(claims, verifiedClaims)
+	claims["sub"] = userInfo.Sub
+	claims["name"] = userInfo.Name
+	claims["preferred_username"] = userInfo.PreferredUsername
+	claims["email"] = userInfo.Email
+	claims["email_verified"] = userInfo.EmailVerified
+	claims["given_name"] = userInfo.GivenName
+	claims["family_name"] = userInfo.FamilyName
+	claims["picture"] = userInfo.Picture
+	claims["locale"] = userInfo.Locale
 
 	return userFromClaims(o.ClaimsFunc, claims)
 }

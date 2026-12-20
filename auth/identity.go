@@ -1,8 +1,11 @@
 package auth
 
 import (
-	"fmt"
+	"encoding/json"
+	"math"
+	"math/big"
 	"net/http"
+	"reflect"
 
 	"github.com/Pavan-Silva/go-zen/v2"
 )
@@ -117,10 +120,60 @@ func authorize(check func(*zen.Ctx) bool, onError ...func(*zen.Ctx) error) zen.H
 	}
 }
 
-// equalClaims compares two claim values with type coercion. Uses fmt.Sprint
-// to handle JSON-decoded float64 vs int literal comparisons.
+// equalClaims compares two claim values without conflating unrelated types.
+// Numeric values (including JSON numbers and int/float types) compare by exact
+// numeric value; other values must have the same type and contents.
 func equalClaims(a, b any) bool {
-	return fmt.Sprint(a) == fmt.Sprint(b)
+	aNum, aIsNum := claimNumber(a)
+	bNum, bIsNum := claimNumber(b)
+	if aIsNum || bIsNum {
+		return aIsNum && bIsNum && aNum.Cmp(bNum) == 0
+	}
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return reflect.DeepEqual(a, b)
+}
+
+func claimNumber(value any) (*big.Rat, bool) {
+	switch n := value.(type) {
+	case int:
+		return new(big.Rat).SetInt64(int64(n)), true
+	case int8:
+		return new(big.Rat).SetInt64(int64(n)), true
+	case int16:
+		return new(big.Rat).SetInt64(int64(n)), true
+	case int32:
+		return new(big.Rat).SetInt64(int64(n)), true
+	case int64:
+		return new(big.Rat).SetInt64(n), true
+	case uint:
+		return new(big.Rat).SetUint64(uint64(n)), true
+	case uint8:
+		return new(big.Rat).SetUint64(uint64(n)), true
+	case uint16:
+		return new(big.Rat).SetUint64(uint64(n)), true
+	case uint32:
+		return new(big.Rat).SetUint64(uint64(n)), true
+	case uint64:
+		return new(big.Rat).SetUint64(n), true
+	case float32:
+		return claimFloat(float64(n))
+	case float64:
+		return claimFloat(n)
+	case json.Number:
+		rat, ok := new(big.Rat).SetString(string(n))
+		return rat, ok
+	default:
+		return nil, false
+	}
+}
+
+func claimFloat(n float64) (*big.Rat, bool) {
+	if math.IsNaN(n) || math.IsInf(n, 0) {
+		return nil, false
+	}
+	return new(big.Rat).SetFloat64(n), true
 }
 
 func exactKeySet(values ...string) map[string]struct{} {

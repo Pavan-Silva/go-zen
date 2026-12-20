@@ -5,8 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -234,6 +236,7 @@ func TestOIDCAuth_VerificationAcceptsValidToken(t *testing.T) {
 		"sub": "user-1",
 		"aud": "my-client",
 		"iss": "https://accounts.example.com",
+		"exp": time.Now().Add(time.Hour).Unix(),
 	})
 	signed, err := token.SignedString([]byte("secret"))
 	if err != nil {
@@ -259,5 +262,114 @@ func TestOIDCAuth_VerificationAcceptsValidToken(t *testing.T) {
 	}
 	if user.ID != "user-1" {
 		t.Fatalf("user.ID = %q, want %q", user.ID, "user-1")
+	}
+}
+
+func TestOIDCAuth_RequiresExpiration(t *testing.T) {
+	userinfoServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(OIDCUserInfo{Sub: "user-1"}); err != nil {
+			serverFailf(t, w, "encode response: %v", err)
+		}
+	}))
+	defer userinfoServer.Close()
+
+	o := &OIDCAuth{
+		UserInfoEndpoint: userinfoServer.URL,
+		SigningMethods:   []string{"HS256"},
+		KeyFunc: func(*jwt.Token) (any, error) {
+			return []byte("secret"), nil
+		},
+	}
+
+	for name, claims := range map[string]jwt.MapClaims{
+		"missing exp": {"sub": "user-1"},
+		"expired exp": {"sub": "user-1", "exp": time.Now().Add(-time.Hour).Unix()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("secret"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			r.Header.Set("Authorization", "Bearer "+signed)
+			if _, err := o.Authenticate(r); err == nil {
+				t.Fatal("OIDC accepted a token without a valid exp")
+			}
+		})
+	}
+}
+
+func TestOIDCAuth_PreservesVerifiedClaimsAndMatchesSubject(t *testing.T) {
+	userinfoServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(OIDCUserInfo{Sub: "user-1", Email: "alice@example.com"}); err != nil {
+			serverFailf(t, w, "encode response: %v", err)
+		}
+	}))
+	defer userinfoServer.Close()
+
+	o := &OIDCAuth{
+		UserInfoEndpoint: userinfoServer.URL,
+		SigningMethods:   []string{"HS256"},
+		KeyFunc: func(*jwt.Token) (any, error) {
+			return []byte("secret"), nil
+		},
+		ClaimsFunc: func(claims jwt.MapClaims) *User {
+			return defaultUserMapper(claims)
+		},
+	}
+
+	sign := func(claims jwt.MapClaims) string {
+		t.Helper()
+		signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("secret"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return signed
+	}
+
+	t.Run("matching subject keeps token claims", func(t *testing.T) {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Header.Set("Authorization", "Bearer "+sign(jwt.MapClaims{
+			"sub":   "user-1",
+			"roles": []any{"admin"},
+			"scope": "read write",
+			"exp":   time.Now().Add(time.Hour).Unix(),
+		}))
+		user, err := o.Authenticate(r)
+		if err != nil {
+			t.Fatalf("Authenticate() error = %v", err)
+		}
+		if user.ID != "user-1" || len(user.Roles) != 1 || user.Roles[0] != "admin" {
+			t.Fatalf("user = %#v, want sub and verified roles preserved", user)
+		}
+		if user.Claims["scope"] != "read write" || user.Claims["email"] != "alice@example.com" {
+			t.Fatalf("claims = %#v, want verified token and userinfo claims", user.Claims)
+		}
+	})
+
+	t.Run("mismatched subject is rejected", func(t *testing.T) {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Header.Set("Authorization", "Bearer "+sign(jwt.MapClaims{
+			"sub": "attacker",
+			"exp": time.Now().Add(time.Hour).Unix(),
+		}))
+		if _, err := o.Authenticate(r); err == nil {
+			t.Fatal("OIDC accepted a token whose sub differs from userinfo")
+		}
+	})
+}
+
+func TestOIDCAuth_RequiresUserInfoEndpoint(t *testing.T) {
+	o := &OIDCAuth{SkipTokenVerification: true}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Set("Authorization", "Bearer token")
+	_, err := o.Authenticate(r)
+	if err == nil {
+		t.Fatal("expected error without a userinfo endpoint")
+	}
+	if !strings.Contains(err.Error(), "userinfo endpoint") {
+		t.Fatalf("error = %q, want userinfo endpoint configuration error", err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -35,6 +36,20 @@ func bearerTokenFromRequest(r *http.Request) (string, error) {
 	}
 
 	return "", errors.New("invalid authorization header format")
+}
+
+// validateHTTPEndpoint ensures an auth provider endpoint is configured as an
+// absolute HTTP(S) URL before a request is attempted.
+func validateHTTPEndpoint(field, endpoint string) error {
+	endpoint = strings.TrimSpace(endpoint)
+	if endpoint == "" {
+		return fmt.Errorf("%s is not configured", field)
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%s is not an absolute HTTP(S) URL", field)
+	}
+	return nil
 }
 
 // fetchJSON performs an HTTP request and decodes a 200 OK JSON response into out.
