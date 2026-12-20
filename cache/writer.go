@@ -3,6 +3,7 @@ package cache
 import (
 	"bufio"
 	"bytes"
+	"io"
 	"net"
 	"net/http"
 )
@@ -24,6 +25,7 @@ var (
 	_ http.Flusher  = (*cacheWriter)(nil)
 	_ http.Hijacker = (*cacheWriter)(nil)
 	_ http.Pusher   = (*cacheWriter)(nil)
+	_ io.ReaderFrom = (*cacheWriter)(nil)
 )
 
 func (w *cacheWriter) Header() http.Header {
@@ -132,6 +134,12 @@ func (w *cacheWriter) Push(target string, opts *http.PushOptions) error {
 		return http.ErrNotSupported
 	}
 	return p.Push(target, opts)
+}
+
+// ReadFrom implements io.ReaderFrom by writing through cacheWriter so the body
+// stays buffered and subject to the cache body limit instead of bypassing it.
+func (w *cacheWriter) ReadFrom(src io.Reader) (int64, error) {
+	return io.Copy(struct{ io.Writer }{w}, src)
 }
 
 func (w *cacheWriter) statusCode() int {

@@ -3,9 +3,11 @@ package cache
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -168,4 +170,57 @@ func (w *statusSequenceWriter) Write(p []byte) (int, error) {
 func (w *statusSequenceWriter) Flush() {}
 func (w *statusSequenceWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return nil, nil, http.ErrNotSupported
+}
+
+type plainReader struct {
+	r *strings.Reader
+}
+
+func (p plainReader) Read(b []byte) (int, error) { return p.r.Read(b) }
+
+func TestCacheWriterReadFromBuffersBody(t *testing.T) {
+	base := &statusSequenceWriter{header: make(http.Header)}
+	rw := &cacheWriter{ResponseWriter: base, header: make(http.Header)}
+
+	n, err := rw.ReadFrom(plainReader{r: strings.NewReader("streamed-body")})
+	if err != nil || n != int64(len("streamed-body")) {
+		t.Fatalf("ReadFrom() = %d, %v; want %d, nil", n, err, len("streamed-body"))
+	}
+	if rw.body.String() != "streamed-body" {
+		t.Fatalf("buffered body = %q, want streamed-body", rw.body.String())
+	}
+	if base.bodyLen != 0 {
+		t.Fatalf("underlying writer received %d bytes before flush, want 0", base.bodyLen)
+	}
+
+	rw.Flush()
+	if base.bodyLen != len("streamed-body") {
+		t.Fatalf("underlying writer received %d bytes after Flush, want %d", base.bodyLen, len("streamed-body"))
+	}
+}
+
+func TestMiddlewareCachesHandlerReadFrom(t *testing.T) {
+	responseCache := New(Config{Store: NewMemoryStore(MemoryStoreConfig{CleanupInterval: -1})})
+	app := zen.New(":0")
+	app.Use(responseCache.Middleware())
+	var hits atomic.Int32
+	app.GET("/stream", func(c *zen.Ctx) error {
+		hits.Add(1)
+		_, err := io.Copy(c.Response, plainReader{r: strings.NewReader("streamed-body")})
+		return err
+	})
+
+	first := httptest.NewRecorder()
+	app.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/stream", nil))
+	if first.Body.String() != "streamed-body" {
+		t.Fatalf("first body = %q, want streamed-body", first.Body.String())
+	}
+	second := httptest.NewRecorder()
+	app.ServeHTTP(second, httptest.NewRequest(http.MethodGet, "/stream", nil))
+	if second.Body.String() != "streamed-body" {
+		t.Fatalf("second body = %q, want cached streamed-body", second.Body.String())
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("hits = %d, want 1", hits.Load())
+	}
 }

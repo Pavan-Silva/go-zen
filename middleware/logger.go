@@ -3,6 +3,7 @@ package middleware
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -149,6 +150,13 @@ type responseWriter struct {
 	wrote   bool
 }
 
+var (
+	_ http.Flusher  = (*responseWriter)(nil)
+	_ http.Hijacker = (*responseWriter)(nil)
+	_ http.Pusher   = (*responseWriter)(nil)
+	_ io.ReaderFrom = (*responseWriter)(nil)
+)
+
 func (rw *responseWriter) WriteHeader(status int) {
 	if rw.wrote {
 		return
@@ -198,6 +206,29 @@ func (rw *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 		return hijacker.Hijack()
 	}
 	return nil, nil, http.ErrNotSupported
+}
+
+// Push implements http.Pusher.
+func (rw *responseWriter) Push(target string, opts *http.PushOptions) error {
+	if pusher, ok := rw.ResponseWriter.(http.Pusher); ok {
+		return pusher.Push(target, opts)
+	}
+	return http.ErrNotSupported
+}
+
+// ReadFrom implements io.ReaderFrom, forwarding to the underlying writer when
+// it supports it and recording the bytes written for the log.
+func (rw *responseWriter) ReadFrom(src io.Reader) (int64, error) {
+	if !rw.wrote {
+		rw.WriteHeader(http.StatusOK)
+	}
+	if readerFrom, ok := rw.ResponseWriter.(io.ReaderFrom); ok {
+		n, err := readerFrom.ReadFrom(src)
+		rw.written += int(n)
+		rw.wrote = true
+		return n, err
+	}
+	return io.Copy(struct{ io.Writer }{rw}, src)
 }
 
 func leftPad(buf []byte, s string, width int) []byte {

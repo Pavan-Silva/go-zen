@@ -1,8 +1,10 @@
 package middleware
 
 import (
+	"bufio"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -261,6 +263,77 @@ func TestPadHelpers(t *testing.T) {
 	}
 	if got := string(rightPad(nil, "7", 3)); got != "7  " {
 		t.Errorf("rightPad = %q, want %q", got, "7  ")
+	}
+}
+
+type forwardingResponseWriter struct {
+	*sequenceResponseWriter
+	hijacked bool
+	pushed   string
+	readFrom string
+}
+
+func (w *forwardingResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	w.hijacked = true
+	return nil, nil, errors.New("hijack test sentinel")
+}
+
+func (w *forwardingResponseWriter) Push(target string, _ *http.PushOptions) error {
+	w.pushed = target
+	return nil
+}
+
+func (w *forwardingResponseWriter) ReadFrom(r io.Reader) (int64, error) {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return 0, err
+	}
+	w.readFrom = string(b)
+	return int64(len(b)), nil
+}
+
+func TestLoggerResponseWriter_ForwardsOptionalInterfaces(t *testing.T) {
+	base := &forwardingResponseWriter{sequenceResponseWriter: &sequenceResponseWriter{header: make(http.Header)}}
+	rw := &responseWriter{ResponseWriter: base, status: http.StatusOK}
+
+	if err := rw.Push("/asset.js", nil); err != nil || base.pushed != "/asset.js" {
+		t.Fatalf("Push() = %v, pushed %q; want nil and /asset.js", err, base.pushed)
+	}
+	if _, _, err := rw.Hijack(); err == nil || !base.hijacked {
+		t.Fatalf("Hijack() error = %v, forwarding = %v; want forwarded error", err, base.hijacked)
+	}
+	n, err := rw.ReadFrom(strings.NewReader("payload"))
+	if err != nil || n != int64(len("payload")) || base.readFrom != "payload" {
+		t.Fatalf("ReadFrom() = %d, %v, forwarded %q; want payload via underlying ReaderFrom", n, err, base.readFrom)
+	}
+	if !rw.wrote || rw.status != http.StatusOK || rw.written != len("payload") {
+		t.Fatalf("after ReadFrom: wrote=%v status=%d written=%d, want true/200/%d", rw.wrote, rw.status, rw.written, len("payload"))
+	}
+}
+
+func TestLoggerResponseWriter_ReadFromFallback(t *testing.T) {
+	base := httptest.NewRecorder()
+	rw := &responseWriter{ResponseWriter: base, status: http.StatusOK}
+
+	n, err := rw.ReadFrom(strings.NewReader("fallback"))
+	if err != nil || n != int64(len("fallback")) {
+		t.Fatalf("ReadFrom() = %d, %v; want %d, nil", n, err, len("fallback"))
+	}
+	if base.Body.String() != "fallback" || rw.written != len("fallback") || !rw.wrote {
+		t.Fatalf("fallback body=%q written=%d wrote=%v, want fallback/%d/true", base.Body.String(), rw.written, rw.wrote, len("fallback"))
+	}
+	if base.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", base.Code)
+	}
+}
+
+func TestLoggerResponseWriter_UnsupportedPushAndHijack(t *testing.T) {
+	rw := &responseWriter{ResponseWriter: httptest.NewRecorder(), status: http.StatusOK}
+	if err := rw.Push("/asset.js", nil); !errors.Is(err, http.ErrNotSupported) {
+		t.Errorf("Push error = %v, want http.ErrNotSupported", err)
+	}
+	if _, _, err := rw.Hijack(); !errors.Is(err, http.ErrNotSupported) {
+		t.Errorf("Hijack error = %v, want http.ErrNotSupported", err)
 	}
 }
 
