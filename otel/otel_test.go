@@ -58,7 +58,7 @@ func TestMiddleware_CreatesServerSpanWithRouteAndAttributes(t *testing.T) {
 		"url.scheme":               "http",
 		"server.address":           "example.com",
 		"network.protocol.version": "1.1",
-		"client.address":           "203.0.113.7",
+		"client.address":           "192.0.2.1",
 		"user_agent.original":      "test-agent",
 		"network.peer.address":     "192.0.2.1",
 	}
@@ -224,6 +224,78 @@ func TestMiddleware_PanicRecordsEndsOnceAndRepanics(t *testing.T) {
 	}
 	if !strings.Contains(s.errs[0].Error(), "boom") {
 		t.Errorf("recorded panic error = %q, want mention of boom", s.errs[0])
+	}
+}
+
+func TestMiddleware_PanicAfterWriteKeepsStatusAndMarksSpanError(t *testing.T) {
+	provider, tracer := newRecordingProvider()
+	app := zen.New(":0")
+	app.Use(Middleware("", WithTracerProvider(provider)))
+	app.GET("/x", func(c *zen.Ctx) error {
+		_ = c.String(http.StatusCreated, "created")
+		panic("after-write")
+	})
+
+	rec := httptest.NewRecorder()
+	var recovered any
+	func() {
+		defer func() { recovered = recover() }()
+		app.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/x", nil))
+	}()
+	if recovered == nil {
+		t.Fatal("expected panic to propagate")
+	}
+	if rec.Code != http.StatusCreated || rec.Body.String() != "created" {
+		t.Fatalf("response = %d %q, want 201 created", rec.Code, rec.Body.String())
+	}
+
+	s := tracer.snapshot()[0]
+	if s.status != codes.Error {
+		t.Errorf("span status = %v, want Error after panic", s.status)
+	}
+	if got := attrValue(t, s.attrs, "http.response.status_code").AsInt64(); got != http.StatusCreated {
+		t.Errorf("http.response.status_code = %d, want 201", got)
+	}
+	if len(s.errs) != 1 || !strings.Contains(s.errs[0].Error(), "after-write") {
+		t.Errorf("recorded errors = %v, want panic", s.errs)
+	}
+}
+
+func TestMiddleware_HTTP2ProtocolVersion(t *testing.T) {
+	provider, tracer := newRecordingProvider()
+	app := zen.New(":0")
+	app.Use(Middleware("", WithTracerProvider(provider)))
+	app.GET("/x", func(c *zen.Ctx) error { return c.Status(http.StatusNoContent) })
+
+	req := httptest.NewRequest(http.MethodGet, "/x", nil)
+	req.Proto = "HTTP/2.0"
+	req.ProtoMajor = 2
+	req.ProtoMinor = 0
+	app.ServeHTTP(httptest.NewRecorder(), req)
+
+	s := tracer.snapshot()[0]
+	if got := attrValue(t, s.attrs, "network.protocol.version").AsString(); got != "2" {
+		t.Errorf("network.protocol.version = %q, want 2", got)
+	}
+}
+
+func TestProtocolAttrsVersions(t *testing.T) {
+	for proto, want := range map[string]string{
+		"HTTP/1.0": "1.0",
+		"HTTP/1.1": "1.1",
+		"HTTP/2.0": "2",
+		"HTTP/3.0": "3",
+	} {
+		attrs := protocolAttrs(proto)
+		found := ""
+		for _, attr := range attrs {
+			if string(attr.Key) == "network.protocol.version" {
+				found = attr.Value.AsString()
+			}
+		}
+		if found != want {
+			t.Errorf("protocolAttrs(%q) version = %q, want %q", proto, found, want)
+		}
 	}
 }
 

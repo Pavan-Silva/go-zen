@@ -49,6 +49,12 @@ func (rw *responseWriter) WriteHeader(code int) {
 	if rw.wroteHeader {
 		return
 	}
+	// Forward informational responses (except 101 Switching Protocols) without
+	// finalizing the recorded status.
+	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
+		rw.ResponseWriter.WriteHeader(code)
+		return
+	}
 	rw.wroteHeader = true
 	rw.wrote = true
 	rw.status = code

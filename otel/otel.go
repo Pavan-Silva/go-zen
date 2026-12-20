@@ -9,6 +9,7 @@ import (
 	"github.com/Pavan-Silva/go-zen/v2"
 	otelapi "go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
 	otelprop "go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -176,12 +177,20 @@ func Middleware(serverName string, opts ...Option) zen.HandlerFunc {
 		defer span.End()
 
 		var (
-			requestMetricAttrs []attribute.KeyValue
-			recordMetrics      bool
+			requestMetricAttrs   []attribute.KeyValue
+			requestMetricRoute   string
+			requestBodySize      int64
+			requestBodySizeKnown bool
+			recordMetrics        bool
 		)
 		if metrics != nil && metrics.enabled(ctx) {
 			recordMetrics = true
 			requestMetricAttrs = metricRequestAttrs(serverName, c.Request)
+			requestMetricRoute = routeFromPattern(c.Request.Pattern)
+			if c.Request.ContentLength >= 0 {
+				requestBodySize = c.Request.ContentLength
+				requestBodySizeKnown = true
+			}
 			activeSet := attribute.NewSet(requestMetricAttrs...)
 			metrics.activeRequests.AddSet(ctx, 1, activeSet)
 			defer metrics.activeRequests.AddSet(ctx, -1, activeSet)
@@ -205,29 +214,28 @@ func Middleware(serverName string, opts ...Option) zen.HandlerFunc {
 
 		span.SetAttributes(responseAttrs(status, rw.written)...)
 		code, desc := serverStatus(status)
-		span.SetStatus(code, desc)
 
 		if handlerErr != nil {
 			span.RecordError(handlerErr)
 		}
 		if panicVal != nil {
 			span.RecordError(fmt.Errorf("panic: %v", panicVal))
+			// A panic is an error even when headers/body were already written
+			// and the committed HTTP status would otherwise be Unset.
+			code = codes.Error
 		}
+		span.SetStatus(code, desc)
 
 		if recordMetrics {
 			var extra []attribute.KeyValue
 			if cfg.metricAttributes != nil {
 				extra = cfg.metricAttributes(c)
 			}
-			route := ""
-			if c.Request != nil {
-				route = routeFromPattern(c.Request.Pattern)
-			}
-			finalSet := attribute.NewSet(metricFinalAttrs(requestMetricAttrs, status, route, extra)...)
+			finalSet := attribute.NewSet(metricFinalAttrs(requestMetricAttrs, status, requestMetricRoute, extra)...)
 			metrics.requestDuration.RecordSet(ctx, time.Since(start).Seconds(), finalSet)
 			metrics.responseBodySize.RecordSet(ctx, rw.written, finalSet)
-			if c.Request != nil && c.Request.ContentLength >= 0 {
-				metrics.requestBodySize.RecordSet(ctx, c.Request.ContentLength, finalSet)
+			if requestBodySizeKnown {
+				metrics.requestBodySize.RecordSet(ctx, requestBodySize, finalSet)
 			}
 		}
 

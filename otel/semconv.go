@@ -128,17 +128,6 @@ func requiredPort(https bool, port int) int {
 	return 0
 }
 
-func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if i := strings.IndexByte(xff, ','); i >= 0 {
-			xff = xff[:i]
-		}
-		return strings.TrimSpace(xff)
-	}
-	host, _ := splitHostPort(r.RemoteAddr)
-	return host
-}
-
 func protocolAttrs(proto string) []attribute.KeyValue {
 	name, version, _ := strings.Cut(proto, "/")
 	name = strings.ToLower(name)
@@ -147,6 +136,14 @@ func protocolAttrs(proto string) []attribute.KeyValue {
 		attrs = append(attrs, semconv.NetworkProtocolName(name))
 	}
 	if version != "" {
+		if name == "http" {
+			switch version {
+			case "2", "2.0":
+				version = "2"
+			case "3", "3.0":
+				version = "3"
+			}
+		}
 		attrs = append(attrs, semconv.NetworkProtocolVersion(version))
 	}
 	return attrs
@@ -189,8 +186,11 @@ func requestAttrs(serverName string, r *http.Request) []attribute.KeyValue {
 	if ua := r.UserAgent(); ua != "" {
 		attrs = append(attrs, semconv.UserAgentOriginal(ua))
 	}
-	if ip := clientIP(r); ip != "" {
-		attrs = append(attrs, semconv.ClientAddress(ip))
+	// client.address describes the network peer, matching network.peer.address.
+	// Forwarding headers are untrusted unless a trusted-proxy layer rewrites the
+	// request before it reaches this middleware.
+	if peerHost != "" {
+		attrs = append(attrs, semconv.ClientAddress(peerHost))
 	}
 	if route := routeFromPattern(r.Pattern); route != "" {
 		attrs = append(attrs, semconv.HTTPRoute(route))

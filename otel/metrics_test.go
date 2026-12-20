@@ -416,6 +416,44 @@ func TestMiddleware_MetricsOnReturnedError(t *testing.T) {
 	}
 }
 
+func TestMiddleware_MetricsCaptureRequestMetadataBeforeHandler(t *testing.T) {
+	mp, rec := newFakeMeterProvider()
+	app := zen.New(":0")
+	app.Use(Middleware("",
+		WithTracerProvider(trace.NewNoopTracerProvider()),
+		WithMeterProvider(mp),
+		WithMetricAttributes(func(*zen.Ctx) []attribute.KeyValue {
+			return []attribute.KeyValue{attribute.String("tenant.id", "acme")}
+		}),
+	))
+	app.POST("/items/{id}", func(c *zen.Ctx) error {
+		// Replace the request during handling; metrics must still describe the
+		// matched route and original request body size.
+		replacement := httptest.NewRequest(http.MethodGet, "/changed", nil)
+		replacement.ContentLength = 999
+		c.Request = replacement
+		return c.Status(http.StatusNoContent)
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/items/42", strings.NewReader("hello"))
+	app.ServeHTTP(httptest.NewRecorder(), req)
+
+	duration := rec.observationsNamed("http.server.request.duration")
+	if len(duration) != 1 {
+		t.Fatalf("duration observations = %d, want 1", len(duration))
+	}
+	if v := attrValueSet(t, duration[0].attrs, "http.route").AsString(); v != "/items/{id}" {
+		t.Errorf("duration http.route = %q, want /items/{id}", v)
+	}
+	requestBody := rec.observationsNamed("http.server.request.body.size")
+	if len(requestBody) != 1 {
+		t.Fatalf("request body observations = %d, want 1", len(requestBody))
+	}
+	if requestBody[0].value != 5 {
+		t.Errorf("request body size = %v, want 5", requestBody[0].value)
+	}
+}
+
 func TestMiddleware_MetricsOnPanic(t *testing.T) {
 	mp, rec := newFakeMeterProvider()
 	app := zen.New(":0")
@@ -451,6 +489,36 @@ func TestMiddleware_MetricsOnPanic(t *testing.T) {
 	}
 	if responseBody[0].value != 0 {
 		t.Errorf("response body size = %v, want 0", responseBody[0].value)
+	}
+}
+
+func TestMiddleware_MetricsOnPanicAfterWriteKeepsCommittedStatus(t *testing.T) {
+	mp, rec := newFakeMeterProvider()
+	app := zen.New(":0")
+	app.Use(Middleware("", WithTracerProvider(trace.NewNoopTracerProvider()), WithMeterProvider(mp)))
+	app.GET("/x", func(c *zen.Ctx) error {
+		_ = c.String(http.StatusCreated, "created")
+		panic("after-write")
+	})
+
+	func() {
+		defer func() { _ = recover() }()
+		app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil))
+	}()
+
+	duration := rec.observationsNamed("http.server.request.duration")
+	if len(duration) != 1 {
+		t.Fatalf("duration observations = %d, want 1", len(duration))
+	}
+	if v := attrValueSet(t, duration[0].attrs, "http.response.status_code").AsInt64(); v != http.StatusCreated {
+		t.Errorf("duration status = %d, want 201", v)
+	}
+	responseBody := rec.observationsNamed("http.server.response.body.size")
+	if len(responseBody) != 1 {
+		t.Fatalf("response body observations = %d, want 1", len(responseBody))
+	}
+	if responseBody[0].value != 7 {
+		t.Errorf("response body size = %v, want 7", responseBody[0].value)
 	}
 }
 

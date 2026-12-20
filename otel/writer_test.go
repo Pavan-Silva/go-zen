@@ -104,6 +104,55 @@ func TestResponseWriter_UnsupportedOptionalInterfaces(t *testing.T) {
 	}
 }
 
+func TestResponseWriter_InformationalStatusDoesNotFinalize(t *testing.T) {
+	base := &statusSequenceWriter{header: make(http.Header)}
+	rw := acquireResponseWriter(base)
+	defer releaseResponseWriter(rw)
+
+	rw.WriteHeader(http.StatusEarlyHints)
+	if rw.wroteHeader || rw.wrote || rw.status != http.StatusOK {
+		t.Fatalf("after 103: wroteHeader=%v wrote=%v status=%d, want false/false/200", rw.wroteHeader, rw.wrote, rw.status)
+	}
+	if len(base.statuses) != 1 || base.statuses[0] != http.StatusEarlyHints {
+		t.Fatalf("underlying statuses after 103 = %v, want [103]", base.statuses)
+	}
+
+	rw.WriteHeader(http.StatusCreated)
+	if !rw.wroteHeader || !rw.wrote || rw.status != http.StatusCreated {
+		t.Fatalf("after 201: wroteHeader=%v wrote=%v status=%d, want true/true/201", rw.wroteHeader, rw.wrote, rw.status)
+	}
+	if len(base.statuses) != 2 || base.statuses[1] != http.StatusCreated {
+		t.Fatalf("underlying statuses = %v, want [103 201]", base.statuses)
+	}
+
+	rw.WriteHeader(http.StatusInternalServerError)
+	if rw.status != http.StatusCreated || len(base.statuses) != 2 {
+		t.Fatalf("late status changed response: status=%d underlying=%v", rw.status, base.statuses)
+	}
+}
+
+func TestResponseWriter_SwitchingProtocolsIsFinal(t *testing.T) {
+	base := &statusSequenceWriter{header: make(http.Header)}
+	rw := acquireResponseWriter(base)
+	defer releaseResponseWriter(rw)
+
+	rw.WriteHeader(http.StatusSwitchingProtocols)
+	if !rw.wroteHeader || !rw.wrote || rw.status != http.StatusSwitchingProtocols {
+		t.Fatalf("101: wroteHeader=%v wrote=%v status=%d", rw.wroteHeader, rw.wrote, rw.status)
+	}
+}
+
+type statusSequenceWriter struct {
+	header   http.Header
+	statuses []int
+}
+
+func (w *statusSequenceWriter) Header() http.Header { return w.header }
+func (w *statusSequenceWriter) WriteHeader(code int) {
+	w.statuses = append(w.statuses, code)
+}
+func (w *statusSequenceWriter) Write(p []byte) (int, error) { return len(p), nil }
+
 func TestResponseWriter_Unwrap(t *testing.T) {
 	rec := httptest.NewRecorder()
 	rw := acquireResponseWriter(rec)
