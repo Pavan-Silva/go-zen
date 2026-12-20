@@ -252,6 +252,25 @@ func TestMiddleware_StrategyError(t *testing.T) {
 	}
 }
 
+func TestMiddleware_DefaultKeyUsesTrustedProxyForwarding(t *testing.T) {
+	var gotKey string
+	strategy := keyCaptureStrategy{fn: func(key string) { gotKey = key }}
+
+	app := zen.New(":0", zen.Config{TrustedProxies: []string{"10.0.0.0/8"}})
+	app.Use(Middleware(strategy))
+	app.GET("/api", func(c *zen.Ctx) error { return c.String(http.StatusOK, "ok") })
+
+	req := httptest.NewRequest(http.MethodGet, "/api", nil)
+	req.RemoteAddr = "10.0.0.5:1234"
+	req.Header.Set("X-Forwarded-For", "1.1.1.1, 203.0.113.9, 10.0.0.6")
+	req.Header.Set("X-Real-IP", "203.0.113.10")
+	app.ServeHTTP(httptest.NewRecorder(), req)
+
+	if gotKey != "203.0.113.9" {
+		t.Fatalf("default key = %q, want trusted forwarded client 203.0.113.9", gotKey)
+	}
+}
+
 func TestMiddleware_DefaultKeyIgnoresSpoofedForwardingHeaders(t *testing.T) {
 	var gotKey string
 	strategy := keyCaptureStrategy{fn: func(key string) { gotKey = key }}

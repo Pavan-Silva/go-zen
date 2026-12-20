@@ -149,7 +149,8 @@ func protocolAttrs(proto string) []attribute.KeyValue {
 	return attrs
 }
 
-func requestAttrs(serverName string, r *http.Request) []attribute.KeyValue {
+func requestAttrs(serverName string, c *zen.Ctx) []attribute.KeyValue {
+	r := c.Request
 	standard, original := methodAttrs(r.Method)
 	attrs := make([]attribute.KeyValue, 0, 12)
 	attrs = append(attrs, standard)
@@ -186,11 +187,11 @@ func requestAttrs(serverName string, r *http.Request) []attribute.KeyValue {
 	if ua := r.UserAgent(); ua != "" {
 		attrs = append(attrs, semconv.UserAgentOriginal(ua))
 	}
-	// client.address describes the network peer, matching network.peer.address.
-	// Forwarding headers are untrusted unless a trusted-proxy layer rewrites the
-	// request before it reaches this middleware.
-	if peerHost != "" {
-		attrs = append(attrs, semconv.ClientAddress(peerHost))
+	// client.address is the resolved client IP: forwarding headers apply only
+	// when Config.TrustedProxies covers the direct peer; otherwise it is the
+	// network peer. network.peer.address always remains the direct peer.
+	if clientIP := c.ClientIP(); clientIP != "" {
+		attrs = append(attrs, semconv.ClientAddress(clientIP))
 	}
 	if route := routeFromPattern(r.Pattern); route != "" {
 		attrs = append(attrs, semconv.HTTPRoute(route))

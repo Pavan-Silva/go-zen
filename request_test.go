@@ -147,25 +147,25 @@ func TestDefaultParam_Empty(t *testing.T) {
 	}
 }
 
-func TestClientIP_XForwardedFor(t *testing.T) {
+func TestClientIP_IgnoresXForwardedForByDefault(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
 	r.Header.Set("X-Forwarded-For", "1.2.3.4, 5.6.7.8")
 	r.RemoteAddr = "127.0.0.1:12345"
 
 	c := &Ctx{Request: r}
-	if got := c.ClientIP(); got != "1.2.3.4" {
-		t.Fatalf("ClientIP = %q, want %q", got, "1.2.3.4")
+	if got := c.ClientIP(); got != "127.0.0.1" {
+		t.Fatalf("ClientIP = %q, want %q", got, "127.0.0.1")
 	}
 }
 
-func TestClientIP_XRealIP(t *testing.T) {
+func TestClientIP_IgnoresXRealIPByDefault(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
 	r.Header.Set("X-Real-IP", "10.0.0.1")
 	r.RemoteAddr = "127.0.0.1:12345"
 
 	c := &Ctx{Request: r}
-	if got := c.ClientIP(); got != "10.0.0.1" {
-		t.Fatalf("ClientIP = %q, want %q", got, "10.0.0.1")
+	if got := c.ClientIP(); got != "127.0.0.1" {
+		t.Fatalf("ClientIP = %q, want %q", got, "127.0.0.1")
 	}
 }
 

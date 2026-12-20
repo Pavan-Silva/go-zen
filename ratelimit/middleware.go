@@ -2,7 +2,6 @@ package ratelimit
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"strconv"
 	"time"
@@ -13,19 +12,15 @@ import (
 // KeyFunc returns the rate-limit bucket key for a request.
 type KeyFunc func(*zen.Ctx) string
 
-// ClientIPKey keys by the request's network peer address (RemoteAddr host),
-// ignoring forwarding headers such as X-Forwarded-For and X-Real-IP that
-// clients can spoof. Behind a trusted proxy, provide a Key function that uses
-// a validated client identity or a header your proxy sets and strips.
+// ClientIPKey keys by the request's client IP from c.ClientIP, so forwarding
+// headers are honored only when the engine's Config.TrustedProxies covers the
+// direct peer. Without trusted proxies it uses the network peer address and
+// ignores X-Forwarded-For/X-Real-IP that clients can spoof.
 func ClientIPKey(c *zen.Ctx) string {
-	if c == nil || c.Request == nil {
+	if c == nil {
 		return ""
 	}
-	host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
-	if err != nil {
-		return c.Request.RemoteAddr
-	}
-	return host
+	return c.ClientIP()
 }
 
 // GlobalKey puts every request in the same bucket.

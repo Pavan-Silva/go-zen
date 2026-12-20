@@ -171,7 +171,7 @@ func Middleware(serverName string, opts ...Option) zen.HandlerFunc {
 			extracted,
 			formatter(c),
 			trace.WithSpanKind(trace.SpanKindServer),
-			trace.WithAttributes(requestAttrs(serverName, c.Request)...),
+			trace.WithAttributes(requestAttrs(serverName, c)...),
 		)
 		c.Request = c.Request.WithContext(ctx)
 		defer span.End()

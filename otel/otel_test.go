@@ -87,6 +87,34 @@ func TestMiddleware_CreatesServerSpanWithRouteAndAttributes(t *testing.T) {
 	}
 }
 
+func TestMiddleware_ClientAddressUsesTrustedProxy(t *testing.T) {
+	provider, tracer := newRecordingProvider()
+	app := zen.New(":0", zen.Config{TrustedProxies: []string{"192.0.2.0/24"}})
+	app.Use(Middleware("", WithTracerProvider(provider), WithPropagators(propagation.TraceContext{})))
+	app.GET("/items", func(c *zen.Ctx) error { return c.String(http.StatusOK, "ok") })
+
+	req := httptest.NewRequest(http.MethodGet, "http://example.com/items", nil)
+	req.RemoteAddr = "192.0.2.1:1234"
+	req.Header.Set("X-Forwarded-For", "203.0.113.7, 192.0.2.2")
+
+	rec := httptest.NewRecorder()
+	app.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("response status = %d, want 200", rec.Code)
+	}
+
+	spans := tracer.snapshot()
+	if len(spans) != 1 {
+		t.Fatalf("spans = %d, want 1", len(spans))
+	}
+	if got := attrValue(t, spans[0].attrs, "client.address").AsString(); got != "203.0.113.7" {
+		t.Errorf("client.address = %q, want 203.0.113.7", got)
+	}
+	if got := attrValue(t, spans[0].attrs, "network.peer.address").AsString(); got != "192.0.2.1" {
+		t.Errorf("network.peer.address = %q, want direct peer 192.0.2.1", got)
+	}
+}
+
 func TestMiddleware_SkipperLeavesRequestUntouched(t *testing.T) {
 	provider, tracer := newRecordingProvider()
 	app := zen.New(":0")

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -113,39 +112,6 @@ func (c *Ctx) DefaultParam(key, defaultVal string) string {
 		return defaultVal
 	}
 	return v
-}
-
-// ClientIP returns the request's client IP address by checking X-Forwarded-For
-// and X-Real-IP headers before falling back to the remote address. Header-based
-// detection trusts whatever source sets those headers (typically a proxy you
-// control).
-func ClientIP(r *http.Request) string {
-	if r == nil {
-		return ""
-	}
-
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		if before, _, ok := strings.Cut(fwd, ","); ok {
-			return strings.TrimSpace(before)
-		}
-		return strings.TrimSpace(fwd)
-	}
-
-	if realIP := r.Header.Get("X-Real-IP"); realIP != "" {
-		return strings.TrimSpace(realIP)
-	}
-
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
-// ClientIP returns the client's IP address by checking X-Forwarded-For and
-// X-Real-IP headers before falling back to the remote address.
-func (c *Ctx) ClientIP() string {
-	return ClientIP(c.Request)
 }
 
 // Body reads and returns the complete raw request body as a byte slice.
