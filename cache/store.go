@@ -85,15 +85,7 @@ func (s *MemoryStore) Close() {
 	s.mu.Lock()
 	stop := s.stop
 	done := s.done
-	if stop == nil {
-		s.mu.Unlock()
-		return
-	}
-	select {
-	case <-stop:
-		s.mu.Unlock()
-		return
-	default:
+	if stop != nil {
 		close(stop)
 		s.stop = nil
 	}

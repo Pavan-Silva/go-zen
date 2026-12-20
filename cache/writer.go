@@ -34,6 +34,12 @@ func (w *cacheWriter) WriteHeader(statusCode int) {
 	if w.wroteHeader || w.hijacked || w.streamed {
 		return
 	}
+	// Forward informational responses (except 101 Switching Protocols) to the
+	// underlying writer without committing the final status.
+	if statusCode >= 100 && statusCode < 200 && statusCode != http.StatusSwitchingProtocols {
+		w.ResponseWriter.WriteHeader(statusCode)
+		return
+	}
 	w.status = statusCode
 	w.wroteHeader = true
 }
@@ -101,6 +107,11 @@ func (w *cacheWriter) flushToClient() error {
 		return err
 	}
 	return nil
+}
+
+// Unwrap exposes the underlying writer to http.ResponseController.
+func (w *cacheWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
 
 func (w *cacheWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {

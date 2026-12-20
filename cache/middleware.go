@@ -59,7 +59,7 @@ func (c *Cache) Middleware() zen.HandlerFunc {
 			}
 			if c.respectCacheControl {
 				reqCC := parseCacheControl(ctx.Request.Header.Values("Cache-Control"))
-				if reqCC.noStore || reqCC.noCache {
+				if reqCC.noStore || reqCC.noCache || (reqCC.hasMax && reqCC.maxAge <= 0) {
 					return ctx.Next()
 				}
 			}
@@ -253,18 +253,26 @@ func notModified(r *http.Request, etag string) bool {
 	if strings.TrimSpace(inm) == "*" {
 		return true
 	}
+	want := weakETag(etag)
+	if want == "" {
+		return false
+	}
 	for part := range strings.SplitSeq(inm, ",") {
 		tag := strings.TrimSpace(part)
 		if tag == "" {
 			continue
 		}
-		// Weak comparison: accept W/"..." as match for strong etags.
-		tag = strings.TrimPrefix(tag, "W/")
-		if tag == etag {
+		// Weak comparison: ignore W/ on both sides so weak and strong forms
+		// of the same entity tag match.
+		if weakETag(tag) == want {
 			return true
 		}
 	}
 	return false
+}
+
+func weakETag(tag string) string {
+	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(tag), "W/"))
 }
 
 func etagForBody(body []byte) string {

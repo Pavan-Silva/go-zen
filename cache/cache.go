@@ -17,6 +17,10 @@ const (
 	cacheHitValue  = "HIT"
 	cacheMissValue = "MISS"
 	defaultTTL     = 5 * time.Minute
+
+	// defaultStoreMaxEntries bounds the default in-memory store created by New.
+	// Callers needing a different bound can pass a configured Store.
+	defaultStoreMaxEntries = 10_000
 )
 
 // KeyFunc returns the cache key for a request. Returning an empty string skips
@@ -27,7 +31,8 @@ type KeyFunc func(*zen.Ctx) string
 // store, 5 minute TTL, GET/HEAD only, status 200 only, and a key of
 // method + request URI.
 type Config struct {
-	// Store persists cached entries. Default: NewMemoryStore().
+	// Store persists cached entries. Default: a bounded NewMemoryStore with
+	// 10,000 entries.
 	Store Store
 	// TTL is how long a cached entry remains valid. Default: 5 minutes.
 	// Zero uses the default; a negative TTL disables caching.
@@ -90,14 +95,18 @@ func New(config ...Config) *Cache {
 		cfg = config[0]
 	}
 
-	store := cfg.Store
-	if store == nil {
-		store = NewMemoryStore()
-	}
-
 	ttl := cfg.TTL
 	if ttl == 0 {
 		ttl = defaultTTL
+	}
+
+	store := cfg.Store
+	if store == nil {
+		// A negative TTL disables caching, so do not allocate the default
+		// store (and its cleanup janitor) for a disabled cache.
+		if ttl > 0 {
+			store = NewMemoryStore(MemoryStoreConfig{MaxEntries: defaultStoreMaxEntries})
+		}
 	}
 
 	keyFn := cfg.Key
