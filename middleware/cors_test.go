@@ -230,6 +230,45 @@ func TestCORS_NoCredentials_UsesWildcard(t *testing.T) {
 	}
 }
 
+func TestCORS_WildcardWithCredentialsPanics(t *testing.T) {
+	cfg := DefaultCORSConfig()
+	cfg.AllowedOrigins = []string{"*"}
+	cfg.AllowCredentials = true
+
+	got := panicValue(func() { CORS(cfg) })
+	if got != `middleware: CORS wildcard origin "*" cannot be combined with AllowCredentials` {
+		t.Fatalf("panic = %#v, want wildcard+credentials rejection", got)
+	}
+}
+
+func TestCORS_InvalidConfigPanics(t *testing.T) {
+	tests := []struct {
+		name string
+		edit func(*CORSConfig)
+		want string
+	}{
+		{
+			name: "empty AllowedMethods",
+			edit: func(c *CORSConfig) { c.AllowedMethods = nil },
+			want: "middleware: CORS AllowedMethods must not be empty",
+		},
+		{
+			name: "negative MaxAge",
+			edit: func(c *CORSConfig) { c.MaxAge = -1 },
+			want: "middleware: CORS MaxAge must not be negative",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := DefaultCORSConfig()
+			tc.edit(&cfg)
+			if got := panicValue(func() { CORS(cfg) }); got != tc.want {
+				t.Fatalf("panic = %#v, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // CORS must append to an existing Vary header, not overwrite it.
 func TestCORS_VaryPreserved(t *testing.T) {
 	cfg := DefaultCORSConfig()

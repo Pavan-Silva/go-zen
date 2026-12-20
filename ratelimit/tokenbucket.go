@@ -23,8 +23,17 @@ type TokenBucket struct {
 
 var _ Strategy = (*TokenBucket)(nil)
 
+const (
+	// defaultStoreMaxEntries bounds keys stored by the default in-memory
+	// bucket store so attacker-controlled keys cannot grow memory forever.
+	defaultStoreMaxEntries = 100_000
+	// defaultStoreTTL expires idle default-store buckets. Expired entries are
+	// removed lazily and when a new key would exceed the entry bound.
+	defaultStoreTTL = 10 * time.Minute
+)
+
 // NewTokenBucket creates a token bucket limiter. It panics on invalid limits.
-// A nil Store uses NewMemoryStore.
+// A nil Store uses a bounded in-memory store (100,000 entries, 10-minute TTL).
 func NewTokenBucket(config TokenBucketConfig) *TokenBucket {
 	if config.Capacity <= 0 {
 		panic("ratelimit: token bucket Capacity must be positive")
@@ -34,7 +43,11 @@ func NewTokenBucket(config TokenBucketConfig) *TokenBucket {
 	}
 	store := config.Store
 	if store == nil {
-		store = NewMemoryStore()
+		store = NewMemoryStore(MemoryStoreConfig{
+			MaxEntries:      defaultStoreMaxEntries,
+			TTL:             defaultStoreTTL,
+			CleanupInterval: -1,
+		})
 	}
 	return &TokenBucket{capacity: config.Capacity, refill: config.Refill, store: store}
 }

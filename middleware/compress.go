@@ -1,10 +1,12 @@
 package middleware
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -52,14 +54,23 @@ func CompressWithLevel(level int) zen.HandlerFunc {
 	}
 
 	return func(c *zen.Ctx) error {
-		// Validate client capabilities (all Accept-Encoding values, q-values
-		// and the "*" wildcard respected).
-		if !acceptsGzip(c.Request.Header) {
+		// Compression cannot be applied after a protocol upgrade or tunnel.
+		if isUpgradeOrConnect(c.Request) {
 			return c.Next()
 		}
 
 		// Skip if another middleware already compressed the response
-		if _, exists := c.Response.Header()["Content-Encoding"]; exists {
+		if hasContentEncoding(c.Response.Header()) {
+			return c.Next()
+		}
+
+		// The response representation depends on Accept-Encoding even when the
+		// body ends up below the compression threshold.
+		addVary(c.Response.Header(), "Accept-Encoding")
+
+		// Validate client capabilities (all Accept-Encoding values, q-values
+		// and the "*" wildcard respected).
+		if !acceptsGzip(c.Request.Header) {
 			return c.Next()
 		}
 
@@ -191,6 +202,13 @@ func (w *compressResponseWriter) Write(b []byte) (int, error) {
 		return w.ResponseWriter.Write(b)
 	}
 
+	// A handler may set its own Content-Encoding after this middleware starts.
+	// Preserve that header and pass the body through without re-encoding.
+	if hasContentEncoding(w.Header()) {
+		w.startDirect()
+		return w.ResponseWriter.Write(b)
+	}
+
 	// Case 3: Buffer is still accumulating bytes below the 1KB threshold
 	if w.bodyBuffer.Len()+len(b) < minCompressionThreshold && !w.wroteHeader {
 		return w.bodyBuffer.Write(b)
@@ -203,11 +221,23 @@ func (w *compressResponseWriter) Write(b []byte) (int, error) {
 	return w.gz.Write(b)
 }
 
+// startDirect commits the response without compression, preserving any
+// handler-set Content-Encoding, and flushes previously buffered bytes raw.
+func (w *compressResponseWriter) startDirect() {
+	w.direct = true
+	w.wroteHeader = true
+	w.ResponseWriter.WriteHeader(w.status)
+	if w.bodyBuffer.Len() > 0 {
+		_, _ = w.ResponseWriter.Write(w.bodyBuffer.Bytes())
+		w.bodyBuffer.Reset()
+	}
+}
+
 // startGzip writes the gzip response headers and emits the buffered status.
 func (w *compressResponseWriter) startGzip() {
 	w.Header().Set("Content-Encoding", "gzip")
 	w.Header().Del("Content-Length")
-	w.Header().Add("Vary", "Accept-Encoding")
+	addVary(w.Header(), "Accept-Encoding")
 	w.ResponseWriter.WriteHeader(w.status)
 }
 
@@ -264,9 +294,95 @@ func (w *compressResponseWriter) writeFinal() {
 		return
 	}
 
+	// A handler may have set its own Content-Encoding; keep it raw.
+	if !hasContentEncoding(w.Header()) {
+		addVary(w.Header(), "Accept-Encoding")
+	}
 	w.ResponseWriter.WriteHeader(w.status)
 	_, _ = w.ResponseWriter.Write(w.bodyBuffer.Bytes())
 	w.bodyBuffer.Reset()
+}
+
+// Hijack implements http.Hijacker by forwarding to the underlying writer.
+func (w *compressResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if h, ok := w.ResponseWriter.(http.Hijacker); ok {
+		return h.Hijack()
+	}
+	return nil, nil, http.ErrNotSupported
+}
+
+// Push implements http.Pusher by forwarding to the underlying writer.
+func (w *compressResponseWriter) Push(target string, opts *http.PushOptions) error {
+	if p, ok := w.ResponseWriter.(http.Pusher); ok {
+		return p.Push(target, opts)
+	}
+	return http.ErrNotSupported
+}
+
+// ReadFrom writes r through the compression writer while preserving its
+// buffering, compression, and Content-Encoding handling.
+func (w *compressResponseWriter) ReadFrom(r io.Reader) (int64, error) {
+	buf := make([]byte, 32*1024)
+	var total int64
+	for {
+		n, readErr := r.Read(buf)
+		if n > 0 {
+			written, writeErr := w.Write(buf[:n])
+			total += int64(written)
+			if writeErr != nil {
+				return total, writeErr
+			}
+			if written != n {
+				return total, io.ErrShortWrite
+			}
+		}
+		if readErr == io.EOF {
+			return total, nil
+		}
+		if readErr != nil {
+			return total, readErr
+		}
+	}
+}
+
+func hasContentEncoding(h http.Header) bool {
+	for _, value := range h.Values("Content-Encoding") {
+		if strings.TrimSpace(value) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func addVary(h http.Header, value string) {
+	for _, existing := range h.Values("Vary") {
+		for part := range strings.SplitSeq(existing, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), value) {
+				return
+			}
+		}
+	}
+	h.Add("Vary", value)
+}
+
+func isUpgradeOrConnect(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.Method == http.MethodConnect {
+		return true
+	}
+	if r.Header.Get("Upgrade") == "" {
+		return false
+	}
+	for _, value := range r.Header.Values("Connection") {
+		for token := range strings.SplitSeq(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(token), "upgrade") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (w *compressResponseWriter) Flush() {

@@ -29,8 +29,17 @@ func DefaultCORSConfig() CORSConfig {
 	}
 }
 
-// CORS returns a CORS middleware handler.
+// CORS returns a CORS middleware handler. It panics when AllowedMethods is
+// empty, MaxAge is negative, or AllowedOrigins contains "*" together with
+// AllowCredentials.
 func CORS(config CORSConfig) zen.HandlerFunc {
+	if len(config.AllowedMethods) == 0 {
+		panic("middleware: CORS AllowedMethods must not be empty")
+	}
+	if config.MaxAge < 0 {
+		panic("middleware: CORS MaxAge must not be negative")
+	}
+
 	// Pre-compute configuration values.
 	allowedOriginsMap := make(map[string]struct{}, len(config.AllowedOrigins))
 	allowAll := false
@@ -41,6 +50,9 @@ func CORS(config CORSConfig) zen.HandlerFunc {
 			break
 		}
 		allowedOriginsMap[origin] = struct{}{}
+	}
+	if allowAll && config.AllowCredentials {
+		panic(`middleware: CORS wildcard origin "*" cannot be combined with AllowCredentials`)
 	}
 
 	allowedMethodsStr := strings.Join(config.AllowedMethods, ", ")

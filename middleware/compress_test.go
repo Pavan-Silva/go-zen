@@ -1,9 +1,12 @@
 package middleware
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -431,5 +434,171 @@ func TestCompress_StatusOnly(t *testing.T) {
 		if w.Code != status {
 			t.Fatalf("status = %d, want %d", w.Code, status)
 		}
+	}
+}
+
+func TestCompress_PreservesHandlerContentEncoding(t *testing.T) {
+	tests := []struct {
+		name   string
+		prefix bool
+		size   int
+	}{
+		{name: "small buffered", size: 128},
+		{name: "large streamed", size: 4096},
+		{name: "buffered prefix then large", prefix: true, size: 4096},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := strings.Repeat("e", tc.size)
+			app := zen.New(":0")
+			app.Use(Compress())
+			app.GET("/encoded", func(c *zen.Ctx) error {
+				if tc.prefix {
+					if _, err := io.WriteString(c.Response, "prefix"); err != nil {
+						return err
+					}
+				}
+				c.Response.Header().Set("Content-Encoding", "br")
+				_, err := io.WriteString(c.Response, payload)
+				return err
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "/encoded", nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			w := httptest.NewRecorder()
+			app.ServeHTTP(w, req)
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", w.Code)
+			}
+			if got := w.Header().Get("Content-Encoding"); got != "br" {
+				t.Fatalf("Content-Encoding = %q, want handler value br", got)
+			}
+			want := payload
+			if tc.prefix {
+				want = "prefix" + payload
+			}
+			if got := w.Body.String(); got != want {
+				t.Fatalf("body was re-encoded or truncated: got %d bytes, want %d", len(got), len(want))
+			}
+		})
+	}
+}
+
+func TestCompress_VaryOnUncompressedResponse(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(Compress())
+	app.GET("/small", func(c *zen.Ctx) error { return c.String(http.StatusOK, "small") })
+
+	req := httptest.NewRequest(http.MethodGet, "/small", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+
+	if got := w.Header().Get("Content-Encoding"); got != "" {
+		t.Fatalf("Content-Encoding = %q, want uncompressed", got)
+	}
+	if !slices.Contains(w.Header().Values("Vary"), "Accept-Encoding") {
+		t.Fatalf("Vary = %v, want Accept-Encoding on below-threshold response", w.Header().Values("Vary"))
+	}
+	if w.Body.String() != "small" {
+		t.Fatalf("body = %q, want small", w.Body.String())
+	}
+}
+
+func TestCompress_SkipsUpgradeRequests(t *testing.T) {
+	tests := []struct {
+		name    string
+		method  string
+		headers map[string]string
+	}{
+		{
+			name:   "websocket upgrade",
+			method: http.MethodGet,
+			headers: map[string]string{
+				"Connection": "keep-alive, Upgrade",
+				"Upgrade":    "websocket",
+			},
+		},
+		{name: "CONNECT tunnel", method: http.MethodConnect},
+	}
+	payload := strings.Repeat("u", 4096)
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			app := zen.New(":0")
+			app.Use(Compress())
+			app.Handle(tc.method, "/data", func(c *zen.Ctx) error {
+				_, err := io.WriteString(c.Response, payload)
+				return err
+			})
+
+			req := httptest.NewRequest(tc.method, "/data", nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			for name, value := range tc.headers {
+				req.Header.Set(name, value)
+			}
+			w := httptest.NewRecorder()
+			app.ServeHTTP(w, req)
+
+			if got := w.Header().Get("Content-Encoding"); got != "" {
+				t.Fatalf("Content-Encoding = %q, want upgrade/CONNECT bypass", got)
+			}
+			if got := w.Body.String(); got != payload {
+				t.Fatalf("body length = %d, want raw %d bytes", len(got), len(payload))
+			}
+		})
+	}
+}
+
+func TestCompress_OptionalInterfaces(t *testing.T) {
+	var hasHijacker, hasPusher, hasReaderFrom bool
+	app := zen.New(":0")
+	app.Use(Compress())
+	app.GET("/opt", func(c *zen.Ctx) error {
+		_, hasHijacker = c.Response.(http.Hijacker)
+		_, hasPusher = c.Response.(http.Pusher)
+		_, hasReaderFrom = c.Response.(io.ReaderFrom)
+		return c.String(http.StatusOK, "ok")
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/opt", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, req)
+	if !hasHijacker || !hasPusher || !hasReaderFrom {
+		t.Fatalf("interfaces Hijacker=%v Pusher=%v ReaderFrom=%v, want all true", hasHijacker, hasPusher, hasReaderFrom)
+	}
+}
+
+type optionalResponseWriter struct {
+	*httptest.ResponseRecorder
+	hijacked bool
+	pushed   string
+}
+
+func (w *optionalResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	w.hijacked = true
+	return nil, nil, errors.New("hijack test sentinel")
+}
+
+func (w *optionalResponseWriter) Push(target string, _ *http.PushOptions) error {
+	w.pushed = target
+	return nil
+}
+
+func TestCompressResponseWriter_ForwardsHijackPushAndReadFrom(t *testing.T) {
+	underlying := &optionalResponseWriter{ResponseRecorder: httptest.NewRecorder()}
+	cw := &compressResponseWriter{ResponseWriter: underlying, bodyBuffer: &bytes.Buffer{}}
+
+	if err := cw.Push("/asset.js", nil); err != nil || underlying.pushed != "/asset.js" {
+		t.Fatalf("Push() = %v, pushed %q; want nil and /asset.js", err, underlying.pushed)
+	}
+	if _, _, err := cw.Hijack(); err == nil || !underlying.hijacked {
+		t.Fatalf("Hijack() error = %v, forwarding = %v; want forwarded error", err, underlying.hijacked)
+	}
+	n, err := cw.ReadFrom(strings.NewReader("small-body"))
+	if err != nil || n != int64(len("small-body")) || cw.bodyBuffer.String() != "small-body" {
+		t.Fatalf("ReadFrom() = %d, %v, buffer %q; want body through compression writer", n, err, cw.bodyBuffer.String())
 	}
 }

@@ -3,6 +3,7 @@ package middleware
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Pavan-Silva/go-zen/v2"
@@ -176,6 +177,75 @@ func TestRequestID_SkipperLeavesContextEmpty(t *testing.T) {
 	})
 
 	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/skip", nil))
+}
+
+func TestRequestID_ClientIDValidation(t *testing.T) {
+	maxLen := strings.Repeat("a", 128)
+	tests := []struct {
+		name     string
+		clientID string
+		want     string
+	}{
+		{name: "valid ID reused", clientID: "trace-123.abc_DEF:/+=~", want: "trace-123.abc_DEF:/+=~"},
+		{name: "maximum length reused", clientID: maxLen, want: maxLen},
+		{name: "space replaced", clientID: "bad id", want: "generated-id"},
+		{name: "control replaced", clientID: "bad\nid", want: "generated-id"},
+		{name: "too long replaced", clientID: strings.Repeat("a", 129), want: "generated-id"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			app := zen.New(":0")
+			app.Use(RequestIDWithConfig(RequestIDConfig{
+				Generator: func() string { return "generated-id" },
+			}))
+			app.GET("/", func(c *zen.Ctx) error {
+				if got := RequestIDFromContext(c.Request.Context()); got != tc.want {
+					t.Errorf("context request ID = %q, want %q", got, tc.want)
+				}
+				return c.String(http.StatusOK, GetRequestID(c))
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set(HeaderXRequestID, tc.clientID)
+			w := httptest.NewRecorder()
+			app.ServeHTTP(w, req)
+
+			if w.Body.String() != tc.want {
+				t.Errorf("body = %q, want %q", w.Body.String(), tc.want)
+			}
+			if got := w.Header().Get(HeaderXRequestID); got != tc.want {
+				t.Errorf("response header = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRequestID_InvalidGeneratorFallsBackToDefault(t *testing.T) {
+	for _, produced := range []string{"", "bad id", "bad\nid", strings.Repeat("a", 129)} {
+		app := zen.New(":0")
+		app.Use(RequestIDWithConfig(RequestIDConfig{
+			Generator: func() string { return produced },
+		}))
+		app.GET("/", func(c *zen.Ctx) error { return c.String(http.StatusOK, GetRequestID(c)) })
+
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+		id := w.Header().Get(HeaderXRequestID)
+		if len(id) != 32 {
+			t.Errorf("generator %q produced fallback ID %q, want 32 hex chars", produced, id)
+			continue
+		}
+		for _, ch := range id {
+			if !strings.ContainsRune("0123456789abcdef", ch) {
+				t.Errorf("fallback ID %q is not lowercase hex", id)
+				break
+			}
+		}
+		if w.Body.String() != id {
+			t.Errorf("body = %q, want fallback ID %q", w.Body.String(), id)
+		}
+	}
 }
 
 func TestRequestIDFromContext_NilContext(t *testing.T) {

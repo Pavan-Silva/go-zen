@@ -362,6 +362,60 @@ func TestTimeout_InvalidDurationPanics(t *testing.T) {
 	}
 }
 
+func TestTimeout_RestoresRequestContext(t *testing.T) {
+	app := zen.New(":0")
+	var origReq *http.Request
+	var origCtx context.Context
+	app.Use(func(c *zen.Ctx) error {
+		origReq = c.Request
+		origCtx = c.Request.Context()
+		err := c.Next()
+		if c.Request != origReq {
+			t.Error("Timeout did not restore the original request")
+		}
+		if c.Request.Context() != origCtx {
+			t.Error("Timeout did not restore the original request context")
+		}
+		if err := c.Request.Context().Err(); err != nil {
+			t.Errorf("restored request context err = %v, want nil", err)
+		}
+		return err
+	})
+	app.Use(Timeout(time.Minute))
+	app.GET("/", func(c *zen.Ctx) error {
+		if _, ok := c.Request.Context().Deadline(); !ok {
+			t.Error("handler did not receive timeout deadline")
+		}
+		return c.String(http.StatusOK, "ok")
+	})
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+}
+
+func TestTimeout_RestoresRequestContextOnPanic(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(func(c *zen.Ctx) error {
+		origCtx := c.Request.Context()
+		err := c.Next()
+		if c.Request.Context() != origCtx || c.Request.Context().Err() != nil {
+			t.Errorf("request context not restored after panic: %v", c.Request.Context().Err())
+		}
+		return err
+	})
+	app.Use(Recover, Timeout(time.Minute))
+	app.GET("/", func(*zen.Ctx) error { panic("kaboom") })
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", w.Code)
+	}
+}
+
 func TestTimeout_ConcurrentRequests(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Timeout(5 * time.Millisecond))

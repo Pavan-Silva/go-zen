@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bufio"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -48,7 +49,11 @@ func withResponseWriter(c *zen.Ctx, finish func(rw *responseWriter, handlerErr e
 	rw.wrote = false
 	c.Response = rw
 
-	var handlerErr error
+	var (
+		handlerErr error
+		panicked   bool
+		panicVal   any
+	)
 	// Run in this order: render/log while the wrapper is still installed, then
 	// restore and pool it. The cleanup defer runs even if finish panics.
 	defer func() {
@@ -57,6 +62,13 @@ func withResponseWriter(c *zen.Ctx, finish func(rw *responseWriter, handlerErr e
 		rwPool.Put(rw)
 	}()
 	defer func() {
+		if panicked {
+			if !rw.wrote {
+				rw.status = http.StatusInternalServerError
+			}
+			finish(rw, fmt.Errorf("panic: %v", panicVal))
+			return
+		}
 		// Render the error before restoring the wrapped writer so the engine's
 		// response reaches it and the finish callback sees the real status.
 		if handlerErr != nil && !rw.wrote {
@@ -66,7 +78,19 @@ func withResponseWriter(c *zen.Ctx, finish func(rw *responseWriter, handlerErr e
 		finish(rw, handlerErr)
 	}()
 
-	handlerErr = c.Next()
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				panicked = true
+				panicVal = r
+			}
+		}()
+		handlerErr = c.Next()
+	}()
+
+	if panicked {
+		panic(panicVal)
+	}
 	return handlerErr
 }
 
@@ -77,7 +101,10 @@ func Logger(c *zen.Ctx) error {
 	return withResponseWriter(c, func(rw *responseWriter, _ error) {
 		duration := time.Since(start)
 		method := c.Request.Method
-		path := c.Request.URL.Path
+		path := ""
+		if c.Request.URL != nil {
+			path = c.Request.URL.EscapedPath()
+		}
 
 		bufPtr := logBufPool.Get().(*[]byte)
 		buf := (*bufPtr)[:0]

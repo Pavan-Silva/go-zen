@@ -148,3 +148,70 @@ func TestLogger_LogsPanickingRequests(t *testing.T) {
 		t.Errorf("Recover should still produce 500, got %d", w.Code)
 	}
 }
+
+func TestLogger_LogsPanicStatus500(t *testing.T) {
+	old := os.Stdout
+	rd, wr, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = wr
+
+	app := zen.New(":0")
+	app.Use(Recover, Logger)
+	app.GET("/boom", func(*zen.Ctx) error { panic("kaboom") })
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
+
+	_ = wr.Close()
+	os.Stdout = old
+	out, _ := io.ReadAll(rd)
+	_ = rd.Close()
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", w.Code)
+	}
+	if !strings.Contains(string(out), string(colorRed)+"500") {
+		t.Fatalf("panicking request logged without 500 status: %q", string(out))
+	}
+}
+
+func TestLogger_EscapesControlCharactersInPath(t *testing.T) {
+	old := os.Stdout
+	rd, wr, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = wr
+
+	app := zen.New(":0")
+	app.Use(Logger)
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/a%0Ab%1B[31mc", nil))
+
+	_ = wr.Close()
+	os.Stdout = old
+	out, _ := io.ReadAll(rd)
+	_ = rd.Close()
+
+	if strings.Count(string(out), "\n") != 1 {
+		t.Fatalf("control characters forged extra log lines: %q", string(out))
+	}
+	if !strings.Contains(string(out), "/a%0Ab%1B[31mc") {
+		t.Fatalf("path was not escaped in log: %q", string(out))
+	}
+}
+
+func TestRecover_RepanicsErrAbortHandler(t *testing.T) {
+	app := zen.New(":0")
+	app.Use(Recover)
+	app.GET("/abort", func(*zen.Ctx) error { panic(http.ErrAbortHandler) })
+
+	got := panicValue(func() {
+		app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/abort", nil))
+	})
+	if got != http.ErrAbortHandler {
+		t.Fatalf("recovered panic = %#v, want http.ErrAbortHandler", got)
+	}
+}

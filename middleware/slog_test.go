@@ -88,3 +88,26 @@ func TestSlogLogger_ErrorLevel(t *testing.T) {
 		t.Errorf("unexpected request_id without RequestID middleware: %s", buf.String())
 	}
 }
+
+func TestSlogLogger_PanicLogsErrorStatus500(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, nil))
+
+	app := zen.New(":0")
+	app.Use(Recover, SlogLogger(logger))
+	app.GET("/boom", func(*zen.Ctx) error { panic("kaboom") })
+
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest("GET", "/boom", nil))
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", w.Code)
+	}
+
+	var record map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &record); err != nil {
+		t.Fatalf("invalid log JSON %q: %v", buf.String(), err)
+	}
+	if record["level"] != "ERROR" || record["status"] != float64(500) {
+		t.Fatalf("panic log = %s, want ERROR status 500", buf.String())
+	}
+}

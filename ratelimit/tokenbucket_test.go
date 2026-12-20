@@ -39,6 +39,20 @@ func (s *recordingStore) CompareAndSwap(_ context.Context, _ string, old, _ Stat
 	return true, nil
 }
 
+func TestTokenBucket_DefaultStoreIsBounded(t *testing.T) {
+	bucket := NewTokenBucket(TokenBucketConfig{Capacity: 1, Refill: time.Second})
+	store, ok := bucket.store.(*MemoryStore)
+	if !ok {
+		t.Fatalf("default store = %T, want *MemoryStore", bucket.store)
+	}
+	if store.max != defaultStoreMaxEntries {
+		t.Errorf("default store MaxEntries = %d, want %d", store.max, defaultStoreMaxEntries)
+	}
+	if store.ttl != defaultStoreTTL {
+		t.Errorf("default store TTL = %v, want %v", store.ttl, defaultStoreTTL)
+	}
+}
+
 func TestTokenBucket_CASUsesLoadedStateOnFirstUse(t *testing.T) {
 	store := &recordingStore{}
 	bucket := NewTokenBucket(TokenBucketConfig{Capacity: 1, Refill: time.Second, Store: store})

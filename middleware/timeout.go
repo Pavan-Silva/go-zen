@@ -45,9 +45,11 @@ func TimeoutWithConfig(config TimeoutConfig) zen.HandlerFunc {
 			return err
 		}
 
-		ctx, cancel := context.WithTimeout(c.Request.Context(), config.Duration)
+		orig := c.Request
+		ctx, cancel := context.WithTimeout(orig.Context(), config.Duration)
 		defer cancel()
-		c.Request = c.Request.WithContext(ctx)
+		c.Request = orig.WithContext(ctx)
+		defer func() { c.Request = orig }()
 
 		err := c.Next()
 		if err != nil && errors.Is(err, context.DeadlineExceeded) {

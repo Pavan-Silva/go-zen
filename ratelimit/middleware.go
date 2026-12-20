@@ -2,6 +2,7 @@ package ratelimit
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"strconv"
 	"time"
@@ -12,11 +13,19 @@ import (
 // KeyFunc returns the rate-limit bucket key for a request.
 type KeyFunc func(*zen.Ctx) string
 
-// ClientIPKey keys by the request-derived client IP. Use it only when the
-// request headers are set by a proxy you trust; otherwise prefer a trusted
-// authenticated identity.
+// ClientIPKey keys by the request's network peer address (RemoteAddr host),
+// ignoring forwarding headers such as X-Forwarded-For and X-Real-IP that
+// clients can spoof. Behind a trusted proxy, provide a Key function that uses
+// a validated client identity or a header your proxy sets and strips.
 func ClientIPKey(c *zen.Ctx) string {
-	return zen.ClientIP(c.Request)
+	if c == nil || c.Request == nil {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
+	if err != nil {
+		return c.Request.RemoteAddr
+	}
+	return host
 }
 
 // GlobalKey puts every request in the same bucket.
@@ -24,13 +33,14 @@ func GlobalKey(*zen.Ctx) string {
 	return "global"
 }
 
-// Config customizes Middleware. When no Config is supplied, the key is
-// ClientIPKey and rate-limit headers are included. When a Config is supplied,
-// a nil Key falls back to ClientIPKey; IncludeHeaders takes the value given.
+// Config customizes Middleware. The key defaults to ClientIPKey and
+// RateLimit-* headers are enabled unless DisableHeaders is true. Retry-After
+// is still emitted on denials when RetryAfter is positive, even with headers
+// disabled, so clients know when to retry.
 type Config struct {
 	Key            KeyFunc
 	Skipper        zen.SkipFunc
-	IncludeHeaders bool
+	DisableHeaders bool
 	OnDenied       func(*zen.Ctx, Decision) error
 }
 
@@ -44,7 +54,7 @@ func Middleware(strategy Strategy, config ...Config) zen.HandlerFunc {
 		panic("ratelimit: Middleware accepts at most one Config")
 	}
 
-	cfg := Config{Key: ClientIPKey, IncludeHeaders: true}
+	cfg := Config{Key: ClientIPKey}
 	if len(config) == 1 {
 		cfg = config[0]
 		if cfg.Key == nil {
@@ -65,13 +75,11 @@ func Middleware(strategy Strategy, config ...Config) zen.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		if cfg.IncludeHeaders {
+		if !cfg.DisableHeaders {
 			setRateLimitHeaders(c, decision)
-			if !decision.Allowed {
-				setRetryAfterHeader(c, decision)
-			}
 		}
 		if !decision.Allowed {
+			setRetryAfterHeader(c, decision)
 			if cfg.OnDenied != nil {
 				return cfg.OnDenied(c, decision)
 			}
@@ -88,34 +96,29 @@ func setRateLimitHeaders(c *zen.Ctx, decision Decision) {
 	header := c.Response.Header()
 	header.Set("RateLimit-Limit", strconv.FormatInt(decision.Limit, 10))
 	header.Set("RateLimit-Remaining", strconv.FormatInt(decision.Remaining, 10))
-	header.Set("RateLimit-Reset", strconv.FormatInt(resetSeconds(decision.ResetAfter), 10))
+	if seconds := ceilSeconds(decision.ResetAfter); seconds > 0 {
+		header.Set("RateLimit-Reset", strconv.FormatInt(seconds, 10))
+	}
 }
 
 func setRetryAfterHeader(c *zen.Ctx, decision Decision) {
 	if c.Response == nil {
 		return
 	}
-	c.Response.Header().Set("Retry-After", strconv.FormatInt(retrySeconds(decision.RetryAfter), 10))
+	if seconds := ceilSeconds(decision.RetryAfter); seconds > 0 {
+		c.Response.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
+	}
 }
 
-func resetSeconds(d time.Duration) int64 {
+// ceilSeconds converts a positive duration to delta-seconds, rounding partial
+// seconds up. Non-positive durations report zero (unknown).
+func ceilSeconds(d time.Duration) int64 {
 	if d <= 0 {
 		return 0
 	}
 	seconds := int64(d / time.Second)
 	if d%time.Second > 0 {
 		seconds++
-	}
-	return seconds
-}
-
-func retrySeconds(d time.Duration) int64 {
-	seconds := int64(d / time.Second)
-	if d%time.Second > 0 {
-		seconds++
-	}
-	if seconds < 1 {
-		return 1
 	}
 	return seconds
 }

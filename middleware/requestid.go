@@ -58,9 +58,32 @@ func defaultRequestIDGenerator() string {
 	return hex.EncodeToString(b)
 }
 
+const maxRequestIDLength = 128
+
+// validRequestID accepts 1-128 URL-safe ASCII characters, rejecting control
+// characters, whitespace, and oversized values that could corrupt logs or
+// response headers.
+func validRequestID(id string) bool {
+	if len(id) == 0 || len(id) > maxRequestIDLength {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		ch := id[i]
+		switch {
+		case ch >= 'A' && ch <= 'Z', ch >= 'a' && ch <= 'z', ch >= '0' && ch <= '9':
+		case ch == '-', ch == '.', ch == '_', ch == ':', ch == '/', ch == '+', ch == '=', ch == '~':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // RequestID returns middleware that injects a request ID into the request
-// context and response header. If the client sends a request ID header, it
-// is used as-is; otherwise a new ID is generated.
+// context and response header. A valid client-supplied request ID (1-128
+// URL-safe characters) is reused; missing, invalid, or oversized values are
+// replaced by a generated ID. Generator output is validated the same way and
+// falls back to the default generator when invalid.
 func RequestID() zen.HandlerFunc {
 	return RequestIDWithConfig(DefaultRequestIDConfig())
 }
@@ -80,8 +103,11 @@ func RequestIDWithConfig(config RequestIDConfig) zen.HandlerFunc {
 		}
 
 		id := c.Request.Header.Get(config.Header)
-		if id == "" {
+		if !validRequestID(id) {
 			id = config.Generator()
+			if !validRequestID(id) {
+				id = defaultRequestIDGenerator()
+			}
 		}
 
 		c.Response.Header().Set(config.Header, id)

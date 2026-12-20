@@ -71,13 +71,26 @@ func NewTicker(config TickerConfig) *Ticker {
 }
 
 // Allow takes a token from the throttle channel without blocking. key and now
-// are unused; every request shares the limiter's channel.
-func (t *Ticker) Allow(_ context.Context, _ string, _ time.Time) (Decision, error) {
-	decision := Decision{Limit: int64(t.burst), RetryAfter: t.interval}
+// are unused; every request shares the limiter's channel. It returns
+// ctx.Err() when ctx is already canceled and errTickerClosed after Close, or
+// when the ticker is closed concurrently, without consuming buffered tokens.
+func (t *Ticker) Allow(ctx context.Context, _ string, _ time.Time) (Decision, error) {
+	if err := ctx.Err(); err != nil {
+		return Decision{}, err
+	}
+	if err := t.ctx.Err(); err != nil {
+		return Decision{}, errTickerClosed
+	}
+
+	decision := Decision{Limit: int64(t.burst)}
 	select {
 	case <-t.throttle:
+		if t.ctx.Err() != nil {
+			return Decision{}, errTickerClosed
+		}
 		decision.Allowed = true
 	default:
+		decision.RetryAfter = t.interval
 	}
 	decision.Remaining = int64(len(t.throttle))
 	decision.ResetAfter = resetDuration(int64(t.burst)-decision.Remaining, t.interval)

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"testing"
 	"time"
 
@@ -63,15 +62,15 @@ func TestMiddleware_AllowedHeaders(t *testing.T) {
 		}
 	})
 
-	t.Run("zero reset", func(t *testing.T) {
+	t.Run("unknown reset omitted", func(t *testing.T) {
 		app := zen.New(":0")
 		app.Use(Middleware(stubStrategy{decision: Decision{Allowed: true, Limit: 1}}))
 		app.GET("/api", func(c *zen.Ctx) error { return c.String(200, "ok") })
 
 		w := httptest.NewRecorder()
 		app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api", nil))
-		if got := w.Header().Get("RateLimit-Reset"); got != "0" {
-			t.Errorf("RateLimit-Reset = %q, want 0", got)
+		if got := w.Header().Get("RateLimit-Reset"); got != "" {
+			t.Errorf("RateLimit-Reset = %q, want omitted when ResetAfter is zero", got)
 		}
 	})
 }
@@ -104,17 +103,21 @@ func TestMiddleware_DeniedHeaders(t *testing.T) {
 
 func TestMiddleware_DeniedHeaderSemantics(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		reset time.Duration
-		retry string
+		name      string
+		reset     time.Duration
+		retry     time.Duration
+		wantReset string
+		wantRetry string
 	}{
-		{name: "distinct reset", reset: 5 * time.Second, retry: "2"},
-		{name: "zero reset", reset: 0, retry: "2"},
+		{name: "distinct reset", reset: 5 * time.Second, retry: 1500 * time.Millisecond, wantReset: "5", wantRetry: "2"},
+		{name: "zero reset", reset: 0, retry: 1500 * time.Millisecond, wantReset: "", wantRetry: "2"},
+		{name: "zero retry", reset: 5 * time.Second, retry: 0, wantReset: "5", wantRetry: ""},
+		{name: "both unknown", reset: 0, retry: 0, wantReset: "", wantRetry: ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := zen.New(":0")
 			app.Use(Middleware(stubStrategy{decision: Decision{
-				Allowed: false, Limit: 2, Remaining: 0, ResetAfter: tc.reset, RetryAfter: 1500 * time.Millisecond,
+				Allowed: false, Limit: 2, Remaining: 0, ResetAfter: tc.reset, RetryAfter: tc.retry,
 			}}))
 			app.GET("/api", func(c *zen.Ctx) error { return c.String(200, "ok") })
 
@@ -123,12 +126,11 @@ func TestMiddleware_DeniedHeaderSemantics(t *testing.T) {
 			if w.Code != http.StatusTooManyRequests {
 				t.Fatalf("status = %d, want 429", w.Code)
 			}
-			wantReset := strconv.FormatInt(int64(tc.reset/time.Second), 10)
-			if got := w.Header().Get("RateLimit-Reset"); got != wantReset {
-				t.Errorf("RateLimit-Reset = %q, want %q", got, wantReset)
+			if got := w.Header().Get("RateLimit-Reset"); got != tc.wantReset {
+				t.Errorf("RateLimit-Reset = %q, want %q", got, tc.wantReset)
 			}
-			if got := w.Header().Get("Retry-After"); got != tc.retry {
-				t.Errorf("Retry-After = %q, want %q", got, tc.retry)
+			if got := w.Header().Get("Retry-After"); got != tc.wantRetry {
+				t.Errorf("Retry-After = %q, want %q", got, tc.wantRetry)
 			}
 		})
 	}
@@ -160,16 +162,19 @@ func TestMiddleware_KeyFuncAndSkipper(t *testing.T) {
 	if gotKey != "" {
 		t.Fatalf("skipped request key = %q, want empty", gotKey)
 	}
-	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api", nil))
+	w := httptest.NewRecorder()
+	app.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api", nil))
 	if gotKey != "tenant-7" {
 		t.Fatalf("key = %q, want tenant-7", gotKey)
+	}
+	if got := w.Header().Get("RateLimit-Limit"); got != "1" {
+		t.Fatalf("RateLimit-Limit = %q, want default headers preserved when Config is supplied", got)
 	}
 }
 
 func TestMiddleware_OnDenied(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Middleware(stubStrategy{decision: Decision{Allowed: false, Limit: 1, RetryAfter: time.Second}}, Config{
-		IncludeHeaders: true,
 		OnDenied: func(c *zen.Ctx, d Decision) error {
 			return c.String(http.StatusTooManyRequests, "custom")
 		},
@@ -186,19 +191,34 @@ func TestMiddleware_OnDenied(t *testing.T) {
 	}
 }
 
-func TestMiddleware_IncludeHeadersFalse(t *testing.T) {
+func TestMiddleware_DisableHeaders(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		decision Decision
-		status   int
+		name      string
+		decision  Decision
+		status    int
+		wantRetry string
 	}{
-		{name: "allowed", decision: Decision{Allowed: true, Limit: 1, ResetAfter: time.Second}, status: http.StatusOK},
-		{name: "denied", decision: Decision{Allowed: false, Limit: 1, RetryAfter: time.Second}, status: http.StatusTooManyRequests},
+		{
+			name:     "allowed",
+			decision: Decision{Allowed: true, Limit: 1, ResetAfter: time.Second},
+			status:   http.StatusOK,
+		},
+		{
+			name:      "denied with retry",
+			decision:  Decision{Allowed: false, Limit: 1, ResetAfter: time.Second, RetryAfter: time.Second},
+			status:    http.StatusTooManyRequests,
+			wantRetry: "1",
+		},
+		{
+			name:     "denied without retry",
+			decision: Decision{Allowed: false, Limit: 1},
+			status:   http.StatusTooManyRequests,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := zen.New(":0")
 			app.Use(Middleware(stubStrategy{decision: tc.decision}, Config{
-				IncludeHeaders: false,
+				DisableHeaders: true,
 			}))
 			app.GET("/api", func(c *zen.Ctx) error { return c.String(200, "ok") })
 
@@ -207,10 +227,13 @@ func TestMiddleware_IncludeHeadersFalse(t *testing.T) {
 			if w.Code != tc.status {
 				t.Fatalf("status = %d, want %d", w.Code, tc.status)
 			}
-			for _, name := range []string{"RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset", "Retry-After"} {
+			for _, name := range []string{"RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"} {
 				if got := w.Header().Get(name); got != "" {
 					t.Errorf("%s = %q, want empty", name, got)
 				}
+			}
+			if got := w.Header().Get("Retry-After"); got != tc.wantRetry {
+				t.Errorf("Retry-After = %q, want %q", got, tc.wantRetry)
 			}
 		})
 	}
@@ -229,9 +252,30 @@ func TestMiddleware_StrategyError(t *testing.T) {
 	}
 }
 
+func TestMiddleware_DefaultKeyIgnoresSpoofedForwardingHeaders(t *testing.T) {
+	var gotKey string
+	strategy := keyCaptureStrategy{fn: func(key string) { gotKey = key }}
+
+	app := zen.New(":0")
+	app.Use(Middleware(strategy))
+	app.GET("/api", func(c *zen.Ctx) error { return c.String(http.StatusOK, "ok") })
+
+	req := httptest.NewRequest(http.MethodGet, "/api", nil)
+	req.RemoteAddr = "198.51.100.7:1234"
+	req.Header.Set("X-Forwarded-For", "203.0.113.9")
+	req.Header.Set("X-Real-IP", "203.0.113.10")
+	app.ServeHTTP(httptest.NewRecorder(), req)
+
+	if gotKey != "198.51.100.7" {
+		t.Fatalf("default key = %q, want network peer address 198.51.100.7", gotKey)
+	}
+}
+
 func TestClientIPKeyAndGlobalKey(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.RemoteAddr = "198.51.100.7:1234"
+	req.Header.Set("X-Forwarded-For", "203.0.113.9")
+	req.Header.Set("X-Real-IP", "203.0.113.10")
 
 	if got := ClientIPKey(&zen.Ctx{Request: req}); got != "198.51.100.7" {
 		t.Fatalf("ClientIPKey = %q, want 198.51.100.7", got)
