@@ -18,11 +18,11 @@ func TestBanner(t *testing.T) {
 
 func TestBanner_VersionOverride(t *testing.T) {
 	origVersion := Version
-	Version = "2.1.0"
+	Version = "9.8.7"
 	defer func() { Version = origVersion }()
 
 	banner := Banner(":8080", false)
-	if !strings.Contains(banner, "v2.1.0") {
+	if !strings.Contains(banner, "v9.8.7") {
 		t.Fatalf("banner should contain version; got: %s", banner)
 	}
 }
@@ -37,9 +37,7 @@ func TestBanner_NoColor(t *testing.T) {
 			}
 			want := "\n" +
 				"  ▼   ZEN  v" + Version + "\n" +
-				"  ▲\n" +
-				"      Server listening on\n" +
-				"      ➜  http://localhost:8080\n\n"
+				"  ▲   ➜  http://localhost:8080\n\n"
 			if banner != want {
 				t.Fatalf("NO_COLOR banner = %q, want %q", banner, want)
 			}
@@ -47,17 +45,14 @@ func TestBanner_NoColor(t *testing.T) {
 	}
 }
 
-func TestBanner_BrandClayAccent(t *testing.T) {
+func TestBanner_ColorLayout(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
 	banner := Banner(":8080", false)
-	for _, color := range []string{
-		"\033[38;2;224;168;128m", // light clay mark and URL
-		"\033[38;2;192;120;80m",  // brand clay mark
-		"\033[38;2;230;230;230m", // bright wordmark
-		"\033[38;2;140;140;140m", // muted secondary text
-	} {
-		if !strings.Contains(banner, color) {
-			t.Errorf("banner missing color %q", color)
-		}
+	want := "\n" +
+		"  \033[38;2;224;168;128m▼\033[0m   \033[38;2;230;230;230mZEN\033[0m  \033[38;2;140;140;140mv" + Version + "\033[0m\n" +
+		"  \033[38;2;224;168;128m▲\033[0m   \033[38;2;230;230;230m➜\033[0m  \033[38;2;230;230;230mhttp://localhost:8080\033[0m\n\n"
+	if banner != want {
+		t.Fatalf("colored banner = %q, want %q", banner, want)
 	}
 }
 
@@ -70,8 +65,8 @@ func TestBanner_WildcardAddress(t *testing.T) {
 }
 
 func TestBanner_DefaultVersion(t *testing.T) {
-	if Version != "2.1.0" {
-		t.Fatalf("default version = %q, want current release 2.1.0", Version)
+	if Version != "2.0.0" {
+		t.Fatalf("default version = %q, want current release 2.0.0", Version)
 	}
 	major, _, ok := strings.Cut(Version, ".")
 	if !ok {
