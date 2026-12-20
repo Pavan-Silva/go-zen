@@ -89,7 +89,10 @@ func TestMiddleware_CreatesServerSpanWithRouteAndAttributes(t *testing.T) {
 
 func TestMiddleware_ClientAddressUsesTrustedProxy(t *testing.T) {
 	provider, tracer := newRecordingProvider()
-	app := zen.New(":0", zen.Config{TrustedProxies: []string{"192.0.2.0/24"}})
+	app := zen.New(":0")
+	if err := app.SetTrustedProxies("192.0.2.0/24"); err != nil {
+		t.Fatalf("SetTrustedProxies = %v", err)
+	}
 	app.Use(Middleware("", WithTracerProvider(provider), WithPropagators(propagation.TraceContext{})))
 	app.GET("/items", func(c *zen.Ctx) error { return c.String(http.StatusOK, "ok") })
 

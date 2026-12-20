@@ -187,9 +187,9 @@ func requestAttrs(serverName string, c *zen.Ctx) []attribute.KeyValue {
 	if ua := r.UserAgent(); ua != "" {
 		attrs = append(attrs, semconv.UserAgentOriginal(ua))
 	}
-	// client.address is the resolved client IP: forwarding headers apply only
-	// when Config.TrustedProxies covers the direct peer; otherwise it is the
-	// network peer. network.peer.address always remains the direct peer.
+	// client.address is the resolved client IP from Engine.IPExtractor
+	// (direct peer by default; forwarded client only when the extractor trusts
+	// the direct peer). network.peer.address always remains the direct peer.
 	if clientIP := c.ClientIP(); clientIP != "" {
 		attrs = append(attrs, semconv.ClientAddress(clientIP))
 	}

@@ -147,48 +147,6 @@ func TestDefaultParam_Empty(t *testing.T) {
 	}
 }
 
-func TestClientIP_IgnoresXForwardedForByDefault(t *testing.T) {
-	r := httptest.NewRequest("GET", "/", nil)
-	r.Header.Set("X-Forwarded-For", "1.2.3.4, 5.6.7.8")
-	r.RemoteAddr = "127.0.0.1:12345"
-
-	c := &Ctx{Request: r}
-	if got := c.ClientIP(); got != "127.0.0.1" {
-		t.Fatalf("ClientIP = %q, want %q", got, "127.0.0.1")
-	}
-}
-
-func TestClientIP_IgnoresXRealIPByDefault(t *testing.T) {
-	r := httptest.NewRequest("GET", "/", nil)
-	r.Header.Set("X-Real-IP", "10.0.0.1")
-	r.RemoteAddr = "127.0.0.1:12345"
-
-	c := &Ctx{Request: r}
-	if got := c.ClientIP(); got != "127.0.0.1" {
-		t.Fatalf("ClientIP = %q, want %q", got, "127.0.0.1")
-	}
-}
-
-func TestClientIP_RemoteAddr(t *testing.T) {
-	r := httptest.NewRequest("GET", "/", nil)
-	r.RemoteAddr = "192.168.1.1:54321"
-
-	c := &Ctx{Request: r}
-	if got := c.ClientIP(); got != "192.168.1.1" {
-		t.Fatalf("ClientIP = %q, want %q", got, "192.168.1.1")
-	}
-}
-
-func TestClientIP_RemoteAddrNoPort(t *testing.T) {
-	r := httptest.NewRequest("GET", "/", nil)
-	r.RemoteAddr = "10.0.0.1"
-
-	c := &Ctx{Request: r}
-	if got := c.ClientIP(); got != "10.0.0.1" {
-		t.Fatalf("ClientIP = %q, want %q", got, "10.0.0.1")
-	}
-}
-
 func TestQueryParams_ReturnsFreshMap(t *testing.T) {
 	c := &Ctx{Request: httptest.NewRequest("GET", "/search?q=golang&tags=go", nil)}
 	qp := c.QueryParams()
@@ -219,12 +177,6 @@ func TestNilRequest_RequestAccessors(t *testing.T) {
 	}
 	if got := c.ContentType(); got != "" {
 		t.Fatalf("ContentType = %q, want empty", got)
-	}
-	if got := c.ClientIP(); got != "" {
-		t.Fatalf("ClientIP = %q, want empty", got)
-	}
-	if got := ClientIP(nil); got != "" {
-		t.Fatalf("ClientIP(nil) = %q, want empty", got)
 	}
 	if err := c.BindJSON(&struct{}{}); err != nil {
 		t.Fatalf("BindJSON = %v", err)

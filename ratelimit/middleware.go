@@ -12,9 +12,9 @@ import (
 // KeyFunc returns the rate-limit bucket key for a request.
 type KeyFunc func(*zen.Ctx) string
 
-// ClientIPKey keys by the request's client IP from c.ClientIP, so forwarding
-// headers are honored only when the engine's Config.TrustedProxies covers the
-// direct peer. Without trusted proxies it uses the network peer address and
+// ClientIPKey keys by the request's client IP from c.ClientIP, resolving
+// through the engine's IPExtractor (for example Engine.SetTrustedProxies) when
+// configured. Without an extractor it uses the network peer address and
 // ignores X-Forwarded-For/X-Real-IP that clients can spoof.
 func ClientIPKey(c *zen.Ctx) string {
 	if c == nil {

@@ -256,7 +256,10 @@ func TestMiddleware_DefaultKeyUsesTrustedProxyForwarding(t *testing.T) {
 	var gotKey string
 	strategy := keyCaptureStrategy{fn: func(key string) { gotKey = key }}
 
-	app := zen.New(":0", zen.Config{TrustedProxies: []string{"10.0.0.0/8"}})
+	app := zen.New(":0")
+	if err := app.SetTrustedProxies("10.0.0.0/8"); err != nil {
+		t.Fatalf("SetTrustedProxies = %v", err)
+	}
 	app.Use(Middleware(strategy))
 	app.GET("/api", func(c *zen.Ctx) error { return c.String(http.StatusOK, "ok") })
 

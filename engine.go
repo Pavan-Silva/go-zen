@@ -2,14 +2,12 @@ package zen
 
 import (
 	"net/http"
-	"net/netip"
 	"sync"
 	"time"
 )
 
-// Config holds server, lifecycle, request-size, client-address, and
-// startup-output settings. Use DefaultConfig to obtain sensible defaults, then
-// override fields as needed.
+// Config holds server, lifecycle, request-size, and startup-output settings.
+// Use DefaultConfig to obtain sensible defaults, then override fields as needed.
 type Config struct {
 	ReadTimeout         time.Duration
 	WriteTimeout        time.Duration
@@ -19,11 +17,6 @@ type Config struct {
 	MaxRequestBodyBytes int64 // 0 leaves request bodies unlimited.
 	ShutdownTimeout     time.Duration
 	DisableBanner       bool // Suppress the startup banner; default false.
-	// TrustedProxies lists IP addresses or CIDR ranges of reverse proxies you
-	// control. Forwarding headers (X-Forwarded-For, X-Real-IP) are honored only
-	// when the direct peer is within one of these ranges; empty trusts none.
-	// Invalid entries panic in New.
-	TrustedProxies []string
 }
 
 // DefaultConfig returns a Config with a 5s shutdown timeout.
@@ -41,7 +34,6 @@ type Engine struct {
 	shutdownTimeout    time.Duration
 	disableBanner      bool
 	maxRequestBody     int64
-	trustedProxies     []netip.Prefix
 	validator          Validator
 	JSONSerializer     JSONSerializer
 	XMLSerializer      XMLSerializer
@@ -49,6 +41,13 @@ type Engine struct {
 	XMLContentType     string // Default Content-Type for XML responses.
 	ProblemContentType string // Default Content-Type for problem details responses.
 	MaxMultipartMemory int64
+
+	// IPExtractor resolves the client IP used by Ctx.ClientIP, request logs,
+	// rate limiting, and OpenTelemetry client.address. When nil, the direct
+	// peer address from RemoteAddr is used and forwarding headers are ignored.
+	// Configure before serving requests, for example with SetTrustedProxies,
+	// ExtractIPFromXFFHeader, or ExtractIPFromRealIPHeader.
+	IPExtractor IPExtractor
 
 	// ErrorHandler, when set, handles errors returned by handlers and
 	// engine-level errors (such as body-limit rejections). When nil, errors
@@ -78,7 +77,6 @@ func New(addr string, config ...Config) *Engine {
 		shutdownTimeout:    cfg.ShutdownTimeout,
 		disableBanner:      cfg.DisableBanner,
 		maxRequestBody:     cfg.MaxRequestBodyBytes,
-		trustedProxies:     parseTrustedProxies(cfg.TrustedProxies),
 		JSONSerializer:     jsonSerializer{},
 		XMLSerializer:      xmlSerializer{},
 		JSONContentType:    contentTypeJSON,
