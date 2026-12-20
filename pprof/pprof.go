@@ -4,6 +4,7 @@ package pprof
 import (
 	"net/http"
 	netpprof "net/http/pprof"
+	"path"
 	"strings"
 
 	"github.com/Pavan-Silva/go-zen/v2"
@@ -22,8 +23,9 @@ type Profiler struct {
 var _ zen.Installer = (*Profiler)(nil)
 
 // New creates a profiler with the given configuration. At most one Config may
-// be passed; more than one is a misconfiguration and panics. Trailing slashes
-// in Prefix are ignored so routes never contain "//".
+// be passed; more than one is a misconfiguration and panics. Prefix is cleaned
+// to a single leading slash with no "." or ".." segments or trailing slash, so
+// routes never contain "//".
 func New(config ...Config) *Profiler {
 	if len(config) > 1 {
 		panic("pprof: New accepts at most one Config")
@@ -34,7 +36,13 @@ func New(config ...Config) *Profiler {
 		c = config[0]
 	}
 
-	prefix := strings.TrimRight(c.Prefix, "/")
+	prefix := ""
+	if c.Prefix != "" {
+		prefix = path.Clean("/" + strings.TrimLeft(c.Prefix, "/"))
+		if prefix == "/" {
+			prefix = ""
+		}
+	}
 	if prefix == "" {
 		prefix = "/debug/pprof"
 	}

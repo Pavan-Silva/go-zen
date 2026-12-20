@@ -30,7 +30,7 @@ func (e *Engine) renderError(c *Ctx, err error) {
 	if c.Request != nil {
 		method = c.Request.Method
 		if c.Request.URL != nil {
-			path = c.Request.URL.Path
+			path = c.Request.URL.EscapedPath()
 		}
 	}
 

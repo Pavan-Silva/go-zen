@@ -71,6 +71,11 @@ func uiOptionsString(uiOpts map[string]any) string {
 	var b strings.Builder
 	first := true
 	for _, k := range slices.Sorted(maps.Keys(uiOpts)) {
+		key, err := jsonv2.Marshal(k, jsonv1.DefaultOptionsV1())
+		if err != nil {
+			log.Debug("scalar: skipping UI option %q: %v", k, err)
+			continue
+		}
 		v := uiOpts[k]
 		j, err := jsonv2.Marshal(v, jsonv1.DefaultOptionsV1())
 		if err != nil {
@@ -79,11 +84,6 @@ func uiOptionsString(uiOpts map[string]any) string {
 		}
 		if !first {
 			b.WriteString(",\n        ")
-		}
-		key, err := jsonv2.Marshal(k, jsonv1.DefaultOptionsV1())
-		if err != nil {
-			log.Debug("scalar: skipping UI option %q: %v", k, err)
-			continue
 		}
 		b.Write(key)
 		b.WriteString(": ")

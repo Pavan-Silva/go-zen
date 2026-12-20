@@ -49,6 +49,26 @@ func TestTrailingSlashPrefixNormalized(t *testing.T) {
 	}
 }
 
+func TestPrefixSlashesNormalized(t *testing.T) {
+	for _, prefix := range []string{"prof", "//prof//", "/prof//"} {
+		app := zen.New(":0")
+		app.Install(New(Config{Prefix: prefix}))
+
+		for _, p := range []string{"/prof/", "/prof/heap"} {
+			rec := httptest.NewRecorder()
+			app.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
+			if rec.Code != http.StatusOK {
+				t.Errorf("prefix %q: %s = %d, want 200", prefix, p, rec.Code)
+			}
+		}
+		rec := httptest.NewRecorder()
+		app.ServeHTTP(rec, httptest.NewRequest("GET", "/prof//heap", nil))
+		if rec.Code == http.StatusOK {
+			t.Errorf("prefix %q: /prof//heap unexpectedly served", prefix)
+		}
+	}
+}
+
 func TestNewPanicsOnMultipleConfigs(t *testing.T) {
 	defer func() {
 		if recover() == nil {
