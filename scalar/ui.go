@@ -43,16 +43,15 @@ func init() {
 // UIHTML renders the documentation bootstrap page for the given spec URL,
 // asset URL prefix (which must end in "/"), and Scalar UI init options.
 func UIHTML(specPath, assetsPath string, uiOpts map[string]any) string {
-	// The embedded UI HTML may contain literal '%' characters (CSS, JS), so
-	// positional format verbs must be substituted with strings.Replace instead
-	// of fmt.Sprintf, which would corrupt them.
-	html := strings.Replace(uiTemplate, "%[1]s", specPath, 1)
-	html = strings.Replace(html, "%[2]s", system.Version, 1)
-	html = strings.ReplaceAll(html, "%[3]s", assetsPath)
-
-	html = strings.Replace(html, "// ui-extra-options", uiOptionsString(uiOpts), 1)
-
-	return html
+	// Single-pass replacement prevents substituted path/option text from being
+	// rescanned for placeholders, and preserves literal '%' characters in the
+	// embedded HTML (CSS, JS) without fmt.Sprintf formatting.
+	return strings.NewReplacer(
+		"%[1]s", specPath,
+		"%[2]s", system.Version,
+		"%[3]s", assetsPath,
+		"// ui-extra-options", uiOptionsString(uiOpts),
+	).Replace(uiTemplate)
 }
 
 // Assets returns the embedded documentation UI files.

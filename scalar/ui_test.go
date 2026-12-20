@@ -62,6 +62,22 @@ func TestUIHTML_UIOptionKeysAreQuoted(t *testing.T) {
 
 // Literal '%' characters in the embedded UI HTML must survive substitution
 // untouched (fmt.Sprintf would corrupt them).
+func TestUIHTML_DoesNotRescanSubstitutedPaths(t *testing.T) {
+	specPath := `/spec-%[2]s-%[3]s.json`
+	assetsPath := `/assets-%[1]s/`
+	body := UIHTML(specPath, assetsPath, nil)
+
+	if !strings.Contains(body, `url: "`+specPath+`"`) {
+		t.Fatalf("spec path was rescanned: %s", body)
+	}
+	if !strings.Contains(body, `src="`+assetsPath+`scalar.js"`) {
+		t.Fatalf("assets path was rescanned: %s", body)
+	}
+	if !strings.Contains(body, "v"+system.Version) {
+		t.Fatalf("version placeholder was not substituted: %s", body)
+	}
+}
+
 func TestUIHTMLLiteralPercent(t *testing.T) {
 	prevTemplate := uiTemplate
 	uiTemplate = `<html><div style="width:100%">url="%[1]s" v="%[2]s"</div></html>`

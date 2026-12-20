@@ -48,6 +48,9 @@ func TestBanner_UsesOnlyGrayscaleColors(t *testing.T) {
 }
 
 func TestBanner_DefaultVersion(t *testing.T) {
+	if Version != "2.1.0" {
+		t.Fatalf("default version = %q, want current release 2.1.0", Version)
+	}
 	major, _, ok := strings.Cut(Version, ".")
 	if !ok {
 		t.Fatalf("version %q must be in major.minor.patch form", Version)

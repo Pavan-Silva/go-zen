@@ -271,6 +271,64 @@ func TestDocHandlerUsesInstallPrefixAndUIOptions(t *testing.T) {
 	}
 }
 
+func TestInstallMultipleGroupsKeepOwnURLs(t *testing.T) {
+	doc := New(Config{SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
+	e := zen.New(":0")
+	e.Group("/api").Install(doc)
+	e.Group("/admin").Install(doc)
+
+	for _, tc := range []struct {
+		group string
+	}{
+		{"/api"},
+		{"/admin"},
+	} {
+		docs := httptest.NewRecorder()
+		e.ServeHTTP(docs, httptest.NewRequest(http.MethodGet, tc.group+"/docs", nil))
+		if docs.Code != http.StatusOK {
+			t.Fatalf("%s docs status = %d, want 200", tc.group, docs.Code)
+		}
+		for _, want := range []string{
+			`url: "` + tc.group + `/openapi.json"`,
+			`src="` + tc.group + `/openapi/ui/scalar.js"`,
+		} {
+			if !strings.Contains(docs.Body.String(), want) {
+				t.Errorf("%s docs missing %q", tc.group, want)
+			}
+		}
+		asset := httptest.NewRecorder()
+		e.ServeHTTP(asset, httptest.NewRequest(http.MethodGet, tc.group+"/openapi/ui/scalar.js", nil))
+		if asset.Code != http.StatusOK {
+			t.Errorf("%s asset status = %d, want 200", tc.group, asset.Code)
+		}
+	}
+}
+
+func TestAssetsHandlerHidesRawTemplate(t *testing.T) {
+	doc := New(Config{SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
+	e := zen.New(":0")
+	e.Group("/api").Install(doc)
+
+	for _, path := range []string{
+		"/api/openapi/ui/",
+		"/api/openapi/ui/index.html",
+	} {
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s status = %d, want 404 (raw UI template must not be served)", path, rec.Code)
+		}
+		if strings.Contains(rec.Body.String(), "%[1]s") {
+			t.Errorf("%s leaked template source", path)
+		}
+	}
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/openapi/ui/scalar.js", nil))
+	if rec.Code != http.StatusOK {
+		t.Errorf("scalar.js status = %d, want 200", rec.Code)
+	}
+}
+
 func TestAssetsHandlerResolvesPrefixAtRequestTime(t *testing.T) {
 	doc := New(Config{SwagInstance: registerFakeSwag(t, openapiSampleSpec)})
 	handler := doc.AssetsHandler()

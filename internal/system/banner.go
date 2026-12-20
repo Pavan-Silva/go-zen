@@ -8,7 +8,7 @@ import (
 
 // Version is the current release version.
 // Override at build time with -ldflags "-X github.com/Pavan-Silva/go-zen/v2/internal/system.Version=<version>".
-var Version = "2.0.0"
+var Version = "2.1.0"
 
 // Banner returns the startup banner for addr; secure selects an https URL.
 func Banner(addr string, secure bool) string {

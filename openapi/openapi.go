@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"path"
 	"strings"
 	"sync"
 
@@ -187,21 +188,44 @@ func (o *OpenAPI) DocHandler() http.Handler {
 func (o *OpenAPI) AssetsHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, assetsPath := o.urls()
-		http.StripPrefix(assetsPath, http.FileServer(scalar.Assets())).ServeHTTP(w, r)
+		serveAssets(w, r, assetsPath)
 	})
 }
 
+// serveAssets serves the embedded UI assets below assetsPath except the raw
+// index.html template and directory listings. The docs endpoint renders the
+// template instead.
+func serveAssets(w http.ResponseWriter, r *http.Request, assetsPath string) {
+	if !strings.HasPrefix(r.URL.Path, assetsPath) {
+		http.NotFound(w, r)
+		return
+	}
+	rel := strings.TrimPrefix(r.URL.Path, assetsPath)
+	clean := path.Clean("/" + rel)
+	if clean == "/" || clean == "/index.html" {
+		http.NotFound(w, r)
+		return
+	}
+	http.StripPrefix(assetsPath, http.FileServer(scalar.Assets())).ServeHTTP(w, r)
+}
+
 // Install mounts the spec, docs, and asset endpoints on g. Rendered spec and
-// asset URLs include g's prefix; DocHandler and AssetsHandler use the same
-// resolved URLs.
+// asset URLs include g's prefix. Each installed group keeps its own URLs even
+// when the same OpenAPI value is installed on multiple groups.
 func (o *OpenAPI) Install(g *zen.RouterGroup) {
-	o.setPaths(g.Prefix())
+	prefix := g.Prefix()
+	o.setPaths(prefix)
+	specPath, assetsPath := o.paths(prefix)
 
 	g.GET(o.cfg.SpecPath, zen.FromHTTPHandler(o.SpecHandler()))
 
 	if !o.cfg.DisableUI {
-		g.GET(o.cfg.DocPath, zen.FromHTTPHandler(o.DocHandler()))
-		g.GET(assetsRoute+"/{path...}", zen.FromHTTPHandler(o.AssetsHandler()))
+		g.GET(o.cfg.DocPath, zen.FromHTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			o.writeDoc(w, specPath, assetsPath)
+		})))
+		g.GET(assetsRoute+"/{path...}", zen.FromHTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			serveAssets(w, r, assetsPath)
+		})))
 	}
 }
 
