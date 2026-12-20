@@ -186,6 +186,12 @@ func (w *compressResponseWriter) WriteHeader(status int) {
 	if w.handlerStatusCaptured {
 		return
 	}
+	// Forward informational responses (except 101 Switching Protocols) without
+	// capturing them as the final status.
+	if status >= 100 && status < 200 && status != http.StatusSwitchingProtocols {
+		w.ResponseWriter.WriteHeader(status)
+		return
+	}
 	w.handlerStatusCaptured = true
 	w.status = status
 }

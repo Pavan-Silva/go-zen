@@ -203,6 +203,67 @@ func TestLogger_EscapesControlCharactersInPath(t *testing.T) {
 	}
 }
 
+type sequenceResponseWriter struct {
+	header   http.Header
+	statuses []int
+}
+
+func (w *sequenceResponseWriter) Header() http.Header { return w.header }
+func (w *sequenceResponseWriter) WriteHeader(code int) {
+	w.statuses = append(w.statuses, code)
+}
+func (w *sequenceResponseWriter) Write(p []byte) (int, error) { return len(p), nil }
+
+func TestLoggerResponseWriter_InformationalStatusDoesNotFinalize(t *testing.T) {
+	base := &sequenceResponseWriter{header: make(http.Header)}
+	rw := &responseWriter{ResponseWriter: base, status: http.StatusOK}
+
+	rw.WriteHeader(http.StatusEarlyHints)
+	if rw.wrote || rw.status != http.StatusOK {
+		t.Fatalf("after 103: wrote=%v status=%d, want false/200", rw.wrote, rw.status)
+	}
+	if len(base.statuses) != 1 || base.statuses[0] != http.StatusEarlyHints {
+		t.Fatalf("underlying statuses after 103 = %v, want [103]", base.statuses)
+	}
+
+	rw.WriteHeader(http.StatusCreated)
+	if !rw.wrote || rw.status != http.StatusCreated {
+		t.Fatalf("after 201: wrote=%v status=%d, want true/201", rw.wrote, rw.status)
+	}
+	if len(base.statuses) != 2 || base.statuses[1] != http.StatusCreated {
+		t.Fatalf("underlying statuses = %v, want [103 201]", base.statuses)
+	}
+	rw.WriteHeader(http.StatusInternalServerError)
+	if rw.status != http.StatusCreated || len(base.statuses) != 2 {
+		t.Fatalf("late status changed response: status=%d underlying=%v", rw.status, base.statuses)
+	}
+}
+
+func TestLoggerResponseWriter_WriteImplicitlyCommits200(t *testing.T) {
+	base := &sequenceResponseWriter{header: make(http.Header)}
+	rw := &responseWriter{ResponseWriter: base, status: http.StatusOK}
+
+	rw.WriteHeader(http.StatusEarlyHints)
+	if _, err := rw.Write([]byte("ok")); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if !rw.wrote || rw.status != http.StatusOK {
+		t.Fatalf("after Write: wrote=%v status=%d, want true/200", rw.wrote, rw.status)
+	}
+	if len(base.statuses) != 2 || base.statuses[0] != http.StatusEarlyHints || base.statuses[1] != http.StatusOK {
+		t.Fatalf("underlying statuses = %v, want [103 200]", base.statuses)
+	}
+}
+
+func TestPadHelpers(t *testing.T) {
+	if got := string(leftPad(nil, "7", 3)); got != "  7" {
+		t.Errorf("leftPad = %q, want %q", got, "  7")
+	}
+	if got := string(rightPad(nil, "7", 3)); got != "7  " {
+		t.Errorf("rightPad = %q, want %q", got, "7  ")
+	}
+}
+
 func TestRecover_RepanicsErrAbortHandler(t *testing.T) {
 	app := zen.New(":0")
 	app.Use(Recover)

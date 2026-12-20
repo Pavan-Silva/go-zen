@@ -113,21 +113,21 @@ func Logger(c *zen.Ctx) error {
 		buf = start.AppendFormat(buf, "2006/01/02 15:04:05")
 		buf = append(buf, " | "...)
 		buf = appendStatusColor(buf, rw.status)
-		buf = leftPad(buf, strconv.Itoa(rw.status), 5)
+		buf = rightPad(buf, strconv.Itoa(rw.status), 5)
 		buf = append(buf, colorReset...)
 		buf = append(buf, " | "...)
 
-		buf = leftPad(buf, formatLatency(duration), 9)
+		buf = rightPad(buf, formatLatency(duration), 9)
 		buf = append(buf, " | "...)
 
-		buf = rightPad(buf, c.ClientIP(), 15)
+		buf = leftPad(buf, c.ClientIP(), 15)
 		buf = append(buf, " | "...)
 		size := strconv.FormatInt(c.Request.ContentLength, 10) + "->" + strconv.FormatInt(int64(rw.written), 10) + "B"
-		buf = leftPad(buf, size, 13)
+		buf = rightPad(buf, size, 13)
 		buf = append(buf, " | "...)
 
 		buf = appendMethodColor(buf, method)
-		buf = rightPad(buf, method, 7)
+		buf = leftPad(buf, method, 7)
 		buf = append(buf, colorReset...)
 		buf = append(buf, " "...)
 
@@ -153,12 +153,21 @@ func (rw *responseWriter) WriteHeader(status int) {
 	if rw.wrote {
 		return
 	}
+	// Forward informational responses (except 101 Switching Protocols) without
+	// finalizing the logged status.
+	if status >= 100 && status < 200 && status != http.StatusSwitchingProtocols {
+		rw.ResponseWriter.WriteHeader(status)
+		return
+	}
 	rw.wrote = true
 	rw.status = status
 	rw.ResponseWriter.WriteHeader(status)
 }
 
 func (rw *responseWriter) Write(b []byte) (int, error) {
+	if !rw.wrote {
+		rw.WriteHeader(http.StatusOK)
+	}
 	n, err := rw.ResponseWriter.Write(b)
 	rw.written += n
 	rw.wrote = true
@@ -191,7 +200,7 @@ func (rw *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return nil, nil, http.ErrNotSupported
 }
 
-func rightPad(buf []byte, s string, width int) []byte {
+func leftPad(buf []byte, s string, width int) []byte {
 	n := width - len(s)
 	if n > 0 {
 		if n > len(spaces) {
@@ -203,7 +212,7 @@ func rightPad(buf []byte, s string, width int) []byte {
 	return buf
 }
 
-func leftPad(buf []byte, s string, width int) []byte {
+func rightPad(buf []byte, s string, width int) []byte {
 	buf = append(buf, s...)
 	n := width - len(s)
 	if n > 0 {

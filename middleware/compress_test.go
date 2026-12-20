@@ -587,6 +587,32 @@ func (w *optionalResponseWriter) Push(target string, _ *http.PushOptions) error 
 	return nil
 }
 
+func TestCompressResponseWriter_InformationalStatusDoesNotFinalize(t *testing.T) {
+	base := &sequenceResponseWriter{header: make(http.Header)}
+	cw := &compressResponseWriter{
+		ResponseWriter: base,
+		status:         http.StatusOK,
+		bodyBuffer:     &bytes.Buffer{},
+	}
+
+	cw.WriteHeader(http.StatusEarlyHints)
+	if cw.handlerStatusCaptured {
+		t.Fatal("103 must not be captured as the final status")
+	}
+	if len(base.statuses) != 1 || base.statuses[0] != http.StatusEarlyHints {
+		t.Fatalf("underlying statuses after 103 = %v, want [103]", base.statuses)
+	}
+
+	cw.WriteHeader(http.StatusCreated)
+	if !cw.handlerStatusCaptured || cw.status != http.StatusCreated {
+		t.Fatalf("after 201: captured=%v status=%d, want true/201", cw.handlerStatusCaptured, cw.status)
+	}
+	cw.writeFinal()
+	if len(base.statuses) != 2 || base.statuses[1] != http.StatusCreated {
+		t.Fatalf("underlying statuses = %v, want [103 201]", base.statuses)
+	}
+}
+
 func TestCompressResponseWriter_ForwardsHijackPushAndReadFrom(t *testing.T) {
 	underlying := &optionalResponseWriter{ResponseRecorder: httptest.NewRecorder()}
 	cw := &compressResponseWriter{ResponseWriter: underlying, bodyBuffer: &bytes.Buffer{}}
