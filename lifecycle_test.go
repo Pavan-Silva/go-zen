@@ -166,8 +166,10 @@ func TestEngine_Shutdown_Manual(t *testing.T) {
 	}
 }
 
-func TestEngine_Shutdown_TimeoutSkipsHooks(t *testing.T) {
+func TestEngine_Shutdown_TimeoutStillRunsHooks(t *testing.T) {
 	e := New("127.0.0.1:0")
+	hooks := 0
+	e.OnShutdown(func() { hooks++ })
 	started := make(chan struct{})
 	release := make(chan struct{})
 	e.GET("/block", func(c *Ctx) error {
@@ -201,20 +203,158 @@ func TestEngine_Shutdown_TimeoutSkipsHooks(t *testing.T) {
 		t.Fatal("handler did not start")
 	}
 
-	hookRan := false
-	e.OnShutdown(func() { hookRan = true })
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	err = e.Shutdown(ctx)
-	if err == nil {
-		t.Fatal("Shutdown() = nil, want deadline exceeded")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Shutdown() = %v, want deadline exceeded", err)
 	}
-	if hookRan {
-		t.Fatal("OnShutdown hook ran after a timed-out Shutdown")
+	if hooks != 1 {
+		t.Fatalf("OnShutdown hooks ran %d times after timed-out Shutdown, want 1", hooks)
 	}
+
+	// Idempotent: same result, no rerun of hooks.
+	if err := e.Shutdown(context.Background()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("second Shutdown() = %v, want deadline exceeded", err)
+	}
+	if hooks != 1 {
+		t.Fatalf("OnShutdown hooks ran again: %d, want 1", hooks)
+	}
+
 	close(release)
 	<-clientDone
 	_ = e.server.Close()
+}
+
+func TestEngine_Run_ReturnsShutdownError(t *testing.T) {
+	port := freePort(t)
+	e := New("127.0.0.1:"+port, Config{DisableBanner: true})
+	started := make(chan struct{})
+	release := make(chan struct{})
+	e.GET("/block", func(c *Ctx) error {
+		close(started)
+		<-release
+		return c.String(http.StatusOK, "ok")
+	})
+
+	runDone := make(chan error, 1)
+	go func() { runDone <- e.Run() }()
+	waitListen(t, e.server.Addr, 5*time.Second)
+
+	clientDone := make(chan struct{})
+	go func() {
+		defer close(clientDone)
+		resp, err := http.Get("http://" + e.server.Addr + "/block")
+		if err != nil {
+			return
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("blocked handler did not start")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := e.Shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Shutdown() = %v, want deadline exceeded", err)
+	}
+
+	select {
+	case err := <-runDone:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Run() = %v, want deadline exceeded", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return after timed-out Shutdown")
+	}
+
+	close(release)
+	<-clientDone
+	_ = e.server.Close()
+}
+
+func TestEngine_Close_ForceClosesConnectionsWithoutHooks(t *testing.T) {
+	e := New("127.0.0.1:0")
+	hookRan := false
+	e.OnShutdown(func() { hookRan = true })
+	started := make(chan struct{})
+	release := make(chan struct{})
+	e.GET("/block", func(c *Ctx) error {
+		close(started)
+		<-release
+		return c.String(http.StatusOK, "ok")
+	})
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- e.server.Serve(l) }()
+
+	clientErr := make(chan error, 1)
+	go func() {
+		conn, err := net.Dial("tcp", l.Addr().String())
+		if err != nil {
+			clientErr <- err
+			return
+		}
+		defer conn.Close()
+		if _, err := conn.Write([]byte("GET /block HTTP/1.1\r\nHost: localhost\r\n\r\n")); err != nil {
+			clientErr <- err
+			return
+		}
+		_, err = conn.Read(make([]byte, 1))
+		clientErr <- err
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("handler did not start")
+	}
+
+	if err := e.Close(); err != nil {
+		t.Fatalf("Close() = %v", err)
+	}
+	if hookRan {
+		t.Fatal("Close ran OnShutdown hooks, want none")
+	}
+	select {
+	case err := <-served:
+		if !errors.Is(err, http.ErrServerClosed) {
+			t.Fatalf("Serve() = %v, want http.ErrServerClosed", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve did not return after Close")
+	}
+	select {
+	case err := <-clientErr:
+		if err == nil {
+			t.Fatal("client read succeeded after Close, want connection closed")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("client connection was not closed by Close")
+	}
+	close(release)
+}
+
+func TestEngine_Run_ListenErrorRunsShutdownHooks(t *testing.T) {
+	e := New("bad-address", Config{DisableBanner: true})
+	hookRan := false
+	e.OnShutdown(func() { hookRan = true })
+
+	if err := e.Run(); err == nil {
+		t.Fatal("Run() = nil, want listen error")
+	}
+	if !hookRan {
+		t.Fatal("OnShutdown hook did not run after listen failure")
+	}
 }
 
 func TestEngine_Run_ListenError(t *testing.T) {
