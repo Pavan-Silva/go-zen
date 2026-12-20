@@ -12,14 +12,21 @@ var Version = "2.1.0"
 
 // Banner returns the startup banner for addr; secure selects an https URL.
 func Banner(addr string, secure bool) string {
-	dim, bright, reset := "\033[38;2;140;140;140m", "\033[38;2;230;230;230m", "\033[0m"
+	lightClay, brandClay, bright, dim, reset :=
+		"\033[38;2;224;168;128m",
+		"\033[38;2;192;120;80m",
+		"\033[38;2;230;230;230m",
+		"\033[38;2;140;140;140m",
+		"\033[0m"
 	if os.Getenv("NO_COLOR") != "" {
-		dim, bright, reset = "", "", ""
+		lightClay, brandClay, bright, dim, reset = "", "", "", "", ""
 	}
 
 	return "\n" +
-		dim + "▌" + reset + " " + bright + "ZEN" + reset + "  " + dim + "v" + Version + reset + "\n" +
-		dim + "▌" + reset + " " + dim + "Server listening on:" + reset + " " + bright + displayURL(addr, secure) + reset + "\n\n"
+		"  " + lightClay + "▼" + reset + "   " + bright + "ZEN" + reset + "  " + dim + "v" + Version + reset + "\n" +
+		"  " + brandClay + "▲" + reset + "\n" +
+		"      " + dim + "Server listening on" + reset + "\n" +
+		"      " + lightClay + "➜" + reset + "  " + lightClay + displayURL(addr, secure) + reset + "\n\n"
 }
 
 // displayURL normalizes a listen address into a URL that opens in a browser.
